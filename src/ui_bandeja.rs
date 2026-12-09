@@ -16,7 +16,7 @@ struct Contexto {
     barras: Vec<Weak<Barra>>,
     paneles: Vec<Weak<PanelBandeja>>,
     iconos: Arc<Mutex<Vec<Icono>>>,
-    /// Ocultos y orden elegido; se guardan en caelestia-estado.toml
+    /// Ocultos y orden elegido; se guardan en ferraria-estado.toml
     estado: Arc<Mutex<estado::Estado>>,
 }
 
@@ -150,7 +150,7 @@ pub fn armar(
     let mut paneles = Vec::new();
     for (i, m) in mons.iter().enumerate() {
         let p = PanelBandeja::new()?;
-        p.set_nombre(format!("caelestia-bandeja-{i}").into());
+        p.set_nombre(format!("ferraria-bandeja-{i}").into());
         p.set_superficie(colores.0);
         p.set_primario(colores.1);
         p.set_texto(colores.2);
@@ -184,7 +184,7 @@ pub fn armar(
 
     for (i, (b, p)) in barras.iter().zip(&paneles).enumerate() {
         let m = mons[i];
-        let titulo = format!("caelestia-bandeja-{i}");
+        let titulo = format!("ferraria-bandeja-{i}");
         // Que esta debajo del mouse: (icono de la barra, el panel). Al salir de los dos, se cierra.
         let encima: Rc<Cell<(Option<i32>, bool)>> = Rc::new(Cell::new((None, false)));
         let espera = Rc::new(slint::Timer::default());

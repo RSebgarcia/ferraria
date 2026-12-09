@@ -144,7 +144,7 @@ pub fn terminar(ventana: isize) {
     unsafe {
         let mut pid = 0u32;
         GetWindowThreadProcessId(ventana as _, &mut pid);
-        // Nunca a Caelestia misma ni a "nadie"
+        // Nunca a Ferraria misma ni a "nadie"
         if pid == 0 || pid == std::process::id() {
             return;
         }

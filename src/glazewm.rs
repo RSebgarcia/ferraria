@@ -1,4 +1,4 @@
-//! Lo que Caelestia le pide a GlazeWM (CAE-18): leer y cambiar el modo de las ventanas.
+//! Lo que Ferraria le pide a GlazeWM (CAE-18): leer y cambiar el modo de las ventanas.
 //!
 //! El modo de las ventanas nuevas es `initial_state` en la configuracion de GlazeWM; las que ya
 //! estan abiertas se convierten una por una con su linea de comandos.

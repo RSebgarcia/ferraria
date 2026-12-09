@@ -1,5 +1,5 @@
-//! Lo que Caelestia recuerda entre reinicios (CAE-21: los iconos ocultos de la bandeja).
-//! Vive en caelestia-estado.toml, al lado de caelestia.toml. No va al repo: es de cada PC.
+//! Lo que Ferraria recuerda entre reinicios (CAE-21: los iconos ocultos de la bandeja).
+//! Vive en ferraria-estado.toml, al lado de ferraria.toml. No va al repo: es de cada PC.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -15,7 +15,7 @@ pub struct Estado {
 }
 
 fn ruta() -> PathBuf {
-    crate::config::carpeta().join("caelestia-estado.toml")
+    crate::config::carpeta().join("ferraria-estado.toml")
 }
 
 pub fn leer() -> Estado {

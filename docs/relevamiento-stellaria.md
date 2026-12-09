@@ -5,7 +5,7 @@ gastando una fracción de su memoria.
 
 - **Fuente:** Stellaria 1.2.0 instalada el 2026-12-09 (`%USERPROFILE%\.glzr\zebar\stellaria` y
   `%USERPROFILE%\.stellaria`) y el repo https://github.com/SMIDR76/stellaria-windows.
-- **Licencia:** Stellaria es GPL-3.0. Como la seguimos de cerca, Caelestia nativa pasa a ser GPL-3.0.
+- **Licencia:** Stellaria es GPL-3.0. Como la seguimos de cerca, Ferraria pasa a ser GPL-3.0.
   Rodrigo está de acuerdo.
 - **Por qué nativa:** Stellaria sola gasta ≈ 2,3 GB de memoria privada (Zebar + 35 procesos WebView2 +
   helper .NET). La nativa de hoy gasta 57 MB (medido el 2026-12-09, ver CAE-45).
@@ -23,7 +23,7 @@ gastando una fracción de su memoria.
 | Tareas programadas | Arrancan Zebar, helper y switcher al iniciar sesión | Una sola entrada de inicio |
 
 Los datos que Stellaria guarda (opciones, favoritos, esquema) van en el `localStorage` de cada página
-(`stellaria:option:<nombre>`). En la nativa van a `caelestia-estado.toml`, como ya hacemos con la bandeja.
+(`stellaria:option:<nombre>`). En la nativa van a `ferraria-estado.toml`, como ya hacemos con la bandeja.
 
 ### Ventanas (de `zpack.json`)
 
