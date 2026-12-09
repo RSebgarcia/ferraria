@@ -20,6 +20,10 @@ pub struct Config {
 pub struct Medidas {
     /// Ancho de la barra izquierda, en px a 96 ppp.
     pub barra: f32,
+    /// Grosor del marco en los otros tres bordes.
+    pub borde: f32,
+    /// Radio de las esquinas interiores del marco.
+    pub radio: f32,
 }
 
 #[derive(Deserialize)]
