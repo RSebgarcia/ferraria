@@ -8,6 +8,16 @@ Reemplaza a la versión web (Zebar + ayudante en C#, en `%USERPROFILE%\.glzr\zeb
 - **La interfaz** vive en `ui/*.slint`: se edita como HTML/CSS y se recarga sin recompilar (CAE-10).
 - **Colores y medidas** van en `caelestia.toml` (CAE-11).
 
+## Editar la interfaz en vivo (CAE-10)
+
+```powershell
+.\scripts\editar.ps1
+```
+
+Abre Caelestia leyendo `ui\*.slint`. Cambiás un color, una medida o un texto, guardás, y se ve en
+menos de un segundo, sin recompilar. Ese modo usa ~40 MB; la versión normal (`cargo run --release`)
+queda compilada y usa ~17 MB.
+
 ## Correr
 
 ```powershell
