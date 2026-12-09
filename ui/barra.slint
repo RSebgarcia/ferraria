@@ -38,14 +38,18 @@ export component Barra inherits Window {
     in property <image> app-icono;
     // Pixeles de pantalla por pixel logico (1 = 100 %), para medir las imagenes
     in property <float> escala: 1;
-    // Bandeja del sistema (CAE-21): los iconos visibles y si hay ocultos (para el boton "···")
+    // Bandeja del sistema (CAE-21): los iconos que se ven. Como en Stellaria (CAE-65), si son mas de 4
+    // se muestran 4 y una flecha despliega el resto ahi mismo.
     in property <[IconoBandeja]> bandeja;
-    in property <bool> hay-ocultos;
+    in property <bool> plegable;
+    in property <bool> expandida;
     // Clic en un icono: "izq", "doble", "der" (el menu del programa) o "medio"
     callback bandeja-clic(string, string);
-    // El mouse entra o sale de un icono o del "···": abre el panel a esa altura (y en px logicos).
-    // indice -1 = el boton "···"
+    // El mouse entra o sale de un icono o de la flecha: muestra su tooltip a esa altura (y en px logicos).
+    // indice -1 = la flecha
     callback bandeja-encima(int, bool, length);
+    // Clic en la flecha: desplegar o plegar
+    callback bandeja-plegar();
     // Se solto un icono arrastrado: su clave y el lugar nuevo entre los visibles
     callback bandeja-mover(string, int);
     // El icono que se esta arrastrando (-1 ninguno) y cuanto se corrio
@@ -180,42 +184,42 @@ export component Barra inherits Window {
             }
         }
 
-        // Bandeja del sistema, al pie de la barra (CAE-21)
+        // Bandeja del sistema, al pie de la barra (CAE-21, CAE-65: igual que la de Stellaria)
         grupo := Rectangle {
-            x: (parent.width - 34px) / 2;
+            x: (parent.width - 36px) / 2;
             y: root.height - self.height - 16px;
-            width: 34px;
+            width: 36px;
             height: iconos.preferred-height;
-            border-radius: 17px;
+            border-radius: 18px;
             background: primario.transparentize(0.92);
-            visible: bandeja.length > 0 || hay-ocultos;
+            visible: bandeja.length > 0;
 
             iconos := VerticalLayout {
                 padding-top: 8px;
                 padding-bottom: 8px;
-                spacing: 4px;
+                spacing: 8px;
                 for ic[i] in bandeja: Rectangle {
-                    height: 26px;
+                    height: 22px;
                     // Mientras se lo arrastra, el icono sigue al mouse
                     Rectangle {
-                    y: arrastrado == i ? corrido : 0px;
-                    opacity: arrastrado == i ? 0.75 : 1;
-                    Rectangle {
-                        x: (parent.width - 26px) / 2;
-                        width: 26px;
-                        height: 26px;
-                        border-radius: 13px;
-                        background: toque-ic.has-hover ? primario.transparentize(0.8) : transparent;
-                        animate background { duration: 150ms; }
-                    }
-                    Image {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        width: toque-ic.has-hover ? 18px : 16px;
-                        height: self.width;
-                        source: ic.imagen;
-                        animate width { duration: 200ms; easing: ease-out-back; }
-                    }
+                        y: arrastrado == i ? corrido : 0px;
+                        opacity: arrastrado == i ? 0.75 : 1;
+                        Rectangle {
+                            x: (parent.width - 26px) / 2;
+                            width: 26px;
+                            height: 22px;
+                            border-radius: 12px;
+                            background: toque-ic.pressed ? texto.transparentize(0.86)
+                                : toque-ic.has-hover ? texto.transparentize(0.92) : transparent;
+                            animate background { duration: 150ms; }
+                        }
+                        Image {
+                            x: (parent.width - 17px) / 2;
+                            y: (parent.height - 17px) / 2;
+                            width: 17px;
+                            height: 17px;
+                            source: ic.imagen;
+                        }
                     }
                     toque-ic := TouchArea {
                         moved => {
@@ -239,7 +243,7 @@ export component Barra inherits Window {
                                 recien-soltado = false;
                             }
                             if e.kind == PointerEventKind.up && e.button == PointerEventButton.left && arrastrado == i {
-                                // 30px por icono (26 + 4 de separacion)
+                                // 30px por icono (22 + 8 de separacion)
                                 root.bandeja-mover(ic.clave, max(0, min(bandeja.length - 1, i + round(corrido / 30px))));
                                 corrido = 0px;
                                 arrastrado = -1;
@@ -257,24 +261,31 @@ export component Barra inherits Window {
                         }
                     }
                 }
-                if hay-ocultos: Rectangle {
-                    height: 26px;
+                // La flecha que despliega o pliega los que no entran en los primeros 4
+                if plegable: Rectangle {
+                    height: 22px;
                     Rectangle {
                         x: (parent.width - 26px) / 2;
                         width: 26px;
-                        height: 26px;
-                        border-radius: 13px;
-                        background: toque-mas.has-hover ? primario.transparentize(0.8) : transparent;
+                        height: 22px;
+                        border-radius: 12px;
+                        background: toque-flecha.pressed ? texto.transparentize(0.86)
+                            : toque-flecha.has-hover ? texto.transparentize(0.92) : transparent;
+                        animate background { duration: 150ms; }
                     }
                     Text {
-                        text: "\u{e5d3}";  // more_horiz
+                        text: expandida ? "\u{e5ce}" : "\u{e5cf}";  // expand_less / expand_more
                         font-family: "Material Symbols Rounded";
-                        font-size: 20px;
-                        color: toque-mas.has-hover ? primario : texto;
+                        font-size: 18px;
+                        color: texto.transparentize(0.25);
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
-                    toque-mas := TouchArea {
+                    toque-flecha := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.bandeja-plegar();
+                        }
                         changed has-hover => {
                             root.bandeja-encima(-1, self.has-hover, self.absolute-position.y);
                         }

@@ -19,8 +19,6 @@ pub struct Icono {
     pub nombre: String,
     /// El texto de ayuda completo, como el que muestra Windows al pasar el mouse.
     pub texto: String,
-    /// La ventana del programa que puso el icono (para "Salir").
-    pub ventana: Option<isize>,
     pub imagen: Option<SharedPixelBuffer<Rgba8Pixel>>,
 }
 
@@ -124,34 +122,13 @@ fn convertir(i: &SystrayIcon) -> Icono {
         id: i.stable_id.to_string(),
         clave,
         texto: i.tooltip.trim().to_string(),
-        ventana: i.window_handle,
         nombre: if nombre.is_empty() {
-            "Ícono de bandeja".into()
+            "Tray icon".into()
         } else {
             nombre
         },
         imagen: i.icon_image.as_ref().map(|img| {
             SharedPixelBuffer::clone_from_slice(img.as_raw(), img.width(), img.height())
         }),
-    }
-}
-
-/// Termina del todo el programa duenio de esa ventana (el boton "Salir").
-pub fn terminar(ventana: isize) {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
-    unsafe {
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(ventana as _, &mut pid);
-        // Nunca a Ferraria misma ni a "nadie"
-        if pid == 0 || pid == std::process::id() {
-            return;
-        }
-        let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
-        if !h.is_null() {
-            TerminateProcess(h, 0);
-            CloseHandle(h);
-        }
     }
 }

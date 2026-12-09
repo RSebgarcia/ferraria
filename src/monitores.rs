@@ -10,11 +10,11 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetCursorPos, GetWindowLongPtrW, GetWindowRect, IsWindowVisible,
-    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
-    HWND_BOTTOM, HWND_TOPMOST, LWA_ALPHA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WINDOWPOS, WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    FindWindowW, GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, GWL_EXSTYLE, HWND_BOTTOM, HWND_TOPMOST, LWA_ALPHA, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WINDOWPOS,
+    WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT,
 };
 
 /// Un monitor, en pixeles fisicos.
@@ -122,25 +122,6 @@ pub fn mostrar(titulo: &str, visible: bool) {
         if !hwnd.is_null() {
             ShowWindow(hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
         }
-    }
-}
-
-/// Si el puntero esta adentro de esa ventana (y la ventana se ve).
-pub fn puntero_adentro(titulo: &str) -> bool {
-    let t: Vec<u16> = titulo.encode_utf16().chain(Some(0)).collect();
-    unsafe {
-        let hwnd = FindWindowW(null(), t.as_ptr());
-        if hwnd.is_null() || IsWindowVisible(hwnd) == 0 {
-            return false;
-        }
-        let mut r: RECT = zeroed();
-        let mut p = zeroed();
-        GetWindowRect(hwnd, &mut r) != 0
-            && GetCursorPos(&mut p) != 0
-            && p.x >= r.left
-            && p.x < r.right
-            && p.y >= r.top
-            && p.y < r.bottom
     }
 }
 
