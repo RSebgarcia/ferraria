@@ -1,0 +1,17 @@
+#!/bin/sh
+# Candado: nada se commitea en main, y el codigo Rust entra formateado y sin avisos.
+rama=$(git symbolic-ref --short HEAD 2>/dev/null)
+if [ "$rama" = "main" ] || [ "$rama" = "master" ]; then
+  echo "CANDADO: no se commitea en $rama. Arranca la historia con .\\scripts\\nueva-historia.ps1 CAE-<n> <nombre>." >&2
+  exit 1
+fi
+
+if git diff --cached --name-only | grep -qE '\.rs$|Cargo\.(toml|lock)$'; then
+  if ! command -v cargo >/dev/null 2>&1; then
+    echo "CANDADO: hay cambios de Rust pero cargo no esta instalado; no se puede comprobar." >&2
+    exit 1
+  fi
+  cargo fmt --all -- --check || { echo "CANDADO: falta formatear (cargo fmt)." >&2; exit 1; }
+  cargo clippy --quiet --all-targets -- -D warnings || { echo "CANDADO: clippy encontro avisos." >&2; exit 1; }
+fi
+exit 0

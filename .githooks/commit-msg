@@ -1,0 +1,17 @@
+#!/bin/sh
+# Candado: cada commit empieza con la clave de su historia (CAE-<n>).
+primera=$(head -n 1 "$1")
+case "$primera" in
+  Merge*|Revert*) exit 0 ;;
+esac
+if ! echo "$primera" | grep -qE '^CAE-[0-9]+ '; then
+  echo "CANDADO: el commit tiene que empezar con la clave de la historia, por ejemplo: CAE-9 Abre una ventana por monitor" >&2
+  exit 1
+fi
+rama=$(git symbolic-ref --short HEAD 2>/dev/null)
+clave=$(echo "$primera" | grep -oE '^CAE-[0-9]+')
+case "$rama" in
+  "$clave"-*|"$clave") ;;
+  *) echo "CANDADO: el commit dice $clave pero la rama es $rama (una historia = una rama)." >&2; exit 1 ;;
+esac
+exit 0

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Candado: nunca se reescribe la historia de main en el remoto (push --force).
+cero=0000000000000000000000000000000000000000
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$remote_ref" = "refs/heads/main" ] || continue
+  [ "$remote_sha" = "$cero" ] && continue
+  [ "$local_sha" = "$cero" ] && { echo "CANDADO: no se borra main del remoto." >&2; exit 1; }
+  if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+    echo "CANDADO: este push reescribiria main (force). Traer lo del remoto y rebasear." >&2
+    exit 1
+  fi
+done
+exit 0
