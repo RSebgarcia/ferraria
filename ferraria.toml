@@ -1,7 +1,7 @@
 # Medidas en px a 96 ppp (CAE-11)
 [medidas]
-barra = 52     # ancho de la barra izquierda
-borde = 10     # grosor del marco en los otros bordes
+barra = 48     # ancho de la barra izquierda (el de Stellaria)
+borde = 8      # grosor del marco en los otros bordes (el de Stellaria)
 radio = 8      # esquinas interiores del marco: igual que las ventanas de Windows 11
 
 # Colores de arranque: se ven solo un instante, hasta que se calcula la paleta de [tema]
@@ -9,6 +9,12 @@ radio = 8      # esquinas interiores del marco: igual que las ventanas de Window
 superficie = "#1b1416"
 primario   = "#f28c8c"
 texto      = "#ecdfe0"
+
+# Las partes de la barra, de arriba hacia abajo (CAE-50). "|" empuja lo que sigue al pie.
+# Se puede mover cada parte, cambiar el orden o sacarla de la lista para ocultarla.
+# Partes: logo, espacios, app (la app activa), bandeja
+[barra]
+orden = ["logo", "espacios", "app", "|", "bandeja"]
 
 # GlazeWM (CAE-18): de aca se lee y se cambia el modo Mosaico / Flotantes
 [glazewm]

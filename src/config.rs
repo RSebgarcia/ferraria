@@ -15,6 +15,9 @@ pub struct Config {
     pub medidas: Medidas,
     pub colores: Colores,
     pub glazewm: GlazeWmRutas,
+    /// Que partes muestra la barra y en que orden (CAE-50).
+    #[serde(default)]
+    pub barra: BarraOrden,
     /// Colores Material You (CAE-49). Si falta la seccion, valen los de Stellaria.
     #[serde(default)]
     pub tema: crate::tema::Ajustes,
@@ -28,6 +31,23 @@ pub struct Medidas {
     pub borde: f32,
     /// Radio de las esquinas interiores del marco.
     pub radio: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct BarraOrden {
+    /// De arriba hacia abajo; "|" empuja lo que sigue al pie. La parte que no esta, no se ve.
+    pub orden: Vec<String>,
+}
+
+impl Default for BarraOrden {
+    fn default() -> Self {
+        BarraOrden {
+            orden: ["logo", "espacios", "app", "|", "bandeja"]
+                .map(String::from)
+                .to_vec(),
+        }
+    }
 }
 
 #[derive(Deserialize)]

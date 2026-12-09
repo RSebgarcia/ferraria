@@ -1,4 +1,4 @@
-//! Texto escrito de abajo hacia arriba (CAE-20). El dibujado por software de Slint no gira texto,
+//! Texto escrito de arriba hacia abajo, como en Stellaria (CAE-20, CAE-50). El dibujado por software de Slint no gira texto,
 //! asi que Windows lo dibuja ya girado en una imagen chica y la barra muestra esa imagen.
 
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -18,7 +18,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 static FUENTE: &[u8] = include_bytes!("../ui/fuentes/GoogleSansFlex-Medium.ttf");
 static REGISTRAR: Once = Once::new();
 
-/// Dibuja `texto` girado 90 grados (se lee de abajo hacia arriba), del color dado.
+/// Dibuja `texto` girado 90 grados (se lee de arriba hacia abajo), del color dado.
 /// `alto_letra` y `maximo` van en pixeles de pantalla; si no entra, se corta con "…".
 pub fn dibujar(
     texto: &str,
@@ -41,12 +41,12 @@ pub fn dibujar(
             .encode_utf16()
             .chain(Some(0))
             .collect();
-        // Escapement 900 = girado 90 grados en sentido contrario al reloj
+        // Escapement 2700 = girado 90 grados en el sentido del reloj
         let fuente = CreateFontW(
             -alto_letra,
             0,
-            900,
-            900,
+            2700,
+            2700,
             500,
             0,
             0,
@@ -96,7 +96,8 @@ pub fn dibujar(
             // Blanco sobre negro: el brillo de cada pixel es cuanto tapa la letra
             SetBkMode(dc, TRANSPARENT as i32);
             SetTextColor(dc, 0x00FF_FFFF);
-            TextOutW(dc, 0, alto, letras.as_ptr(), letras.len() as i32);
+            // Girado asi, el texto crece hacia abajo y hacia la izquierda del punto de partida
+            TextOutW(dc, ancho, 0, letras.as_ptr(), letras.len() as i32);
             SelectObject(dc, viejo);
             let px = std::slice::from_raw_parts(bits as *const u8, (ancho * alto * 4) as usize);
             let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(ancho as u32, alto as u32);
@@ -116,5 +117,32 @@ pub fn dibujar(
         DeleteObject(fuente);
         DeleteDC(dc);
         res
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    /// El nombre girado tiene que tener letras (antes de CAE-50 se dibujaba en otro sentido).
+    #[test]
+    fn dibuja_algo_visible() {
+        let img = super::dibujar("Desktop", 13, 400, [255, 255, 255, 255]).expect("imagen");
+        assert!(img.height() > img.width(), "tiene que quedar parada");
+        let tapados = img.as_slice().iter().filter(|p| p.a > 128).count();
+        assert!(tapados > 20, "no se dibujo nada: {tapados} pixeles");
+        if let Ok(ruta) = std::env::var("FERRARIA_VOLCAR") {
+            let px: Vec<u8> = img
+                .as_slice()
+                .iter()
+                .flat_map(|p| [p.a, p.a, p.a, 255])
+                .collect();
+            image::save_buffer(
+                ruta,
+                &px,
+                img.width(),
+                img.height(),
+                image::ColorType::Rgba8,
+            )
+            .unwrap();
+        }
     }
 }
