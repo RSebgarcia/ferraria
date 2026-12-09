@@ -9,6 +9,16 @@ export struct Pastilla {
     estado: int,
 }
 
+// Un icono de la bandeja del sistema (CAE-21).
+export struct IconoBandeja {
+    id: string,
+    clave: string,
+    nombre: string,
+    // texto de ayuda completo
+    texto: string,
+    imagen: image,
+}
+
 export component Barra inherits Window {
     // titulo unico por monitor: el programa lo usa para encontrar la ventana y ubicarla
     in property <string> nombre;
@@ -28,6 +38,21 @@ export component Barra inherits Window {
     in property <image> app-icono;
     // Pixeles de pantalla por pixel logico (1 = 100 %), para medir las imagenes
     in property <float> escala: 1;
+    // Bandeja del sistema (CAE-21): los iconos visibles y si hay ocultos (para el boton "···")
+    in property <[IconoBandeja]> bandeja;
+    in property <bool> hay-ocultos;
+    // Clic en un icono: "izq", "doble", "der" (el menu del programa) o "medio"
+    callback bandeja-clic(string, string);
+    // El mouse entra o sale de un icono o del "···": abre el panel a esa altura (y en px logicos).
+    // indice -1 = el boton "···"
+    callback bandeja-encima(int, bool, length);
+    // Se solto un icono arrastrado: su clave y el lugar nuevo entre los visibles
+    callback bandeja-mover(string, int);
+    // El icono que se esta arrastrando (-1 ninguno) y cuanto se corrio
+    property <int> arrastrado: -1;
+    property <length> corrido;
+    // Se acaba de soltar un arrastre: ese clic no abre el programa
+    property <bool> recien-soltado;
     // Clic en una pastilla: ir a ese espacio
     callback ir(string);
     // Rueda del mouse sobre las pastillas: true = al siguiente, false = al anterior
@@ -148,6 +173,109 @@ export component Barra inherits Window {
                         mouse-cursor: pointer;
                         clicked => {
                             root.ir(p.nombre);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bandeja del sistema, al pie de la barra (CAE-21)
+        grupo := Rectangle {
+            x: (parent.width - 34px) / 2;
+            y: root.height - self.height - 16px;
+            width: 34px;
+            height: iconos.preferred-height;
+            border-radius: 17px;
+            background: primario.transparentize(0.92);
+            visible: bandeja.length > 0 || hay-ocultos;
+
+            iconos := VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 4px;
+                for ic[i] in bandeja: Rectangle {
+                    height: 26px;
+                    // Mientras se lo arrastra, el icono sigue al mouse
+                    Rectangle {
+                    y: arrastrado == i ? corrido : 0px;
+                    opacity: arrastrado == i ? 0.75 : 1;
+                    Rectangle {
+                        x: (parent.width - 26px) / 2;
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 13px;
+                        background: toque-ic.has-hover ? primario.transparentize(0.8) : transparent;
+                        animate background { duration: 150ms; }
+                    }
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: toque-ic.has-hover ? 18px : 16px;
+                        height: self.width;
+                        source: ic.imagen;
+                        animate width { duration: 200ms; easing: ease-out-back; }
+                    }
+                    }
+                    toque-ic := TouchArea {
+                        moved => {
+                            if self.pressed && (arrastrado == i || abs(self.mouse-y - self.pressed-y) > 6px) {
+                                arrastrado = i;
+                                corrido = self.mouse-y - self.pressed-y;
+                            }
+                        }
+                        clicked => {
+                            if !recien-soltado {
+                                root.bandeja-clic(ic.id, "izq");
+                            }
+                            recien-soltado = false;
+                        }
+                        double-clicked => {
+                            root.bandeja-clic(ic.id, "doble");
+                        }
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.down {
+                                arrastrado = -1;
+                                recien-soltado = false;
+                            }
+                            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left && arrastrado == i {
+                                // 30px por icono (26 + 4 de separacion)
+                                root.bandeja-mover(ic.clave, max(0, min(bandeja.length - 1, i + round(corrido / 30px))));
+                                corrido = 0px;
+                                arrastrado = -1;
+                                recien-soltado = true;
+                            }
+                            if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
+                                root.bandeja-clic(ic.id, "der");
+                            }
+                            if e.kind == PointerEventKind.up && e.button == PointerEventButton.middle {
+                                root.bandeja-clic(ic.id, "medio");
+                            }
+                        }
+                        changed has-hover => {
+                            root.bandeja-encima(i, self.has-hover, self.absolute-position.y);
+                        }
+                    }
+                }
+                if hay-ocultos: Rectangle {
+                    height: 26px;
+                    Rectangle {
+                        x: (parent.width - 26px) / 2;
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 13px;
+                        background: toque-mas.has-hover ? primario.transparentize(0.8) : transparent;
+                    }
+                    Text {
+                        text: "\u{f01d8}";  // nf-md-dots_horizontal
+                        font-family: "JetBrainsMono NF";
+                        font-size: 16px;
+                        color: toque-mas.has-hover ? primario : texto;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    toque-mas := TouchArea {
+                        changed has-hover => {
+                            root.bandeja-encima(-1, self.has-hover, self.absolute-position.y);
                         }
                     }
                 }
