@@ -23,6 +23,11 @@ export component Barra inherits Window {
         { nombre: "4", estado: 0 },
         { nombre: "5", estado: 0 },
     ];
+    // La app activa de este monitor (CAE-20): su nombre va escrito en vertical en el centro
+    in property <image> app-nombre-img;
+    in property <image> app-icono;
+    // Pixeles de pantalla por pixel logico (1 = 100 %), para medir las imagenes
+    in property <float> escala: 1;
     // Clic en una pastilla: ir a ese espacio
     callback ir(string);
     // Rueda del mouse sobre las pastillas: true = al siguiente, false = al anterior
@@ -65,6 +70,26 @@ export component Barra inherits Window {
                     root.logo-encima(self.has-hover);
                 }
             }
+        }
+
+        // La app activa, centrada en la barra: el icono arriba y el nombre de abajo hacia arriba.
+        // El nombre llega como imagen ya girada (ver src/vertical.rs).
+        property <length> alto-nombre: app-nombre-img.height * 1px / escala;
+        property <length> alto-app: (app-icono.width > 0 ? 30px : 0px) + alto-nombre;
+        Image {
+            x: (parent.width - 22px) / 2;
+            y: (root.height - alto-app) / 2;
+            width: 22px;
+            height: 22px;
+            source: app-icono;
+            visible: app-icono.width > 0;
+        }
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: (root.height + alto-app) / 2 - alto-nombre;
+            width: app-nombre-img.width * 1px / escala;
+            height: alto-nombre;
+            source: app-nombre-img;
         }
 
         Rectangle {

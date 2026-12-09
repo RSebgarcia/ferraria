@@ -65,8 +65,14 @@ impl GlazeWm {
                     e.ocupados.push(nombre.clone());
                 }
                 if w["isDisplayed"] == true {
-                    let foco = tiene(w, &|c| c["hasFocus"] == true);
-                    e.monitores.push(((x, y), nombre, foco));
+                    e.monitores.push(Pantalla {
+                        esquina: (x, y),
+                        foco: tiene(w, &|c| c["hasFocus"] == true),
+                        ventana: activa(w)
+                            .and_then(|v| v["handle"].as_i64())
+                            .map(|h| h as isize),
+                        espacio: nombre,
+                    });
                 }
             }
         }
@@ -143,10 +149,32 @@ fn buscar_modo(texto: &str) -> Option<(std::ops::Range<usize>, &str)> {
 /// Lo que la barra necesita saber de los espacios de trabajo.
 #[derive(Default)]
 pub struct Escritorios {
-    /// Por monitor de GlazeWM: su esquina (x, y), el espacio que muestra y si tiene el foco.
-    pub monitores: Vec<((i32, i32), String, bool)>,
+    /// Lo que muestra cada monitor de GlazeWM.
+    pub monitores: Vec<Pantalla>,
     /// Nombres de los espacios que tienen alguna ventana.
     pub ocupados: Vec<String>,
+}
+
+/// Un monitor de GlazeWM y lo que muestra.
+pub struct Pantalla {
+    /// Su esquina de arriba a la izquierda, para reconocerlo entre los monitores de Windows.
+    pub esquina: (i32, i32),
+    /// El espacio que se ve.
+    pub espacio: String,
+    /// Si el foco esta en este monitor.
+    pub foco: bool,
+    /// La ventana activa de ese espacio (la que tiene o tuvo el foco ultima), si hay alguna.
+    pub ventana: Option<isize>,
+}
+
+/// La ventana activa de un contenedor: se sigue el orden de foco hacia adentro hasta una ventana.
+fn activa(c: &serde_json::Value) -> Option<&serde_json::Value> {
+    if c["type"] == "window" {
+        return Some(c);
+    }
+    let id = c["childFocusOrder"].as_array()?.first()?;
+    let hijo = c["children"].as_array()?.iter().find(|h| &h["id"] == id)?;
+    activa(hijo)
 }
 
 /// Si el contenedor o alguno de los de adentro cumple la condicion.
