@@ -50,19 +50,28 @@ export component Barra inherits Window {
             width: parent.width;
             height: 36px;
 
+            // Al pasar el mouse: un circulo suave detras y el logo un poco mas grande (CAE-44).
+            // (Girarlo, como en la web, no se puede: el dibujado por software no rota.)
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: area.has-hover ? 36px : 24px;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: area.has-hover ? primario.transparentize(0.82) : primario.transparentize(1);
+                animate width { duration: 350ms; easing: ease-out-back; }
+                animate background { duration: 250ms; }
+            }
             Text {
                 text: "\u{f17a}";  // nf-fa-windows
                 font-family: "JetBrainsMono NF";
-                font-size: 20px;
+                font-size: area.has-hover ? 23px : 20px;
                 color: primario;
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 width: parent.width;
                 height: parent.height;
-                // Gira y crece un poco al pasar el mouse, como en la version web
-                transform-rotation: area.has-hover ? -12deg : 0deg;
-                transform-scale: area.has-hover ? 1.12 : 1;
-                animate transform-rotation, transform-scale { duration: 400ms; easing: ease-out-back; }
+                animate font-size { duration: 350ms; easing: ease-out-back; }
             }
 
             area := TouchArea {
@@ -116,20 +125,24 @@ export component Barra inherits Window {
                 padding-bottom: 8px;
                 spacing: 8px;
                 for p in espacios: Rectangle {
-                    height: punto.height;
+                    // Lugar fijo para cada pastilla: al crecer con el mouse no empuja a las demas
+                    height: p.estado >= 2 ? 26px : 10px;
+                    animate height { duration: 350ms; easing: ease-out-back; }
                     punto := Rectangle {
-                        x: (parent.width - 10px) / 2;
-                        width: 10px;
-                        height: p.estado >= 2 ? 26px : 10px;
-                        border-radius: 5px;
+                        // Al pasar el mouse crece de verdad (CAE-44: el dibujado por software no escala)
+                        property <length> extra: toque.has-hover ? 4px : 0px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 10px + extra;
+                        height: (p.estado >= 2 ? 26px : 10px) + extra;
+                        border-radius: self.width / 2;
                         background: p.estado >= 2 ? primario
+                            : toque.has-hover ? primario.transparentize(0.3)
                             : p.estado == 1 ? texto.transparentize(0.35)
                             : texto.transparentize(0.75);
-                        opacity: p.estado == 3 ? 0.5 : 1;
-                        transform-scale: toque.has-hover ? 1.25 : 1;
-                        animate height { duration: 350ms; easing: ease-out-back; }
-                        animate background, opacity { duration: 300ms; }
-                        animate transform-scale { duration: 200ms; }
+                        opacity: p.estado == 3 && !toque.has-hover ? 0.5 : 1;
+                        animate width, height { duration: 250ms; easing: ease-out-back; }
+                        animate background, opacity { duration: 200ms; }
                     }
                     toque := TouchArea {
                         mouse-cursor: pointer;
