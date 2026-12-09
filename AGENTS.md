@@ -1,4 +1,7 @@
-# Reglas del repo Caelestia
+# Reglas del repo Ferraria
+
+Ferraria es la versión nativa (Rust + Slint) de un escritorio al estilo de Stellaria para Windows 11.
+Hasta CAE-64 se llamó "Caelestia"; el proyecto de Jira sigue siendo CAE.
 
 Lo lee toda sesión (Claude, Codex o quien sea) antes de tocar algo. `CLAUDE.md` apunta acá.
 

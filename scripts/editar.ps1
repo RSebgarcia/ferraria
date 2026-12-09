@@ -1,4 +1,4 @@
-# Modo edicion (CAE-10): abre Caelestia leyendo la interfaz de ui/*.slint.
+# Modo edicion (CAE-10): abre Ferraria leyendo la interfaz de ui/*.slint.
 # Cambia un color, una medida o un texto en ui\barra.slint, guarda, y se ve al instante, sin recompilar.
 # Ctrl+C (o cerrar esta ventana) para salir.
 $ErrorActionPreference = 'Stop'

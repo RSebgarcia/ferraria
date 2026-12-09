@@ -1,12 +1,18 @@
-# Caelestia (nativo)
+# Ferraria
 
-Escritorio estilo caelestia para Windows 11, como un solo programa nativo en Rust + Slint.
-Reemplaza a la versión web (Zebar + ayudante en C#, en `%USERPROFILE%\.glzr\zebar\caelestia`).
+Escritorio para Windows 11 al estilo de [Stellaria](https://github.com/SMIDR76/stellaria-windows), hecho
+como un solo programa nativo en Rust + Slint, para gastar una fracción de su memoria. El nombre viene de
+*ferrum*, hierro: el óxido del que sale Rust.
+
+**Ferraria no es Stellaria ni caelestia-dots**: es un proyecto aparte que sigue su diseño, con el crédito
+a sus autores (ver "Licencia y créditos"). Hasta CAE-64 se llamó "Caelestia".
+
+Reemplaza a la versión web propia (Zebar + ayudante en C#, en `%USERPROFILE%\.glzr\zebar\caelestia`).
 
 - **Backlog:** proyecto CAE en https://in-sait.atlassian.net/jira/software/projects/CAE/boards/3
   (una historia = una rama).
 - **La interfaz** vive en `ui/*.slint`: se edita como HTML/CSS y se recarga sin recompilar (CAE-10).
-- **Colores y medidas** van en `caelestia.toml` (CAE-11).
+- **Colores y medidas** van en `ferraria.toml` (CAE-11).
 
 ## Editar la interfaz en vivo (CAE-10)
 
@@ -14,7 +20,7 @@ Reemplaza a la versión web (Zebar + ayudante en C#, en `%USERPROFILE%\.glzr\zeb
 .\scripts\editar.ps1
 ```
 
-Abre Caelestia leyendo `ui\*.slint`. Cambiás un color, una medida o un texto, guardás, y se ve en
+Abre Ferraria leyendo `ui\*.slint`. Cambiás un color, una medida o un texto, guardás, y se ve en
 menos de un segundo, sin recompilar. Ese modo usa ~40 MB; la versión normal (`cargo run --release`)
 queda compilada y usa ~17 MB.
 
@@ -29,7 +35,7 @@ cargo run
 Menos de 100 MB de RAM en total (la versión web usa ~1,5 GB), arranque en menos de 2 s.
 ## Licencia y créditos (CAE-48)
 
-Caelestia es software libre bajo la **GPL-3.0** (archivo `LICENSE`).
+Ferraria es software libre bajo la **GPL-3.0** (archivo `LICENSE`).
 
 - **Diseño:** sigue de cerca a [Stellaria](https://github.com/SMIDR76/stellaria-windows) (GPL-3.0), que a
   su vez viene de [caelestia-dots](https://github.com/caelestia-dots/shell) (GPL-3.0).

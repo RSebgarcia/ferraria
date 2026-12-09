@@ -27,7 +27,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut marcos = Vec::new();
     for (i, m) in mons.iter().enumerate() {
         let f = Marco::new()?;
-        f.set_nombre(format!("caelestia-marco-{i}").into());
+        f.set_nombre(format!("ferraria-marco-{i}").into());
         f.set_superficie(config::color(&cfg.colores.superficie));
         f.set_barra(cfg.medidas.barra);
         f.set_borde(cfg.medidas.borde);
@@ -43,7 +43,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut barras = Vec::new();
     for (i, m) in mons.iter().enumerate() {
         let b = Barra::new()?;
-        b.set_nombre(format!("caelestia-barra-{i}").into());
+        b.set_nombre(format!("ferraria-barra-{i}").into());
         b.set_superficie(config::color(&cfg.colores.superficie));
         b.set_primario(config::color(&cfg.colores.primario));
         b.set_texto(config::color(&cfg.colores.texto));
@@ -67,7 +67,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut paneles = Vec::new();
     for (i, m) in mons.iter().enumerate() {
         let p = PanelModo::new()?;
-        p.set_nombre(format!("caelestia-modo-{i}").into());
+        p.set_nombre(format!("ferraria-modo-{i}").into());
         p.set_superficie(config::color(&cfg.colores.superficie));
         p.set_primario(config::color(&cfg.colores.primario));
         p.set_texto(config::color(&cfg.colores.texto));
@@ -84,7 +84,7 @@ fn main() -> Result<(), slint::PlatformError> {
         // Abierto mientras el mouse este sobre el logo o sobre el panel; al salir, espera un poco
         let encima = Rc::new(Cell::new((false, false)));
         let espera = Rc::new(slint::Timer::default());
-        let titulo = format!("caelestia-modo-{i}");
+        let titulo = format!("ferraria-modo-{i}");
         let avisar = move |cambio: &dyn Fn(&mut (bool, bool))| {
             let mut e = encima.get();
             cambio(&mut e);
@@ -248,14 +248,14 @@ fn main() -> Result<(), slint::PlatformError> {
     slint::Timer::single_shot(Duration::from_millis(30), move || {
         let mut ok = 0;
         for i in 0..ubicadas.len() {
-            let marco = monitores::ubicar(&format!("caelestia-marco-{i}"), Capa::Fondo);
-            let panel = format!("caelestia-modo-{i}");
+            let marco = monitores::ubicar(&format!("ferraria-marco-{i}"), Capa::Fondo);
+            let panel = format!("ferraria-modo-{i}");
             let mut panel_ok = monitores::ubicar(&panel, Capa::Arriba);
             monitores::mostrar(&panel, false);
-            let bandeja = format!("caelestia-bandeja-{i}");
+            let bandeja = format!("ferraria-bandeja-{i}");
             panel_ok &= monitores::ubicar(&bandeja, Capa::Arriba);
             monitores::mostrar(&bandeja, false);
-            if monitores::ubicar(&format!("caelestia-barra-{i}"), Capa::Arriba) && marco && panel_ok
+            if monitores::ubicar(&format!("ferraria-barra-{i}"), Capa::Arriba) && marco && panel_ok
             {
                 ok += 1;
             }
@@ -274,12 +274,12 @@ fn main() -> Result<(), slint::PlatformError> {
     slint::run_event_loop()
 }
 
-/// Deja una linea en caelestia.log, al lado del ejecutable (no hay consola).
+/// Deja una linea en ferraria.log, al lado del ejecutable (no hay consola).
 fn registrar(linea: &str) {
     if let Some(dir) = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
     {
-        let _ = std::fs::write(dir.join("caelestia.log"), format!("{linea}\n"));
+        let _ = std::fs::write(dir.join("ferraria.log"), format!("{linea}\n"));
     }
 }

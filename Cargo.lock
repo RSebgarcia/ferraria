@@ -553,20 +553,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
-name = "caelestia"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "slint",
- "slint-build",
- "systray-util",
- "tokio",
- "toml",
- "windows-sys 0.59.0",
-]
-
-[[package]]
 name = "calloop"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1151,6 +1137,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
 dependencies = [
  "simd-adler32",
+]
+
+[[package]]
+name = "ferraria"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "systray-util",
+ "tokio",
+ "toml",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

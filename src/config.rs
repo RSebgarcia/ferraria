@@ -1,14 +1,14 @@
-//! Configuracion (CAE-11): medidas y colores salen de caelestia.toml, no del codigo.
+//! Configuracion (CAE-11): medidas y colores salen de ferraria.toml, no del codigo.
 //!
 //! Se busca el archivo al lado del ejecutable y en las carpetas de arriba (asi `cargo run` encuentra el
 //! del repo). Si no esta o tiene un error, se usa la copia del repo que va adentro del programa,
-//! y el problema queda anotado en caelestia.log.
+//! y el problema queda anotado en ferraria.log.
 
 use serde::Deserialize;
 use std::path::PathBuf;
 
-/// Copia del caelestia.toml del repo, metida en el ejecutable: el valor por defecto de todo.
-const POR_DEFECTO: &str = include_str!("../caelestia.toml");
+/// Copia del ferraria.toml del repo, metida en el ejecutable: el valor por defecto de todo.
+const POR_DEFECTO: &str = include_str!("../ferraria.toml");
 
 #[derive(Deserialize)]
 pub struct Config {
@@ -68,7 +68,7 @@ pub fn cargar() -> (Config, Option<String>) {
     let Some(ruta) = buscar() else {
         return (
             interna(),
-            Some("no se encontro caelestia.toml: uso la copia interna".into()),
+            Some("no se encontro ferraria.toml: uso la copia interna".into()),
         );
     };
     let leido = std::fs::read_to_string(&ruta)
@@ -87,10 +87,10 @@ pub fn cargar() -> (Config, Option<String>) {
 }
 
 fn interna() -> Config {
-    toml::from_str(POR_DEFECTO).expect("el caelestia.toml del repo tiene que ser valido")
+    toml::from_str(POR_DEFECTO).expect("el ferraria.toml del repo tiene que ser valido")
 }
 
-/// La carpeta donde esta caelestia.toml (o la del programa, si no hay). Ahi se guarda el estado.
+/// La carpeta donde esta ferraria.toml (o la del programa, si no hay). Ahi se guarda el estado.
 pub fn carpeta() -> PathBuf {
     buscar()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
@@ -107,7 +107,7 @@ fn buscar() -> Option<PathBuf> {
     exe.ancestors()
         .skip(1)
         .take(4)
-        .map(|d| d.join("caelestia.toml"))
+        .map(|d| d.join("ferraria.toml"))
         .find(|p| p.is_file())
 }
 
