@@ -4,13 +4,19 @@
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::mem::zeroed;
 use std::ptr::null_mut;
+use std::sync::Once;
 use windows_sys::Win32::Foundation::SIZE;
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject,
-    GetTextExtentPoint32W, SelectObject, SetBkMode, SetTextColor, TextOutW, ANTIALIASED_QUALITY,
-    BITMAPINFO, BITMAPINFOHEADER, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH,
-    DIB_RGB_COLORS, OUT_DEFAULT_PRECIS, TRANSPARENT,
+    AddFontMemResourceEx, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC,
+    DeleteObject, GetTextExtentPoint32W, SelectObject, SetBkMode, SetTextColor, TextOutW,
+    ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET,
+    DEFAULT_PITCH, DIB_RGB_COLORS, OUT_DEFAULT_PRECIS, TRANSPARENT,
 };
+
+/// Google Sans Flex (CAE-48) va dentro del programa; Windows la conoce recien cuando se la pasamos.
+/// Queda registrada solo para este proceso, no se instala.
+static FUENTE: &[u8] = include_bytes!("../ui/fuentes/GoogleSansFlex-Medium.ttf");
+static REGISTRAR: Once = Once::new();
 
 /// Dibuja `texto` girado 90 grados (se lee de abajo hacia arriba), del color dado.
 /// `alto_letra` y `maximo` van en pixeles de pantalla; si no entra, se corta con "…".
@@ -21,8 +27,17 @@ pub fn dibujar(
     color: [u8; 4],
 ) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     unsafe {
+        REGISTRAR.call_once(|| {
+            let cuantas = 0u32;
+            AddFontMemResourceEx(
+                FUENTE.as_ptr() as _,
+                FUENTE.len() as u32,
+                null_mut(),
+                &cuantas,
+            );
+        });
         let dc = CreateCompatibleDC(null_mut());
-        let familia: Vec<u16> = "Segoe UI Variable Text"
+        let familia: Vec<u16> = "Google Sans Flex Medium"
             .encode_utf16()
             .chain(Some(0))
             .collect();
@@ -32,7 +47,7 @@ pub fn dibujar(
             0,
             900,
             900,
-            600,
+            500,
             0,
             0,
             0,

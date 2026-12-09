@@ -27,3 +27,15 @@ cargo run
 ## Meta (CAE-12)
 
 Menos de 100 MB de RAM en total (la versión web usa ~1,5 GB), arranque en menos de 2 s.
+## Licencia y créditos (CAE-48)
+
+Caelestia es software libre bajo la **GPL-3.0** (archivo `LICENSE`).
+
+- **Diseño:** sigue de cerca a [Stellaria](https://github.com/SMIDR76/stellaria-windows) (GPL-3.0), que a
+  su vez viene de [caelestia-dots](https://github.com/caelestia-dots/shell) (GPL-3.0).
+- **Bandeja del sistema:** [systray-util](https://github.com/glzr-io/systray-util) de glzr (MIT).
+- **Tipografías**, incluidas en `ui/fuentes/` como instancias fijas de las fuentes variables que trae
+  Stellaria (generadas con fontTools):
+  - Google Sans Flex, © 2015 Google LLC, SIL Open Font License 1.1 (`ui/fuentes/OFL.txt`).
+  - Rubik, © 2015 The Rubik Project Authors, SIL Open Font License 1.1 (`ui/fuentes/OFL.txt`).
+  - Material Symbols Rounded, © Google LLC, Apache License 2.0 (`ui/fuentes/LICENSE-Apache-2.0.txt`).

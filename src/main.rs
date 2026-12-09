@@ -165,7 +165,7 @@ fn main() -> Result<(), slint::PlatformError> {
                             .iter()
                             .find(|p| &p.esquina == esq)
                             .and_then(|p| apps::de_ventana(p.ventana?));
-                        let nombre = app.as_ref().map_or("Escritorio", |a| &a.nombre);
+                        let nombre = app.as_ref().map_or("Desktop", |a| &a.nombre);
                         let img = vertical::dibujar(
                             nombre,
                             (12.5 * k).round() as i32,

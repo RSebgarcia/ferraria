@@ -16,8 +16,8 @@ component Opcion inherits Rectangle {
         spacing: 8px;
         Text {
             text: icono;
-            font-family: "JetBrainsMono NF";
-            font-size: 16px;
+            font-family: "Material Symbols Rounded";
+            font-size: 19px;
             color: elegida ? tinta : primario;
             vertical-alignment: center;
         }
@@ -53,7 +53,7 @@ export component PanelModo inherits Window {
     title: nombre;
     no-frame: true;
     background: transparent;
-    default-font-family: "Segoe UI Variable Text";
+    default-font-family: "Google Sans Flex";
     width: 300px;
     height: 176px;
 
@@ -75,13 +75,13 @@ export component PanelModo inherits Window {
             spacing: 6px;
 
             Text {
-                text: "Ventanas";
+                text: "Windows";
                 font-size: 16px;
                 font-weight: 700;
                 color: texto;
             }
             Text {
-                text: "Cómo se acomodan las ventanas, también las que ya están abiertas.";
+                text: "How windows are arranged, including the ones already open.";
                 font-size: 12px;
                 color: texto.transparentize(0.3);
                 wrap: word-wrap;
@@ -95,8 +95,8 @@ export component PanelModo inherits Window {
                     padding: 3px;
                     spacing: 3px;
                     Opcion {
-                        icono: "\u{f0574}";  // nf-md-view_quilt
-                        texto: "Mosaico";
+                        icono: "\u{e8f1}";  // view_quilt
+                        texto: "Tiling";
                         elegida: modo == "tiling";
                         primario: primario;
                         tinta: superficie;
@@ -105,8 +105,8 @@ export component PanelModo inherits Window {
                         }
                     }
                     Opcion {
-                        icono: "\u{f05b2}";  // nf-md-window_restore
-                        texto: "Flotantes";
+                        icono: "\u{e6fa}";  // select_window
+                        texto: "Floating";
                         elegida: modo == "floating";
                         primario: primario;
                         tinta: superficie;
@@ -118,10 +118,10 @@ export component PanelModo inherits Window {
             }
 
             Text {
-                text: ocupado ? "Acomodando las ventanas…"
+                text: ocupado ? "Arranging windows…"
                     : modo == "floating"
-                        ? "Como Windows de siempre: las movés y agrandás a mano. Alt+T acomoda una en mosaico."
-                        : "Se acomodan solas. Alt+Shift+Espacio hace flotar una sola.";
+                        ? "Like classic Windows: move and resize them by hand. Alt+T tiles one."
+                        : "They arrange themselves. Alt+Shift+Space floats a single one.";
                 font-size: 11px;
                 color: texto.transparentize(0.45);
                 wrap: word-wrap;
