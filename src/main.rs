@@ -2,9 +2,13 @@
 #![windows_subsystem = "windows"]
 
 mod config;
+mod glazewm;
 mod monitores;
 
 use monitores::Capa;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 slint::include_modules!();
@@ -47,13 +51,93 @@ fn main() -> Result<(), slint::PlatformError> {
         barras.push(b);
     }
 
+    // El panel del logo (CAE-18), uno por monitor, al lado de la barra. Arranca escondido.
+    let glaze = Arc::new(glazewm::GlazeWm {
+        cli: config::expandir(&cfg.glazewm.cli),
+        config: config::expandir(&cfg.glazewm.config),
+    });
+    let modo = glaze.modo();
+    let mut paneles = Vec::new();
+    for (i, m) in mons.iter().enumerate() {
+        let p = PanelModo::new()?;
+        p.set_nombre(format!("caelestia-modo-{i}").into());
+        p.set_superficie(config::color(&cfg.colores.superficie));
+        p.set_primario(config::color(&cfg.colores.primario));
+        p.set_texto(config::color(&cfg.colores.texto));
+        p.set_modo(modo.clone().into());
+        p.window().set_position(slint::PhysicalPosition::new(
+            m.x + ((cfg.medidas.barra + 6.0) * m.escala).round() as i32,
+            m.y + (8.0 * m.escala).round() as i32,
+        ));
+        p.show()?;
+        paneles.push(p);
+    }
+    let todos: Vec<slint::Weak<PanelModo>> = paneles.iter().map(|p| p.as_weak()).collect();
+    for (i, (b, p)) in barras.iter().zip(&paneles).enumerate() {
+        // Abierto mientras el mouse este sobre el logo o sobre el panel; al salir, espera un poco
+        let encima = Rc::new(Cell::new((false, false)));
+        let espera = Rc::new(slint::Timer::default());
+        let titulo = format!("caelestia-modo-{i}");
+        let avisar = move |cambio: &dyn Fn(&mut (bool, bool))| {
+            let mut e = encima.get();
+            cambio(&mut e);
+            encima.set(e);
+            if e.0 || e.1 {
+                espera.stop();
+                monitores::mostrar(&titulo, true);
+            } else {
+                let (encima, titulo) = (encima.clone(), titulo.clone());
+                espera.start(
+                    slint::TimerMode::SingleShot,
+                    Duration::from_millis(250),
+                    move || {
+                        if encima.get() == (false, false) {
+                            monitores::mostrar(&titulo, false);
+                        }
+                    },
+                );
+            }
+        };
+        let avisar = Rc::new(avisar);
+        let a = avisar.clone();
+        b.on_logo_encima(move |v| a(&|e| e.0 = v));
+        let a = avisar.clone();
+        p.on_encima(move |v| a(&|e| e.1 = v));
+
+        // Elegir un modo lo cambia en GlazeWM en un hilo aparte (convertir ventanas tarda)
+        let (glaze, todos) = (glaze.clone(), todos.clone());
+        p.on_elegir(move |nuevo| {
+            for t in todos.iter().filter_map(|t| t.upgrade()) {
+                t.set_ocupado(true);
+                t.set_modo(nuevo.clone());
+            }
+            let (glaze, todos) = (glaze.clone(), todos.clone());
+            std::thread::spawn(move || {
+                if let Err(e) = glaze.cambiar_modo(&nuevo) {
+                    registrar(&format!("modo de ventanas: {e}"));
+                }
+                let quedo = glaze.modo();
+                let _ = slint::invoke_from_event_loop(move || {
+                    for t in todos.iter().filter_map(|t| t.upgrade()) {
+                        t.set_ocupado(false);
+                        t.set_modo(quedo.clone().into());
+                    }
+                });
+            });
+        });
+    }
+
     // Recien con las ventanas creadas se las puede ubicar en su monitor.
     let ubicadas = mons.clone();
     slint::Timer::single_shot(Duration::from_millis(30), move || {
         let mut ok = 0;
         for i in 0..ubicadas.len() {
             let marco = monitores::ubicar(&format!("caelestia-marco-{i}"), Capa::Fondo);
-            if monitores::ubicar(&format!("caelestia-barra-{i}"), Capa::Arriba) && marco {
+            let panel = format!("caelestia-modo-{i}");
+            let panel_ok = monitores::ubicar(&panel, Capa::Arriba);
+            monitores::mostrar(&panel, false);
+            if monitores::ubicar(&format!("caelestia-barra-{i}"), Capa::Arriba) && marco && panel_ok
+            {
                 ok += 1;
             }
         }

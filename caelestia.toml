@@ -9,3 +9,8 @@ radio = 8      # esquinas interiores del marco: igual que las ventanas de Window
 superficie = "#1b1416"
 primario   = "#f28c8c"
 texto      = "#ecdfe0"
+
+# GlazeWM (CAE-18): de aca se lee y se cambia el modo Mosaico / Flotantes
+[glazewm]
+cli    = 'C:\Program Files\glzr.io\GlazeWM\cli\glazewm.exe'
+config = '%USERPROFILE%\.glzr\glazewm\config.yaml'

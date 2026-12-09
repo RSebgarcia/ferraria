@@ -1,10 +1,13 @@
-// La barra lateral de cada monitor (CAE-3). Por ahora es el esqueleto de CAE-9:
-// una franja del color de superficie con el punto del logo arriba.
+// La barra lateral de cada monitor (CAE-3). Arriba, el logo de Windows (CAE-18):
+// al pasar el mouse abre el panel para elegir Mosaico / Flotantes.
 export component Barra inherits Window {
     // titulo unico por monitor: el programa lo usa para encontrar la ventana y ubicarla
     in property <string> nombre;
+    // Los colores llegan de caelestia.toml (CAE-11); los de aca son solo para el modo edicion.
     in property <color> superficie: #1b1416;
     in property <color> primario: #f28c8c;
+    // El mouse entra o sale del logo: el programa abre o cierra el panel del modo
+    callback logo-encima(bool);
 
     title: nombre;
     no-frame: true;
@@ -14,16 +17,31 @@ export component Barra inherits Window {
 
     Rectangle {
         background: superficie;
-        VerticalLayout {
-            padding-top: 14px;
-            alignment: start;
-            HorizontalLayout {
-                alignment: center;
-                Rectangle {
-                    width: 26px;
-                    height: 26px;
-                    border-radius: 13px;
-                    background: primario;
+
+        logo := Rectangle {
+            x: 0;
+            y: 10px;
+            width: parent.width;
+            height: 36px;
+
+            Text {
+                text: "\u{f17a}";  // nf-fa-windows
+                font-family: "JetBrainsMono NF";
+                font-size: 20px;
+                color: primario;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: parent.width;
+                height: parent.height;
+                // Gira y crece un poco al pasar el mouse, como en la version web
+                transform-rotation: area.has-hover ? -12deg : 0deg;
+                transform-scale: area.has-hover ? 1.12 : 1;
+                animate transform-rotation, transform-scale { duration: 400ms; easing: ease-out-back; }
+            }
+
+            area := TouchArea {
+                changed has-hover => {
+                    root.logo-encima(self.has-hover);
                 }
             }
         }
