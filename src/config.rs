@@ -90,6 +90,18 @@ fn interna() -> Config {
     toml::from_str(POR_DEFECTO).expect("el caelestia.toml del repo tiene que ser valido")
 }
 
+/// La carpeta donde esta caelestia.toml (o la del programa, si no hay). Ahi se guarda el estado.
+pub fn carpeta() -> PathBuf {
+    buscar()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        })
+        .unwrap_or_default()
+}
+
 fn buscar() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     exe.ancestors()

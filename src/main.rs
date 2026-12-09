@@ -2,9 +2,12 @@
 #![windows_subsystem = "windows"]
 
 mod apps;
+mod bandeja;
 mod config;
+mod estado;
 mod glazewm;
 mod monitores;
+mod ui_bandeja;
 mod vertical;
 
 use monitores::Capa;
@@ -228,6 +231,18 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    // Bandeja del sistema (CAE-21), con su panel por monitor
+    let _bandeja = ui_bandeja::armar(
+        &barras,
+        &mons,
+        (
+            config::color(&cfg.colores.superficie),
+            config::color(&cfg.colores.primario),
+            config::color(&cfg.colores.texto),
+        ),
+        cfg.medidas.barra,
+    )?;
+
     // Recien con las ventanas creadas se las puede ubicar en su monitor.
     let ubicadas = mons.clone();
     slint::Timer::single_shot(Duration::from_millis(30), move || {
@@ -235,8 +250,11 @@ fn main() -> Result<(), slint::PlatformError> {
         for i in 0..ubicadas.len() {
             let marco = monitores::ubicar(&format!("caelestia-marco-{i}"), Capa::Fondo);
             let panel = format!("caelestia-modo-{i}");
-            let panel_ok = monitores::ubicar(&panel, Capa::Arriba);
+            let mut panel_ok = monitores::ubicar(&panel, Capa::Arriba);
             monitores::mostrar(&panel, false);
+            let bandeja = format!("caelestia-bandeja-{i}");
+            panel_ok &= monitores::ubicar(&bandeja, Capa::Arriba);
+            monitores::mostrar(&bandeja, false);
             if monitores::ubicar(&format!("caelestia-barra-{i}"), Capa::Arriba) && marco && panel_ok
             {
                 ok += 1;
