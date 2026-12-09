@@ -1,219 +1,36 @@
-// Panel de la bandeja (CAE-21): sale al lado de un icono o del boton "···".
-import { IconoBandeja } from "barra.slint";
-
-component Chip inherits Rectangle {
-    in property <string> icono;
-    in property <string> texto;
-    in property <color> primario;
-    in property <color> tinta;
-    callback clic();
-    height: 32px;
-    border-radius: 10px;
-    background: area.has-hover ? primario.transparentize(0.75) : primario.transparentize(0.88);
-    animate background { duration: 150ms; }
-    HorizontalLayout {
-        // Sin texto (solo el icono) queda centrado
-        padding-left: texto == "" ? 0px : 10px;
-        padding-right: texto == "" ? 0px : 12px;
-        spacing: texto == "" ? 0px : 8px;
-        alignment: texto == "" ? center : start;
-        Text {
-            text: icono;
-            font-family: "Material Symbols Rounded";
-            font-size: 18px;
-            color: primario;
-            vertical-alignment: center;
-        }
-        Text {
-            text: texto;
-            font-size: 13px;
-            font-weight: 600;
-            color: tinta;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-    }
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clic();
-        }
-    }
-}
-
+// Tooltip de la bandeja (CAE-65): como en Stellaria, al pasar el mouse por un icono solo aparece
+// su texto de ayuda. Los clics van directo al programa (el derecho abre su propio menu).
 export component PanelBandeja inherits Window {
     in property <string> nombre;
     in property <color> superficie: #1b1416;
     in property <color> primario: #f28c8c;
     in property <color> texto: #ecdfe0;
-    // 0 = un icono (con "Ocultar de la barra"), 1 = la lista de los ocultos
-    in property <int> modo;
-    in property <IconoBandeja> icono;
-    in property <[IconoBandeja]> ocultos;
-    callback encima(bool);
-    callback ocultar(string);
-    callback mostrar(string);
-    // "izq", "doble", "der" o "medio", como en la barra
-    callback clic(string, string);
-    // Termina el programa del todo (pide un segundo clic para confirmar)
-    callback salir(string);
-    // Primer clic en Salir: el boton pide confirmacion. Se apaga al cambiar de icono.
-    in-out property <bool> confirmar-salida;
+    in property <string> ayuda: "Tray icon";
+    // El programa ajusta la ventana a esto cada vez que cambia el texto
+    out property <length> ancho: min(etiqueta.preferred-width + 22px, 320px);
+    out property <length> alto: caja.preferred-height;
 
     title: nombre;
     no-frame: true;
     background: transparent;
     default-font-family: "Google Sans Flex";
-    width: 280px;
-    // El programa ajusta el alto de la ventana a esto cada vez que cambia lo que muestra
-    out property <length> alto: contenido.preferred-height;
-
-    area := TouchArea {
-        changed has-hover => {
-            root.encima(self.has-hover);
-        }
-    }
 
     Rectangle {
-        border-radius: 16px;
+        border-radius: 8px;
         background: superficie;
         border-width: 1px;
         border-color: primario.transparentize(0.8);
 
-        contenido := VerticalLayout {
-            padding: 14px;
-            spacing: 10px;
-
-            if modo == 0: HorizontalLayout {
-                spacing: 12px;
-                Image {
-                    width: 28px;
-                    height: 28px;
-                    source: icono.imagen;
-                }
-                VerticalLayout {
-                    alignment: center;
-                    Text {
-                        text: icono.nombre;
-                        font-size: 15px;
-                        font-weight: 700;
-                        color: texto;
-                        overflow: elide;
-                    }
-                    // El texto de ayuda completo, como el que muestra Windows (si dice algo mas que el nombre)
-                    if icono.texto != "" && icono.texto != icono.nombre: Text {
-                        text: icono.texto;
-                        font-size: 12px;
-                        color: texto.transparentize(0.25);
-                        wrap: word-wrap;
-                    }
-                }
-            }
-            if modo == 0: Text {
-                text: "Right-click: its menu · Drag it on the bar to reorder";
-                font-size: 11px;
-                color: texto.transparentize(0.45);
-                wrap: word-wrap;
-            }
-            if modo == 0: HorizontalLayout {
-                spacing: 6px;
-                Chip {
-                    icono: "\u{e895}";  // open_in_new
-                    texto: "Open";
-                    primario: primario;
-                    tinta: texto;
-                    clic => {
-                        root.clic(icono.id, "izq");
-                    }
-                }
-                Chip {
-                    icono: "\u{e8f5}";  // visibility_off
-                    texto: "Hide";
-                    primario: primario;
-                    tinta: texto;
-                    clic => {
-                        root.ocultar(icono.clave);
-                    }
-                }
-                Chip {
-                    icono: "\u{e8ac}";  // power_settings_new
-                    texto: confirmar-salida ? "Sure?" : "Quit";
-                    primario: primario;
-                    tinta: texto;
-                    background: confirmar-salida ? #c0392b : primario.transparentize(0.88);
-                    clic => {
-                        if confirmar-salida {
-                            confirmar-salida = false;
-                            root.salir(icono.id);
-                        } else {
-                            confirmar-salida = true;
-                        }
-                    }
-                }
-            }
-
-            if modo == 1: Text {
-                text: "Hidden icons";
-                font-size: 15px;
-                font-weight: 700;
+        caja := VerticalLayout {
+            padding-left: 11px;
+            padding-right: 11px;
+            padding-top: 6px;
+            padding-bottom: 7px;
+            etiqueta := Text {
+                text: ayuda;
+                font-size: 12px;
                 color: texto;
-            }
-            if modo == 1: VerticalLayout {
-                spacing: 6px;
-                for o in ocultos: HorizontalLayout {
-                    spacing: 6px;
-                    Rectangle {
-                        height: 32px;
-                        border-radius: 10px;
-                        background: fila.has-hover ? primario.transparentize(0.75) : primario.transparentize(0.88);
-                        HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 10px;
-                            spacing: 8px;
-                            Image {
-                                width: 18px;
-                                height: 18px;
-                                y: (parent.height - 18px) / 2;
-                                source: o.imagen;
-                            }
-                            Text {
-                                text: o.nombre;
-                                font-size: 13px;
-                                font-weight: 600;
-                                color: texto;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                        }
-                        fila := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.clic(o.id, "izq");
-                            }
-                            double-clicked => {
-                                root.clic(o.id, "doble");
-                            }
-                            pointer-event(e) => {
-                                if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
-                                    root.clic(o.id, "der");
-                                }
-                                if e.kind == PointerEventKind.up && e.button == PointerEventButton.middle {
-                                    root.clic(o.id, "medio");
-                                }
-                            }
-                        }
-                    }
-                    Chip {
-                        width: 40px;
-                        icono: "\u{e417}";  // visibility
-                        texto: "";
-                        primario: primario;
-                        tinta: texto;
-                        clic => {
-                            root.mostrar(o.clave);
-                        }
-                    }
-                }
+                wrap: word-wrap;
             }
         }
     }
