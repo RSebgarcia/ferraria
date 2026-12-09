@@ -1,17 +1,16 @@
 // Sin consola: es un programa residente.
 #![windows_subsystem = "windows"]
 
+mod config;
 mod monitores;
 
 use std::time::{Duration, Instant};
 
 slint::include_modules!();
 
-/// Ancho de la barra en px a 96 ppp (pasa a caelestia.toml con CAE-11).
-const BARRA: f32 = 52.0;
-
 fn main() -> Result<(), slint::PlatformError> {
     let inicio = Instant::now();
+    let (cfg, aviso) = config::cargar();
     let mons = monitores::lista();
 
     // Una barra por monitor (CAE-9). Se guardan para que vivan mientras corre el programa.
@@ -19,10 +18,12 @@ fn main() -> Result<(), slint::PlatformError> {
     for (i, m) in mons.iter().enumerate() {
         let b = Barra::new()?;
         b.set_nombre(format!("caelestia-barra-{i}").into());
+        b.set_superficie(config::color(&cfg.colores.superficie));
+        b.set_primario(config::color(&cfg.colores.primario));
         let w = b.window();
         w.set_position(slint::PhysicalPosition::new(m.x, m.y));
         w.set_size(slint::PhysicalSize::new(
-            (BARRA * m.escala).round() as u32,
+            (cfg.medidas.barra * m.escala).round() as u32,
             m.alto as u32,
         ));
         b.show()?;
@@ -38,11 +39,15 @@ fn main() -> Result<(), slint::PlatformError> {
                 ok += 1;
             }
         }
-        registrar(&format!(
+        let mut linea = format!(
             "arranque: {} ms, {ok}/{} barras ubicadas",
             inicio.elapsed().as_millis(),
             ubicadas.len()
-        ));
+        );
+        if let Some(a) = &aviso {
+            linea.push_str(&format!("\nconfiguracion: {a}"));
+        }
+        registrar(&linea);
     });
 
     slint::run_event_loop()
