@@ -34,6 +34,13 @@ pub struct Medidas {
     pub borde: f32,
     /// Radio de las esquinas interiores del marco.
     pub radio: f32,
+    /// Radio de las curvas y esquinas de los cajones (CAE-51); el de Stellaria.
+    #[serde(default = "radio_cajones")]
+    pub cajones: f32,
+}
+
+fn radio_cajones() -> f32 {
+    25.0
 }
 
 #[derive(Deserialize)]

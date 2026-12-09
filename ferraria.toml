@@ -3,6 +3,7 @@
 barra = 48     # ancho de la barra izquierda (el de Stellaria)
 borde = 8      # grosor del marco en los otros bordes (el de Stellaria)
 radio = 8      # esquinas interiores del marco: igual que las ventanas de Windows 11
+cajones = 25   # curvas y esquinas de los paneles que salen del marco (las de Stellaria)
 
 # Colores de arranque: se ven solo un instante, hasta que se calcula la paleta de [tema]
 [colores]

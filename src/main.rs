@@ -78,9 +78,9 @@ fn main() -> Result<(), slint::PlatformError> {
         p.set_primario(config::color(&cfg.colores.primario));
         p.set_texto(config::color(&cfg.colores.texto));
         p.set_modo(modo.clone().into());
-        p.set_radio(cfg.medidas.radio);
+        p.set_radio(cfg.medidas.cajones);
         p.set_animar(cfg.movimiento.animaciones);
-        let (b, r) = (cfg.medidas.borde, cfg.medidas.radio);
+        let (b, r) = (cfg.medidas.borde, cfg.medidas.cajones);
         let centro_logo = b + 8.0 + 18.0;
         let arriba = (b + r).max(centro_logo - 176.0 / 2.0) - r;
         p.window().set_position(slint::PhysicalPosition::new(
