@@ -4,6 +4,7 @@
 mod config;
 mod monitores;
 
+use monitores::Capa;
 use std::time::{Duration, Instant};
 
 slint::include_modules!();
@@ -12,6 +13,22 @@ fn main() -> Result<(), slint::PlatformError> {
     let inicio = Instant::now();
     let (cfg, aviso) = config::cargar();
     let mons = monitores::lista();
+
+    // Un marco por monitor (CAE-14), del tamano de la pantalla, detras de las ventanas.
+    let mut marcos = Vec::new();
+    for (i, m) in mons.iter().enumerate() {
+        let f = Marco::new()?;
+        f.set_nombre(format!("caelestia-marco-{i}").into());
+        f.set_superficie(config::color(&cfg.colores.superficie));
+        f.set_barra(cfg.medidas.barra);
+        f.set_borde(cfg.medidas.borde);
+        f.set_radio(cfg.medidas.radio);
+        let w = f.window();
+        w.set_position(slint::PhysicalPosition::new(m.x, m.y));
+        w.set_size(slint::PhysicalSize::new(m.ancho as u32, m.alto as u32));
+        f.show()?;
+        marcos.push(f);
+    }
 
     // Una barra por monitor (CAE-9). Se guardan para que vivan mientras corre el programa.
     let mut barras = Vec::new();
@@ -35,12 +52,13 @@ fn main() -> Result<(), slint::PlatformError> {
     slint::Timer::single_shot(Duration::from_millis(30), move || {
         let mut ok = 0;
         for i in 0..ubicadas.len() {
-            if monitores::ubicar(&format!("caelestia-barra-{i}")) {
+            let marco = monitores::ubicar(&format!("caelestia-marco-{i}"), Capa::Fondo);
+            if monitores::ubicar(&format!("caelestia-barra-{i}"), Capa::Arriba) && marco {
                 ok += 1;
             }
         }
         let mut linea = format!(
-            "arranque: {} ms, {ok}/{} barras ubicadas",
+            "arranque: {} ms, {ok}/{} monitores con marco y barra",
             inicio.elapsed().as_millis(),
             ubicadas.len()
         );
