@@ -1,6 +1,6 @@
-// La barra lateral de cada monitor (CAE-3). Arriba, el logo de Windows (CAE-18):
-// al pasar el mouse abre el panel para elegir Mosaico / Flotantes.
-// Debajo, los espacios de trabajo de GlazeWM (CAE-19).
+// La barra lateral de cada monitor (CAE-3), con las medidas y los colores de la de Stellaria (CAE-50).
+// Como alla, las partes van en una columna y "|" las separa en arriba y abajo. Cuales van y en que
+// orden lo elige [barra] de ferraria.toml.
 
 // Un espacio de trabajo en la barra. estado: 0 vacio, 1 con ventanas,
 // 2 el que se ve en este monitor (que tiene el foco), 3 el que se ve aca pero el foco esta en otro monitor.
@@ -22,10 +22,16 @@ export struct IconoBandeja {
 export component Barra inherits Window {
     // titulo unico por monitor: el programa lo usa para encontrar la ventana y ubicarla
     in property <string> nombre;
-    // Los colores llegan de ferraria.toml (CAE-11); los de aca son solo para el modo edicion.
-    in property <color> superficie: #1b1416;
-    in property <color> primario: #f28c8c;
-    in property <color> texto: #ecdfe0;
+    // Roles de Material 3 (CAE-49, CAE-50); los de aca son solo para el modo edicion.
+    in property <color> superficie: #1b1416;    // surface
+    in property <color> contenedor: #271f21;    // surfaceContainer: el fondo de cada grupo
+    in property <color> primario: #f28c8c;      // primary
+    in property <color> secundario: #e5bdbe;    // secondary
+    in property <color> texto: #ecdfe0;         // onSurface
+    in property <color> texto-suave: #d7c1c2;   // onSurfaceVariant
+    in property <color> contorno: #524344;      // outlineVariant
+    // Las partes, de arriba hacia abajo: "logo", "espacios", "app", "bandeja"; "|" empuja lo que sigue al pie
+    in property <[string]> orden: ["logo", "espacios", "app", "|", "bandeja"];
     in property <[Pastilla]> espacios: [
         { nombre: "1", estado: 1 },
         { nombre: "2", estado: 2 },
@@ -33,9 +39,14 @@ export component Barra inherits Window {
         { nombre: "4", estado: 0 },
         { nombre: "5", estado: 0 },
     ];
-    // La app activa de este monitor (CAE-20): su nombre va escrito en vertical en el centro
+    // El espacio que se ve en este monitor (-1 ninguno) y si el foco esta en otro monitor
+    in property <int> foco: 1;
+    in property <bool> foco-tenue;
+    // La app activa de este monitor (CAE-20): su nombre va escrito en vertical debajo del icono
     in property <image> app-nombre-img;
     in property <image> app-icono;
+    // Grosor del marco: en Stellaria la barra empieza debajo de el, asi que las partes se corren lo mismo
+    in property <length> borde: 8px;
     // Pixeles de pantalla por pixel logico (1 = 100 %), para medir las imagenes
     in property <float> escala: 1;
     // Bandeja del sistema (CAE-21): los iconos que se ven. Como en Stellaria (CAE-65), si son mas de 4
@@ -64,230 +75,272 @@ export component Barra inherits Window {
     // El mouse entra o sale del logo: el programa abre o cierra el panel del modo
     callback logo-encima(bool);
 
+    // El indicador del espacio activo, como en Stellaria: al moverse, el borde de adelante llega
+    // rapido y el de atras tarda, asi se estira. Cada lugar mide 22 px y van separados 6.
+    property <length> ind-arriba: 8px + max(foco, 0) * 28px - 4px;
+    property <length> ind-abajo: self.ind-arriba + 30px;
+    property <bool> subiendo;
+    changed foco => {
+        if foco >= 0 {
+            subiendo = 8px + foco * 28px - 4px < ind-arriba;
+            ind-arriba = 8px + foco * 28px - 4px;
+            ind-abajo = 8px + foco * 28px + 26px;
+        }
+    }
+
+    animate ind-arriba { duration: subiendo ? 200ms : 450ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+    animate ind-abajo { duration: subiendo ? 450ms : 200ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+
     title: nombre;
     no-frame: true;
     background: transparent;
-    preferred-width: 52px;
+    preferred-width: 48px;
     preferred-height: 600px;
 
     Rectangle {
         background: superficie;
+        animate background { duration: 400ms; }
 
-        logo := Rectangle {
-            x: 0;
-            y: 10px;
-            width: parent.width;
-            height: 36px;
+        VerticalLayout {
+            padding-top: borde + 8px;
+            padding-bottom: borde + 10px;
+            spacing: 10px;
+            for e in orden: VerticalLayout {
+                vertical-stretch: e == "|" ? 1 : 0;
+                // El separador: ocupa lo que sobra
+                if e == "|": Rectangle { }
 
-            // Al pasar el mouse: un circulo suave detras y el logo un poco mas grande (CAE-44).
-            // (Girarlo, como en la web, no se puede: el dibujado por software no rota.)
-            Rectangle {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                width: area.has-hover ? 36px : 24px;
-                height: self.width;
-                border-radius: self.width / 2;
-                background: area.has-hover ? primario.transparentize(0.82) : primario.transparentize(1);
-                animate width { duration: 350ms; easing: ease-out-back; }
-                animate background { duration: 250ms; }
-            }
-            // El logo de Windows, el mismo dibujo que usa Stellaria
-            Path {
-                width: area.has-hover ? 23px : 20px;
-                height: self.width;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                viewbox-width: 24;
-                viewbox-height: 24;
-                commands: "M3 5.1 10.1 4.1v6.8H3zM11 4l10-1.4v8.3H11zM3 11.9h7.1v6.9L3 17.8zM11 11.9h10v8.4L11 18.9z";
-                fill: primario;
-                animate width { duration: 350ms; easing: ease-out-back; }
-            }
-
-            area := TouchArea {
-                changed has-hover => {
-                    root.logo-encima(self.has-hover);
-                }
-            }
-        }
-
-        // La app activa, centrada en la barra: el icono arriba y el nombre de abajo hacia arriba.
-        // El nombre llega como imagen ya girada (ver src/vertical.rs).
-        property <length> alto-nombre: app-nombre-img.height * 1px / escala;
-        property <length> alto-app: (app-icono.width > 0 ? 30px : 0px) + alto-nombre;
-        Image {
-            x: (parent.width - 22px) / 2;
-            y: (root.height - alto-app) / 2;
-            width: 22px;
-            height: 22px;
-            source: app-icono;
-            visible: app-icono.width > 0;
-        }
-        Image {
-            x: (parent.width - self.width) / 2;
-            y: (root.height + alto-app) / 2 - alto-nombre;
-            width: app-nombre-img.width * 1px / escala;
-            height: alto-nombre;
-            source: app-nombre-img;
-        }
-
-        Rectangle {
-            x: (parent.width - 32px) / 2;
-            y: 54px;
-            width: 32px;
-            height: lista.preferred-height;
-            border-radius: 16px;
-            background: primario.transparentize(0.92);
-
-            // La rueda del mouse sobre las pastillas pasa de un espacio al otro
-            TouchArea {
-                scroll-event(e) => {
-                    if e.delta-y == 0 {
-                        return reject;
+                // El logo de Windows, el mismo dibujo que usa Stellaria (CAE-18). Al pasar el mouse abre
+                // el panel del modo; el circulo es la "capa de estado" de Material (8 % / 14 %).
+                if e == "logo": Rectangle {
+                    height: 36px;
+                    Rectangle {
+                        x: (parent.width - 36px) / 2;
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 18px;
+                        background: primario.transparentize(area.pressed ? 0.86 : area.has-hover ? 0.92 : 1);
+                        animate background { duration: 200ms; }
                     }
-                    root.rueda(e.delta-y < 0);
-                    accept
-                }
-            }
-
-            lista := VerticalLayout {
-                padding-top: 8px;
-                padding-bottom: 8px;
-                spacing: 8px;
-                for p in espacios: Rectangle {
-                    // Lugar fijo para cada pastilla: al crecer con el mouse no empuja a las demas
-                    height: p.estado >= 2 ? 26px : 10px;
-                    animate height { duration: 350ms; easing: ease-out-back; }
-                    punto := Rectangle {
-                        // Al pasar el mouse crece de verdad (CAE-44: el dibujado por software no escala)
-                        property <length> extra: toque.has-hover ? 4px : 0px;
+                    Path {
+                        // Crece un 8 % al pasar el mouse (girarlo no se puede: el dibujado por software no rota)
+                        width: area.has-hover ? 21.6px : 20px;
+                        height: self.width;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
-                        width: 10px + extra;
-                        height: (p.estado >= 2 ? 26px : 10px) + extra;
-                        border-radius: self.width / 2;
-                        background: p.estado >= 2 ? primario
-                            : toque.has-hover ? primario.transparentize(0.3)
-                            : p.estado == 1 ? texto.transparentize(0.35)
-                            : texto.transparentize(0.75);
-                        opacity: p.estado == 3 && !toque.has-hover ? 0.5 : 1;
-                        animate width, height { duration: 250ms; easing: ease-out-back; }
-                        animate background, opacity { duration: 200ms; }
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M3 5.1 10.1 4.1v6.8H3zM11 4l10-1.4v8.3H11zM3 11.9h7.1v6.9L3 17.8zM11 11.9h10v8.4L11 18.9z";
+                        fill: primario;
+                        animate width { duration: 500ms; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
                     }
-                    toque := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.ir(p.nombre);
+                    area := TouchArea {
+                        changed has-hover => {
+                            root.logo-encima(self.has-hover);
                         }
                     }
                 }
-            }
-        }
 
-        // Bandeja del sistema, al pie de la barra (CAE-21, CAE-65: igual que la de Stellaria)
-        grupo := Rectangle {
-            x: (parent.width - 36px) / 2;
-            y: root.height - self.height - 16px;
-            width: 36px;
-            height: iconos.preferred-height;
-            border-radius: 18px;
-            background: primario.transparentize(0.92);
-            visible: bandeja.length > 0;
-
-            iconos := VerticalLayout {
-                padding-top: 8px;
-                padding-bottom: 8px;
-                spacing: 8px;
-                for ic[i] in bandeja: Rectangle {
-                    height: 22px;
-                    // Mientras se lo arrastra, el icono sigue al mouse
+                // Espacios de trabajo de GlazeWM (CAE-19), con puntos de 8 px como los de Stellaria
+                if e == "espacios" && espacios.length > 0: Rectangle {
+                    height: 16px + espacios.length * 22px + (espacios.length - 1) * 6px;
                     Rectangle {
-                        y: arrastrado == i ? corrido : 0px;
-                        opacity: arrastrado == i ? 0.75 : 1;
+                        x: (parent.width - 36px) / 2;
+                        width: 36px;
+                        border-radius: 18px;
+                        background: contenedor;
+                        animate background { duration: 400ms; }
+
+                        // La rueda del mouse pasa de un espacio al otro
+                        TouchArea {
+                            scroll-event(ev) => {
+                                if ev.delta-y == 0 {
+                                    return reject;
+                                }
+                                root.rueda(ev.delta-y < 0);
+                                accept
+                            }
+                        }
                         Rectangle {
+                            x: (parent.width - 12px) / 2;
+                            y: ind-arriba;
+                            width: 12px;
+                            height: ind-abajo - ind-arriba;
+                            border-radius: 6px;
+                            background: primario;
+                            visible: foco >= 0;
+                            opacity: foco-tenue ? 0.5 : 1;
+                            animate opacity { duration: 200ms; }
+                        }
+                        for p[i] in espacios: Rectangle {
                             x: (parent.width - 26px) / 2;
+                            y: 8px + i * 28px;
                             width: 26px;
                             height: 22px;
-                            border-radius: 12px;
-                            background: toque-ic.pressed ? texto.transparentize(0.86)
-                                : toque-ic.has-hover ? texto.transparentize(0.92) : transparent;
-                            animate background { duration: 150ms; }
-                        }
-                        Image {
-                            x: (parent.width - 17px) / 2;
-                            y: (parent.height - 17px) / 2;
-                            width: 17px;
-                            height: 17px;
-                            source: ic.imagen;
-                        }
-                    }
-                    toque-ic := TouchArea {
-                        moved => {
-                            if self.pressed && (arrastrado == i || abs(self.mouse-y - self.pressed-y) > 6px) {
-                                arrastrado = i;
-                                corrido = self.mouse-y - self.pressed-y;
+                            border-radius: 11px;
+                            background: texto.transparentize(toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
+                            animate background { duration: 200ms; }
+                            Rectangle {
+                                x: (parent.width - 8px) / 2;
+                                y: (parent.height - 8px) / 2;
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                // Stellaria no distingue los espacios con ventanas; aca se ven un poco mas
+                                background: i == foco ? transparent
+                                    : toque.has-hover ? texto
+                                    : p.estado == 1 ? texto-suave : contorno;
+                                animate background { duration: 200ms; }
                             }
-                        }
-                        clicked => {
-                            if !recien-soltado {
-                                root.bandeja-clic(ic.id, "izq");
+                            toque := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.ir(p.nombre);
+                                }
                             }
-                            recien-soltado = false;
-                        }
-                        double-clicked => {
-                            root.bandeja-clic(ic.id, "doble");
-                        }
-                        pointer-event(e) => {
-                            if e.kind == PointerEventKind.down {
-                                arrastrado = -1;
-                                recien-soltado = false;
-                            }
-                            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left && arrastrado == i {
-                                // 30px por icono (22 + 8 de separacion)
-                                root.bandeja-mover(ic.clave, max(0, min(bandeja.length - 1, i + round(corrido / 30px))));
-                                corrido = 0px;
-                                arrastrado = -1;
-                                recien-soltado = true;
-                            }
-                            if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
-                                root.bandeja-clic(ic.id, "der");
-                            }
-                            if e.kind == PointerEventKind.up && e.button == PointerEventButton.middle {
-                                root.bandeja-clic(ic.id, "medio");
-                            }
-                        }
-                        changed has-hover => {
-                            root.bandeja-encima(i, self.has-hover, self.absolute-position.y);
                         }
                     }
                 }
-                // La flecha que despliega o pliega los que no entran en los primeros 4
-                if plegable: Rectangle {
-                    height: 22px;
+
+                // La app activa (CAE-20): su icono (o el simbolo de ventana) y el nombre, que se lee de
+                // arriba hacia abajo. El nombre llega como imagen ya girada (ver src/vertical.rs).
+                if e == "app": VerticalLayout {
+                    spacing: 8px;
                     Rectangle {
-                        x: (parent.width - 26px) / 2;
-                        width: 26px;
-                        height: 22px;
-                        border-radius: 12px;
-                        background: toque-flecha.pressed ? texto.transparentize(0.86)
-                            : toque-flecha.has-hover ? texto.transparentize(0.92) : transparent;
-                        animate background { duration: 150ms; }
-                    }
-                    Text {
-                        text: expandida ? "\u{e5ce}" : "\u{e5cf}";  // expand_less / expand_more
-                        font-family: "Material Symbols Rounded";
-                        font-size: 18px;
-                        color: texto.transparentize(0.25);
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    toque-flecha := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.bandeja-plegar();
+                        height: 20px;
+                        Image {
+                            x: (parent.width - 20px) / 2;
+                            width: 20px;
+                            height: 20px;
+                            source: app-icono;
+                            visible: app-icono.width > 0;
                         }
-                        changed has-hover => {
-                            root.bandeja-encima(-1, self.has-hover, self.absolute-position.y);
+                        Text {
+                            visible: app-icono.width == 0;
+                            text: "\u{e6fa}";  // select_window
+                            font-family: "Material Symbols Rounded";
+                            font-size: 18px;
+                            color: secundario;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Rectangle {
+                        height: app-nombre-img.height * 1px / escala;
+                        Image {
+                            x: (parent.width - self.width) / 2;
+                            width: app-nombre-img.width * 1px / escala;
+                            height: parent.height;
+                            source: app-nombre-img;
+                        }
+                    }
+                }
+
+                // Bandeja del sistema (CAE-21, CAE-65: igual que la de Stellaria)
+                if e == "bandeja" && bandeja.length > 0: Rectangle {
+                    height: iconos.preferred-height;
+                    Rectangle {
+                        x: (parent.width - 36px) / 2;
+                        width: 36px;
+                        border-radius: 18px;
+                        background: contenedor;
+                        animate background { duration: 400ms; }
+
+                        iconos := VerticalLayout {
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            spacing: 8px;
+                            for ic[i] in bandeja: Rectangle {
+                                height: 22px;
+                                // Mientras se lo arrastra, el icono sigue al mouse
+                                Rectangle {
+                                    y: arrastrado == i ? corrido : 0px;
+                                    opacity: arrastrado == i ? 0.75 : 1;
+                                    Rectangle {
+                                        x: (parent.width - 26px) / 2;
+                                        width: 26px;
+                                        height: 22px;
+                                        border-radius: 12px;
+                                        background: texto.transparentize(toque-ic.pressed ? 0.86 : toque-ic.has-hover ? 0.92 : 1);
+                                        animate background { duration: 200ms; }
+                                    }
+                                    Image {
+                                        x: (parent.width - 17px) / 2;
+                                        y: (parent.height - 17px) / 2;
+                                        width: 17px;
+                                        height: 17px;
+                                        source: ic.imagen;
+                                    }
+                                }
+                                toque-ic := TouchArea {
+                                    moved => {
+                                        if self.pressed && (arrastrado == i || abs(self.mouse-y - self.pressed-y) > 6px) {
+                                            arrastrado = i;
+                                            corrido = self.mouse-y - self.pressed-y;
+                                        }
+                                    }
+                                    clicked => {
+                                        if !recien-soltado {
+                                            root.bandeja-clic(ic.id, "izq");
+                                        }
+                                        recien-soltado = false;
+                                    }
+                                    double-clicked => {
+                                        root.bandeja-clic(ic.id, "doble");
+                                    }
+                                    pointer-event(ev) => {
+                                        if ev.kind == PointerEventKind.down {
+                                            arrastrado = -1;
+                                            recien-soltado = false;
+                                        }
+                                        if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left && arrastrado == i {
+                                            // 30px por icono (22 + 8 de separacion)
+                                            root.bandeja-mover(ic.clave, max(0, min(bandeja.length - 1, i + round(corrido / 30px))));
+                                            corrido = 0px;
+                                            arrastrado = -1;
+                                            recien-soltado = true;
+                                        }
+                                        if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.right {
+                                            root.bandeja-clic(ic.id, "der");
+                                        }
+                                        if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.middle {
+                                            root.bandeja-clic(ic.id, "medio");
+                                        }
+                                    }
+                                    changed has-hover => {
+                                        root.bandeja-encima(i, self.has-hover, self.absolute-position.y);
+                                    }
+                                }
+                            }
+                            // La flecha que despliega o pliega los que no entran en los primeros 4
+                            if plegable: Rectangle {
+                                height: 22px;
+                                Rectangle {
+                                    x: (parent.width - 26px) / 2;
+                                    width: 26px;
+                                    height: 22px;
+                                    border-radius: 12px;
+                                    background: texto.transparentize(toque-flecha.pressed ? 0.86 : toque-flecha.has-hover ? 0.92 : 1);
+                                    animate background { duration: 200ms; }
+                                }
+                                Text {
+                                    text: expandida ? "\u{e5ce}" : "\u{e5cf}";  // expand_less / expand_more
+                                    font-family: "Material Symbols Rounded";
+                                    font-size: 18px;
+                                    color: texto-suave;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                toque-flecha := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.bandeja-plegar();
+                                    }
+                                    changed has-hover => {
+                                        root.bandeja-encima(-1, self.has-hover, self.absolute-position.y);
+                                    }
+                                }
+                            }
                         }
                     }
                 }

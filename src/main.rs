@@ -50,6 +50,9 @@ fn main() -> Result<(), slint::PlatformError> {
         b.set_primario(config::color(&cfg.colores.primario));
         b.set_texto(config::color(&cfg.colores.texto));
         b.set_escala(m.escala);
+        b.set_borde(cfg.medidas.borde);
+        let orden: Vec<slint::SharedString> = cfg.barra.orden.iter().map(|s| s.into()).collect();
+        b.set_orden(slint::ModelRc::new(slint::VecModel::from(orden)));
         let w = b.window();
         w.set_position(slint::PhysicalPosition::new(m.x, m.y));
         w.set_size(slint::PhysicalSize::new(
@@ -204,6 +207,9 @@ fn main() -> Result<(), slint::PlatformError> {
                                 },
                             })
                             .collect();
+                        let foco = lista.iter().position(|p| p.estado >= 2);
+                        b.set_foco_tenue(foco.is_some_and(|i| lista[i].estado == 3));
+                        b.set_foco(foco.map_or(-1, |i| i as i32));
                         b.set_espacios(slint::ModelRc::new(slint::VecModel::from(lista)));
                     }
                 });
@@ -260,7 +266,13 @@ fn main() -> Result<(), slint::PlatformError> {
                     let p = tema::paleta(&f);
                     vista = Some(f);
                     let (sup, pri, txt) = (p.de("surface"), p.de("primary"), p.de("onSurface"));
-                    color_texto.store(empacar(txt), Ordering::Relaxed);
+                    let (con, sec, suave, cont) = (
+                        p.de("surfaceContainer"),
+                        p.de("secondary"),
+                        p.de("onSurfaceVariant"),
+                        p.de("outlineVariant"),
+                    );
+                    color_texto.store(empacar(suave), Ordering::Relaxed);
                     let (marcos, barras, paneles, globos) = (
                         marcos.clone(),
                         barras.clone(),
@@ -275,6 +287,10 @@ fn main() -> Result<(), slint::PlatformError> {
                             b.set_superficie(sup);
                             b.set_primario(pri);
                             b.set_texto(txt);
+                            b.set_contenedor(con);
+                            b.set_secundario(sec);
+                            b.set_texto_suave(suave);
+                            b.set_contorno(cont);
                         }
                         for p in paneles.iter().filter_map(|p| p.upgrade()) {
                             p.set_superficie(sup);

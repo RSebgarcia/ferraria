@@ -3,9 +3,11 @@
 export component Marco inherits Window {
     in property <string> nombre;
     in property <color> superficie: #1b1416;
-    in property <length> barra: 52px;
+    in property <length> barra: 48px;
     in property <length> borde: 10px;
     in property <length> radio: 22px;
+    // Como en Stellaria (CAE-50): una costura de 2 px del color de la barra entre el marco y el hueco
+    property <length> costura: 2px;
     // Grosor del "anillo" que rodea el hueco: tan grande que cubre toda la pantalla
     property <length> anillo: 4000px;
 
@@ -17,10 +19,10 @@ export component Marco inherits Window {
 
     // Un rectangulo con un borde enorme: su borde interior es el hueco redondeado
     Rectangle {
-        x: barra - anillo;
-        y: borde - anillo;
-        width: root.width - barra - borde + 2 * anillo;
-        height: root.height - 2 * borde + 2 * anillo;
+        x: barra + costura - anillo;
+        y: borde + costura - anillo;
+        width: root.width - barra - borde - 2 * costura + 2 * anillo;
+        height: root.height - 2 * (borde + costura) + 2 * anillo;
         border-width: anillo;
         border-radius: radio + anillo;
         border-color: superficie;
