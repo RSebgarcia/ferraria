@@ -15,6 +15,9 @@ pub struct Config {
     pub medidas: Medidas,
     pub colores: Colores,
     pub glazewm: GlazeWmRutas,
+    /// Animaciones de los cajones (CAE-51).
+    #[serde(default)]
+    pub movimiento: Movimiento,
     /// Que partes muestra la barra y en que orden (CAE-50).
     #[serde(default)]
     pub barra: BarraOrden,
@@ -31,6 +34,26 @@ pub struct Medidas {
     pub borde: f32,
     /// Radio de las esquinas interiores del marco.
     pub radio: f32,
+    /// Radio de las curvas y esquinas de los cajones (CAE-51); el de Stellaria.
+    #[serde(default = "radio_cajones")]
+    pub cajones: f32,
+}
+
+fn radio_cajones() -> f32 {
+    25.0
+}
+
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Movimiento {
+    /// false = los paneles aparecen y desaparecen de una, sin animarse.
+    pub animaciones: bool,
+}
+
+impl Default for Movimiento {
+    fn default() -> Self {
+        Movimiento { animaciones: true }
+    }
 }
 
 #[derive(Deserialize)]
