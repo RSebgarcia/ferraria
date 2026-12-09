@@ -13,6 +13,11 @@ windows-sys = { version = "0.59", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
+[features]
+# Modo edicion (CAE-10): la interfaz se lee de ui/*.slint mientras corre y se recarga al guardar.
+# Se usa con .\scripts\editar.ps1; la version normal queda compilada (mas rapida y liviana).
+vivo = ["slint/live-preview"]
+
 [build-dependencies]
 slint-build = "1"
 
