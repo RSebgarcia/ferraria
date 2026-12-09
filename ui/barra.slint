@@ -87,16 +87,17 @@ export component Barra inherits Window {
                 animate width { duration: 350ms; easing: ease-out-back; }
                 animate background { duration: 250ms; }
             }
-            Text {
-                text: "\u{f17a}";  // nf-fa-windows
-                font-family: "JetBrainsMono NF";
-                font-size: area.has-hover ? 23px : 20px;
-                color: primario;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                width: parent.width;
-                height: parent.height;
-                animate font-size { duration: 350ms; easing: ease-out-back; }
+            // El logo de Windows, el mismo dibujo que usa Stellaria
+            Path {
+                width: area.has-hover ? 23px : 20px;
+                height: self.width;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: "M3 5.1 10.1 4.1v6.8H3zM11 4l10-1.4v8.3H11zM3 11.9h7.1v6.9L3 17.8zM11 11.9h10v8.4L11 18.9z";
+                fill: primario;
+                animate width { duration: 350ms; easing: ease-out-back; }
             }
 
             area := TouchArea {
@@ -266,9 +267,9 @@ export component Barra inherits Window {
                         background: toque-mas.has-hover ? primario.transparentize(0.8) : transparent;
                     }
                     Text {
-                        text: "\u{f01d8}";  // nf-md-dots_horizontal
-                        font-family: "JetBrainsMono NF";
-                        font-size: 16px;
+                        text: "\u{e5d3}";  // more_horiz
+                        font-family: "Material Symbols Rounded";
+                        font-size: 20px;
                         color: toque-mas.has-hover ? primario : texto;
                         horizontal-alignment: center;
                         vertical-alignment: center;

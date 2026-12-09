@@ -19,8 +19,8 @@ component Chip inherits Rectangle {
         alignment: texto == "" ? center : start;
         Text {
             text: icono;
-            font-family: "JetBrainsMono NF";
-            font-size: 15px;
+            font-family: "Material Symbols Rounded";
+            font-size: 18px;
             color: primario;
             vertical-alignment: center;
         }
@@ -63,7 +63,7 @@ export component PanelBandeja inherits Window {
     title: nombre;
     no-frame: true;
     background: transparent;
-    default-font-family: "Segoe UI Variable Text";
+    default-font-family: "Google Sans Flex";
     width: 280px;
     // El programa ajusta el alto de la ventana a esto cada vez que cambia lo que muestra
     out property <length> alto: contenido.preferred-height;
@@ -110,7 +110,7 @@ export component PanelBandeja inherits Window {
                 }
             }
             if modo == 0: Text {
-                text: "Clic derecho: su menú · Arrastralo en la barra para ordenarlo";
+                text: "Right-click: its menu · Drag it on the bar to reorder";
                 font-size: 11px;
                 color: texto.transparentize(0.45);
                 wrap: word-wrap;
@@ -118,8 +118,8 @@ export component PanelBandeja inherits Window {
             if modo == 0: HorizontalLayout {
                 spacing: 6px;
                 Chip {
-                    icono: "\u{f0379}";  // nf-md-open_in_new
-                    texto: "Abrir";
+                    icono: "\u{e895}";  // open_in_new
+                    texto: "Open";
                     primario: primario;
                     tinta: texto;
                     clic => {
@@ -127,8 +127,8 @@ export component PanelBandeja inherits Window {
                     }
                 }
                 Chip {
-                    icono: "\u{f0209}";  // nf-md-eye_off
-                    texto: "Ocultar";
+                    icono: "\u{e8f5}";  // visibility_off
+                    texto: "Hide";
                     primario: primario;
                     tinta: texto;
                     clic => {
@@ -136,8 +136,8 @@ export component PanelBandeja inherits Window {
                     }
                 }
                 Chip {
-                    icono: "\u{f0425}";  // nf-md-power
-                    texto: confirmar-salida ? "¿Seguro?" : "Salir";
+                    icono: "\u{e8ac}";  // power_settings_new
+                    texto: confirmar-salida ? "Sure?" : "Quit";
                     primario: primario;
                     tinta: texto;
                     background: confirmar-salida ? #c0392b : primario.transparentize(0.88);
@@ -153,7 +153,7 @@ export component PanelBandeja inherits Window {
             }
 
             if modo == 1: Text {
-                text: "Íconos ocultos";
+                text: "Hidden icons";
                 font-size: 15px;
                 font-weight: 700;
                 color: texto;
@@ -205,7 +205,7 @@ export component PanelBandeja inherits Window {
                     }
                     Chip {
                         width: 40px;
-                        icono: "\u{f0208}";  // nf-md-eye
+                        icono: "\u{e417}";  // visibility
                         texto: "";
                         primario: primario;
                         tinta: texto;
