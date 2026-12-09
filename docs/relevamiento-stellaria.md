@@ -350,45 +350,44 @@ Servicios de internet, todos opcionales:
 
 ---
 
-## 5. Decisiones para Rodrigo
+## 5. Decisiones de Rodrigo (2026-12-09)
 
-1. **¿GlazeWM o ventanas normales?** Stellaria no usa GlazeWM: sus "escritorios" son los escritorios
-   virtuales de Windows. La nativa hoy está atada a GlazeWM (espacios y panel de modo). Para parecerse a
-   Stellaria, lo natural es ir a los escritorios de Windows y dejar GlazeWM como opcional.
-2. **¿Medidas de Stellaria o las nuestras?** Barra 48 y radio 25 (Stellaria) contra barra 52 y radio 8
-   (lo que elegiste para que coincida con Windows 11). Stellaria deja el radio configurable, así que
-   podemos copiarlo y vos elegís el valor.
-3. **¿Idiomas?** Stellaria trae 12. La nativa puede arrancar solo en castellano.
-4. **¿Qué no hace falta?** Candidatos a dejar afuera: visualizador, pantalla de inactividad, letras,
-   Alt+Tab propio, bienvenida.
+1. **GlazeWM pasa a ser opcional.** La barra usa los escritorios virtuales de Windows, como Stellaria.
+   Si GlazeWM está abierto, los escritorios y el panel de modo (mosaico o flotantes) siguen andando con él.
+2. **Barra de 48 px y radio 8** (el de las ventanas de Windows 11). El radio queda configurable, como en
+   Stellaria.
+3. **Interfaz en inglés.** Todos los textos de la nativa van en inglés.
+4. **No se deja nada afuera:** se hacen todas las piezas, incluidos el visualizador, la pantalla de
+   inactividad, las letras, el Alt+Tab propio y la bienvenida.
 
 ---
 
-## 6. Historias propuestas para CAE-46 (en este orden)
+## 6. Historias de CAE-46 (en este orden, creadas el 2026-12-09)
 
 Ordenadas para que cada una se apoye en la anterior y algo visible aparezca pronto:
 
-| # | Historia | Contenido | Reemplaza o absorbe |
+| Clave | Historia | Contenido | Reemplaza o absorbe |
 |---|---|---|---|
-| 1 | Licencia GPL y tipografías | LICENSE GPL-3.0; Google Sans Flex, Rubik y Material Symbols dentro del programa | — |
-| 2 | Tema Material You | Paleta M3 desde el fondo (Material Color Utilities en Rust), 25 esquemas, variantes, claro/oscuro; todas las ventanas toman esos colores | épica CAE-2 (paleta) |
-| 3 | Marco y barra a la medida de Stellaria | 48 px, radio configurable, grupos de 36 px, orden y secciones; el tema aplicado | — |
-| 4 | Cajones animados | La pieza común de todos los paneles: sale del borde con flares y rebote | — |
-| 5 | Barra: escritorios y tareas | Escritorios virtuales de Windows, lista de ventanas del monitor, clic del medio cierra | parte de CAE-19 |
-| 6 | Barra: reloj, estado y apagado | Reloj, teclado, Bloq Mayús, micrófono, volumen (rueda/clic), red, Bluetooth, batería | CAE-22, CAE-23 |
-| 7 | Minipaneles de la barra | Audio (con volumen por app), red, teclado, ventana (vista previa y acciones) | — |
-| 8 | Notificaciones | Historial, contador, No molestar, isla dinámica y avisos | — |
-| 9 | Menú de sesión y OSD | 5 botones de sesión; deslizadores de volumen, micrófono y brillo; bordes sensibles | — |
-| 10 | Dashboard | 4 pestañas: inicio, multimedia, rendimiento, tiempo | épica CAE-6 |
-| 11 | Lanzador | Apps con favoritos y ocultas, acciones, fondos, esquemas, emojis, portapapeles, calculadora | épica CAE-4 |
-| 12 | Utilidades | Wi-Fi, Bluetooth, modo juego, capturas, mantener despierto, pomodoro | — |
-| 13 | Ajustes y atajos | Las 7 páginas y los atajos globales | — |
-| 14 | Ocultar la barra de Windows y pantalla completa | `hideTaskbar` con recuperación segura; esconderse en pantalla completa; modo juego | CAE-24 |
-| 15 | Escritorio | Reloj de escritorio, pantalla de inactividad, visualizador (según §5.4) | — |
+| CAE-48 | Licencia GPL y tipografías | LICENSE GPL-3.0; Google Sans Flex, Rubik y Material Symbols dentro del programa | — |
+| CAE-49 | Tema Material You | Paleta M3 desde el fondo (Material Color Utilities en Rust), 25 esquemas, variantes, claro/oscuro; todas las ventanas toman esos colores | épica CAE-2 (paleta) |
+| CAE-50 | Marco y barra a la medida de Stellaria | 48 px, radio 8 configurable, grupos de 36 px, orden y secciones; el tema aplicado | — |
+| CAE-51 | Cajones animados | La pieza común de todos los paneles: sale del borde con flares y rebote | — |
+| CAE-52 | Barra: escritorios y tareas | Escritorios virtuales de Windows (GlazeWM opcional), lista de ventanas del monitor, clic del medio cierra | parte de CAE-19 |
+| CAE-53 | Barra: reloj, estado y apagado | Reloj, teclado, Bloq Mayús, micrófono, volumen (rueda/clic), red, Bluetooth, batería | CAE-22, CAE-23 |
+| CAE-54 | Minipaneles de la barra | Audio (con volumen por app), red, teclado, ventana (vista previa y acciones) | — |
+| CAE-55 | Notificaciones | Historial, contador, No molestar, isla dinámica y avisos | — |
+| CAE-56 | Menú de sesión y OSD | 5 botones de sesión; deslizadores de volumen, micrófono y brillo; bordes sensibles | — |
+| CAE-57 | Dashboard | 4 pestañas: inicio, multimedia, rendimiento, tiempo | épica CAE-6 |
+| CAE-58 | Lanzador | Apps con favoritos y ocultas, acciones, fondos, esquemas, emojis, portapapeles, calculadora | épica CAE-4 |
+| CAE-59 | Utilidades | Wi-Fi, Bluetooth, modo juego, capturas, mantener despierto, pomodoro | — |
+| CAE-60 | Ajustes y atajos | Las 7 páginas (con la bienvenida) y los atajos globales | — |
+| CAE-61 | Ocultar la barra de Windows y pantalla completa | `hideTaskbar` con recuperación segura; esconderse en pantalla completa; modo juego | CAE-24 |
+| CAE-62 | Escritorio | Reloj de escritorio, pantalla de inactividad, visualizador | — |
+| CAE-63 | Alt+Tab propio | Selector de ventanas con vista previa; Supr cierra la elegida | — |
 
 Las épicas viejas CAE-2 a CAE-8 y las historias sueltas hay que revisarlas cuando se aprueben estas, para
 cerrar o mover lo que quede repetido:
-- CAE-22, CAE-23 y CAE-24 quedan absorbidas por las historias 6 y 14.
+- CAE-22, CAE-23 y CAE-24 quedan absorbidas por CAE-53, CAE-54, CAE-56 y CAE-61 (comentado en cada una).
 - CAE-13 ("Absorber el ayudante") pasa a ser la tabla de §4: cada pieza trae lo suyo de Windows.
 - CAE-12 ("Meta de recursos") sigue valiendo, con el objetivo de CAE-46: menos de 150 MB.
 - CAE-43 sigue igual.
