@@ -2,7 +2,7 @@
 [medidas]
 barra = 52     # ancho de la barra izquierda
 borde = 10     # grosor del marco en los otros bordes
-radio = 22     # esquinas interiores del marco
+radio = 8      # esquinas interiores del marco: igual que las ventanas de Windows 11
 
 # Colores de arranque: después los reemplaza la paleta del fondo (CAE-15)
 [colores]
