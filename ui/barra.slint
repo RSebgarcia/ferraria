@@ -1,0 +1,31 @@
+// La barra lateral de cada monitor (CAE-3). Por ahora es el esqueleto de CAE-9:
+// una franja del color de superficie con el punto del logo arriba.
+export component Barra inherits Window {
+    // titulo unico por monitor: el programa lo usa para encontrar la ventana y ubicarla
+    in property <string> nombre;
+    in property <color> superficie: #1b1416;
+    in property <color> primario: #f28c8c;
+
+    title: nombre;
+    no-frame: true;
+    background: transparent;
+    preferred-width: 52px;
+    preferred-height: 600px;
+
+    Rectangle {
+        background: superficie;
+        VerticalLayout {
+            padding-top: 14px;
+            alignment: start;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 26px;
+                    height: 26px;
+                    border-radius: 13px;
+                    background: primario;
+                }
+            }
+        }
+    }
+}
