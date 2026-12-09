@@ -39,6 +39,8 @@ pub struct GlazeWmRutas {
     pub cli: String,
     /// Puede llevar %VARIABLES% de Windows, como %USERPROFILE%.
     pub config: String,
+    /// Los espacios que muestra la barra, por su nombre en GlazeWM.
+    pub espacios: Vec<String>,
 }
 
 /// Reemplaza las %VARIABLES% de Windows por su valor (las que no existen quedan como estan).
