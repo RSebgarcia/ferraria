@@ -1,0 +1,74 @@
+//! Configuracion (CAE-11): medidas y colores salen de caelestia.toml, no del codigo.
+//!
+//! Se busca el archivo al lado del ejecutable y en las carpetas de arriba (asi `cargo run` encuentra el
+//! del repo). Si no esta o tiene un error, se usa la copia del repo que va adentro del programa,
+//! y el problema queda anotado en caelestia.log.
+
+use serde::Deserialize;
+use std::path::PathBuf;
+
+/// Copia del caelestia.toml del repo, metida en el ejecutable: el valor por defecto de todo.
+const POR_DEFECTO: &str = include_str!("../caelestia.toml");
+
+#[derive(Deserialize)]
+pub struct Config {
+    pub medidas: Medidas,
+    pub colores: Colores,
+}
+
+#[derive(Deserialize)]
+pub struct Medidas {
+    /// Ancho de la barra izquierda, en px a 96 ppp.
+    pub barra: f32,
+}
+
+#[derive(Deserialize)]
+pub struct Colores {
+    pub superficie: String,
+    pub primario: String,
+}
+
+/// Lee la configuracion. Devuelve tambien un aviso si hubo que usar la copia interna.
+pub fn cargar() -> (Config, Option<String>) {
+    let Some(ruta) = buscar() else {
+        return (
+            interna(),
+            Some("no se encontro caelestia.toml: uso la copia interna".into()),
+        );
+    };
+    let leido = std::fs::read_to_string(&ruta)
+        .map_err(|e| e.to_string())
+        .and_then(|t| toml::from_str(&t).map_err(|e| e.to_string()));
+    match leido {
+        Ok(c) => (c, None),
+        Err(e) => (
+            interna(),
+            Some(format!(
+                "{} tiene un error ({e}): uso la copia interna",
+                ruta.display()
+            )),
+        ),
+    }
+}
+
+fn interna() -> Config {
+    toml::from_str(POR_DEFECTO).expect("el caelestia.toml del repo tiene que ser valido")
+}
+
+fn buscar() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    exe.ancestors()
+        .skip(1)
+        .take(4)
+        .map(|d| d.join("caelestia.toml"))
+        .find(|p| p.is_file())
+}
+
+/// "#rrggbb" -> color de Slint. Un color mal escrito queda gris, a la vista, sin romper nada.
+pub fn color(hex: &str) -> slint::Color {
+    let h = hex.trim_start_matches('#');
+    match (h.len(), u32::from_str_radix(h, 16)) {
+        (6, Ok(v)) => slint::Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8),
+        _ => slint::Color::from_rgb_u8(128, 128, 128),
+    }
+}
