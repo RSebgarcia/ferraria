@@ -1,9 +1,11 @@
 // Sin consola: es un programa residente.
 #![windows_subsystem = "windows"]
 
+mod apps;
 mod config;
 mod glazewm;
 mod monitores;
+mod vertical;
 
 use monitores::Capa;
 use std::cell::Cell;
@@ -42,6 +44,7 @@ fn main() -> Result<(), slint::PlatformError> {
         b.set_superficie(config::color(&cfg.colores.superficie));
         b.set_primario(config::color(&cfg.colores.primario));
         b.set_texto(config::color(&cfg.colores.texto));
+        b.set_escala(m.escala);
         let w = b.window();
         w.set_position(slint::PhysicalPosition::new(m.x, m.y));
         w.set_size(slint::PhysicalSize::new(
@@ -130,6 +133,17 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Espacios de trabajo (CAE-19): GlazeWM avisa cada cambio y la barra se redibuja al instante.
     let esquinas: Vec<(i32, i32)> = mons.iter().map(|m| (m.x, m.y)).collect();
+    let escalas: Vec<f32> = mons.iter().map(|m| m.escala).collect();
+    // El nombre de la app ocupa lo que queda en el centro de la barra (logico, a 100 %)
+    let alto_nombre = mons
+        .iter()
+        .map(|m| m.alto as f32 / m.escala)
+        .fold(f32::MAX, f32::min)
+        - 450.0;
+    let color_texto = {
+        let c = config::color(&cfg.colores.texto);
+        [c.red(), c.green(), c.blue(), 204]
+    };
     let nombres = cfg.glazewm.espacios.clone();
     let destinos: Vec<slint::Weak<Barra>> = barras.iter().map(|b| b.as_weak()).collect();
     {
@@ -138,19 +152,44 @@ fn main() -> Result<(), slint::PlatformError> {
             let g = glaze.clone();
             glaze.escuchar(move || {
                 let Some(e) = g.escritorios() else { return };
+                // La app activa de cada monitor (CAE-20); el icono se lee aca, fuera de la interfaz
+                let activas: Vec<_> = esquinas
+                    .iter()
+                    .zip(&escalas)
+                    .map(|(esq, &k)| {
+                        let app = e
+                            .monitores
+                            .iter()
+                            .find(|p| &p.esquina == esq)
+                            .and_then(|p| apps::de_ventana(p.ventana?));
+                        let nombre = app.as_ref().map_or("Escritorio", |a| &a.nombre);
+                        let img = vertical::dibujar(
+                            nombre,
+                            (12.5 * k).round() as i32,
+                            (alto_nombre * k) as i32,
+                            color_texto,
+                        );
+                        (app.and_then(|a| a.icono), img)
+                    })
+                    .collect();
                 let (esquinas, nombres, destinos) =
                     (esquinas.clone(), nombres.clone(), destinos.clone());
                 let _ = slint::invoke_from_event_loop(move || {
-                    for (b, esq) in destinos.iter().zip(&esquinas) {
+                    for ((b, esq), app) in destinos.iter().zip(&esquinas).zip(activas) {
                         let Some(b) = b.upgrade() else { continue };
-                        let visto = e.monitores.iter().find(|(m, _, _)| m == esq);
+                        let visto = e.monitores.iter().find(|p| &p.esquina == esq);
+                        let (icono, nombre) = app;
+                        b.set_app_icono(icono.map(slint::Image::from_rgba8).unwrap_or_default());
+                        b.set_app_nombre_img(
+                            nombre.map(slint::Image::from_rgba8).unwrap_or_default(),
+                        );
                         let lista: Vec<Pastilla> = nombres
                             .iter()
                             .map(|n| Pastilla {
                                 nombre: n.into(),
                                 estado: match visto {
-                                    Some((_, v, foco)) if v == n => {
-                                        if *foco {
+                                    Some(p) if &p.espacio == n => {
+                                        if p.foco {
                                             2
                                         } else {
                                             3
