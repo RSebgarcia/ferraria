@@ -7,12 +7,14 @@ mod config;
 mod estado;
 mod glazewm;
 mod monitores;
+mod tema;
 mod ui_bandeja;
 mod vertical;
 
 use monitores::Capa;
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -143,10 +145,9 @@ fn main() -> Result<(), slint::PlatformError> {
         .map(|m| m.alto as f32 / m.escala)
         .fold(f32::MAX, f32::min)
         - 450.0;
-    let color_texto = {
-        let c = config::color(&cfg.colores.texto);
-        [c.red(), c.green(), c.blue(), 204]
-    };
+    // El color del nombre vertical cambia con la paleta (CAE-49): se lee en cada redibujo
+    let color_texto = Arc::new(AtomicU32::new(empacar(config::color(&cfg.colores.texto))));
+    let color_nombre = color_texto.clone();
     let nombres = cfg.glazewm.espacios.clone();
     let destinos: Vec<slint::Weak<Barra>> = barras.iter().map(|b| b.as_weak()).collect();
     {
@@ -170,7 +171,7 @@ fn main() -> Result<(), slint::PlatformError> {
                             nombre,
                             (12.5 * k).round() as i32,
                             (alto_nombre * k) as i32,
-                            color_texto,
+                            color_nombre.load(Ordering::Relaxed).to_be_bytes(),
                         );
                         (app.and_then(|a| a.icono), img)
                     })
@@ -232,7 +233,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     // Bandeja del sistema (CAE-21), con su panel por monitor
-    let _bandeja = ui_bandeja::armar(
+    let bandeja = ui_bandeja::armar(
         &barras,
         &mons,
         (
@@ -242,6 +243,55 @@ fn main() -> Result<(), slint::PlatformError> {
         ),
         cfg.medidas.barra,
     )?;
+
+    // Colores Material You (CAE-49): un hilo mira cada 3 s si cambio el fondo o el tema y, si
+    // cambio, calcula la paleta nueva y la aplica a todas las ventanas.
+    {
+        let marcos: Vec<_> = marcos.iter().map(|m| m.as_weak()).collect();
+        let barras: Vec<_> = barras.iter().map(|b| b.as_weak()).collect();
+        let paneles: Vec<_> = paneles.iter().map(|p| p.as_weak()).collect();
+        let globos: Vec<_> = bandeja.iter().map(|g| g.as_weak()).collect();
+        let ajustes = cfg.tema.clone();
+        std::thread::spawn(move || {
+            let mut vista = None;
+            loop {
+                let f = tema::firma(&ajustes);
+                if vista.as_ref() != Some(&f) {
+                    let p = tema::paleta(&f);
+                    vista = Some(f);
+                    let (sup, pri, txt) = (p.de("surface"), p.de("primary"), p.de("onSurface"));
+                    color_texto.store(empacar(txt), Ordering::Relaxed);
+                    let (marcos, barras, paneles, globos) = (
+                        marcos.clone(),
+                        barras.clone(),
+                        paneles.clone(),
+                        globos.clone(),
+                    );
+                    let _ = slint::invoke_from_event_loop(move || {
+                        for m in marcos.iter().filter_map(|m| m.upgrade()) {
+                            m.set_superficie(sup);
+                        }
+                        for b in barras.iter().filter_map(|b| b.upgrade()) {
+                            b.set_superficie(sup);
+                            b.set_primario(pri);
+                            b.set_texto(txt);
+                        }
+                        for p in paneles.iter().filter_map(|p| p.upgrade()) {
+                            p.set_superficie(sup);
+                            p.set_primario(pri);
+                            p.set_texto(txt);
+                        }
+                        for g in globos.iter().filter_map(|g| g.upgrade()) {
+                            g.set_superficie(sup);
+                            g.set_primario(pri);
+                            g.set_texto(txt);
+                        }
+                    });
+                }
+                std::thread::sleep(Duration::from_secs(3));
+            }
+        });
+    }
 
     // Recien con las ventanas creadas se las puede ubicar en su monitor.
     let ubicadas = mons.clone();
@@ -272,6 +322,11 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     slint::run_event_loop()
+}
+
+/// Color de Slint -> RGBA en un u32 (el texto vertical va al 80 % de opacidad).
+fn empacar(c: slint::Color) -> u32 {
+    u32::from_be_bytes([c.red(), c.green(), c.blue(), 204])
 }
 
 /// Deja una linea en ferraria.log, al lado del ejecutable (no hay consola).

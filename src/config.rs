@@ -15,6 +15,9 @@ pub struct Config {
     pub medidas: Medidas,
     pub colores: Colores,
     pub glazewm: GlazeWmRutas,
+    /// Colores Material You (CAE-49). Si falta la seccion, valen los de Stellaria.
+    #[serde(default)]
+    pub tema: crate::tema::Ajustes,
 }
 
 #[derive(Deserialize)]

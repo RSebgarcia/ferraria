@@ -4,7 +4,7 @@ barra = 52     # ancho de la barra izquierda
 borde = 10     # grosor del marco en los otros bordes
 radio = 8      # esquinas interiores del marco: igual que las ventanas de Windows 11
 
-# Colores de arranque: después los reemplaza la paleta del fondo (CAE-15)
+# Colores de arranque: se ven solo un instante, hasta que se calcula la paleta de [tema]
 [colores]
 superficie = "#1b1416"
 primario   = "#f28c8c"
@@ -16,3 +16,12 @@ cli    = 'C:\Program Files\glzr.io\GlazeWM\cli\glazewm.exe'
 config = '%USERPROFILE%\.glzr\glazewm\config.yaml'
 # Los espacios que se ven en la barra (CAE-19), con el nombre que tienen en GlazeWM
 espacios = ['1', '2', '3', '4', '5']
+
+# Colores Material You (CAE-49), como en Stellaria: salen del fondo de pantalla (con Wallpaper
+# Engine, de la vista previa del fondo que se ve) y cambian solos cuando cambia el fondo.
+[tema]
+modo     = "oscuro"     # oscuro, claro o auto (sigue el modo de las apps de Windows)
+variante = "tonalspot"  # tonalspot, vibrant, expressive, fidelity, content, fruitsalad, rainbow, neutral, monochrome
+esquema  = ""           # vacio = del fondo; o uno fijo: caelestia, catppuccin/mocha, catppuccin/latte,
+                        # darkgreen, dracula, everblush, everforest, gruvbox, nord, oldworld, onedark,
+                        # rosepine/main, rosepine/dawn, shadotheme, solarized, tokyonight
