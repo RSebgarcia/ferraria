@@ -1,4 +1,19 @@
 // Panel que sale del logo (CAE-18): como se acomodan las ventanas, tambien las que ya estan abiertas.
+// Sale de la barra como un cajon de Stellaria (CAE-51).
+import { Cajon } from "cajon.slint";
+
+// Cada parte del contenido entra 55 ms despues de la anterior (la cascada de Stellaria)
+component Entra inherits Rectangle {
+    in property <int> orden;
+    in property <bool> abierto;
+    in property <bool> animar: true;
+    opacity: abierto ? 1 : 0;
+    animate opacity {
+        delay: abierto && animar ? 60ms + orden * 55ms : 0ms;
+        duration: animar ? 300ms : 0ms;
+        easing: cubic-bezier(0.34, 0.8, 0.34, 1);
+    }
+}
 component Opcion inherits Rectangle {
     in property <string> icono;
     in property <string> texto;
@@ -47,6 +62,10 @@ export component PanelModo inherits Window {
     in property <string> modo: "tiling";
     // Mientras se convierten las ventanas abiertas, los botones no hacen nada
     in property <bool> ocupado;
+    // El cajon: abierto o no, con o sin animaciones, y el radio de las curvas (el del marco)
+    in property <bool> abierto;
+    in property <bool> animar: true;
+    in property <length> radio: 8px;
     callback encima(bool);
     callback elegir(string);
 
@@ -55,7 +74,7 @@ export component PanelModo inherits Window {
     background: transparent;
     default-font-family: "Google Sans Flex";
     width: 300px;
-    height: 176px;
+    height: 176px + 2 * radio;
 
     // Todo el panel cuenta como "encima": mientras el mouse este aca, no se cierra
     area := TouchArea {
@@ -64,30 +83,47 @@ export component PanelModo inherits Window {
         }
     }
 
-    Rectangle {
-        border-radius: 16px;
-        background: superficie;
-        border-width: 1px;
-        border-color: primario.transparentize(0.8);
+    Cajon {
+        lado: 0;
+        abierto: abierto;
+        animar: animar;
+        radio: radio;
+        superficie: superficie;
 
         VerticalLayout {
             padding: 16px;
             spacing: 6px;
 
-            Text {
-                text: "Windows";
-                font-size: 16px;
-                font-weight: 700;
-                color: texto;
+            Entra {
+                orden: 0;
+                abierto: abierto;
+                animar: animar;
+                height: titulo.preferred-height;
+                titulo := Text {
+                    text: "Windows";
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: texto;
+                }
             }
-            Text {
-                text: "How windows are arranged, including the ones already open.";
-                font-size: 12px;
-                color: texto.transparentize(0.3);
-                wrap: word-wrap;
+            Entra {
+                orden: 1;
+                abierto: abierto;
+                animar: animar;
+                height: bajada.preferred-height;
+                bajada := Text {
+                    width: parent.width;
+                    text: "How windows are arranged, including the ones already open.";
+                    font-size: 12px;
+                    color: texto.transparentize(0.3);
+                    wrap: word-wrap;
+                }
             }
 
-            Rectangle {
+            Entra {
+                orden: 2;
+                abierto: abierto;
+                animar: animar;
                 height: 40px;
                 border-radius: 12px;
                 background: primario.transparentize(0.92);
@@ -117,14 +153,21 @@ export component PanelModo inherits Window {
                 }
             }
 
-            Text {
-                text: ocupado ? "Arranging windows…"
-                    : modo == "floating"
-                        ? "Like classic Windows: move and resize them by hand. Alt+T tiles one."
-                        : "They arrange themselves. Alt+Shift+Space floats a single one.";
-                font-size: 11px;
-                color: texto.transparentize(0.45);
-                wrap: word-wrap;
+            Entra {
+                orden: 3;
+                abierto: abierto;
+                animar: animar;
+                height: nota.preferred-height;
+                nota := Text {
+                    width: parent.width;
+                    text: ocupado ? "Arranging windows…"
+                        : modo == "floating"
+                            ? "Like classic Windows: move and resize them by hand. Alt+T tiles one."
+                            : "They arrange themselves. Alt+Shift+Space floats a single one.";
+                    font-size: 11px;
+                    color: texto.transparentize(0.45);
+                    wrap: word-wrap;
+                }
             }
         }
     }

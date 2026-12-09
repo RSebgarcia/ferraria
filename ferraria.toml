@@ -16,6 +16,10 @@ texto      = "#ecdfe0"
 [barra]
 orden = ["logo", "espacios", "app", "|", "bandeja"]
 
+# Los paneles salen como cajones de Stellaria (CAE-51). false = aparecen de una, sin animarse.
+[movimiento]
+animaciones = true
+
 # GlazeWM (CAE-18): de aca se lee y se cambia el modo Mosaico / Flotantes
 [glazewm]
 cli    = 'C:\Program Files\glzr.io\GlazeWM\cli\glazewm.exe'

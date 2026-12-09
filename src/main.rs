@@ -63,7 +63,8 @@ fn main() -> Result<(), slint::PlatformError> {
         barras.push(b);
     }
 
-    // El panel del logo (CAE-18), uno por monitor, al lado de la barra. Arranca escondido.
+    // El panel del logo (CAE-18), uno por monitor: un cajon que sale de la barra (CAE-51), centrado en
+    // el logo pero nunca mas arriba que el borde mas una curva (como los de Stellaria). Arranca escondido.
     let glaze = Arc::new(glazewm::GlazeWm {
         cli: config::expandir(&cfg.glazewm.cli),
         config: config::expandir(&cfg.glazewm.config),
@@ -77,9 +78,14 @@ fn main() -> Result<(), slint::PlatformError> {
         p.set_primario(config::color(&cfg.colores.primario));
         p.set_texto(config::color(&cfg.colores.texto));
         p.set_modo(modo.clone().into());
+        p.set_radio(cfg.medidas.radio);
+        p.set_animar(cfg.movimiento.animaciones);
+        let (b, r) = (cfg.medidas.borde, cfg.medidas.radio);
+        let centro_logo = b + 8.0 + 18.0;
+        let arriba = (b + r).max(centro_logo - 176.0 / 2.0) - r;
         p.window().set_position(slint::PhysicalPosition::new(
-            m.x + ((cfg.medidas.barra + 6.0) * m.escala).round() as i32,
-            m.y + (8.0 * m.escala).round() as i32,
+            m.x + ((cfg.medidas.barra + 2.0) * m.escala).round() as i32,
+            m.y + (arriba * m.escala).round() as i32,
         ));
         p.show()?;
         paneles.push(p);
@@ -87,9 +93,11 @@ fn main() -> Result<(), slint::PlatformError> {
     let todos: Vec<slint::Weak<PanelModo>> = paneles.iter().map(|p| p.as_weak()).collect();
     for (i, (b, p)) in barras.iter().zip(&paneles).enumerate() {
         // Abierto mientras el mouse este sobre el logo o sobre el panel; al salir, espera un poco
+        // Al cerrar, el cajon se anima 350 ms y recien ahi se esconde la ventana.
         let encima = Rc::new(Cell::new((false, false)));
         let espera = Rc::new(slint::Timer::default());
         let titulo = format!("ferraria-modo-{i}");
+        let panel = p.as_weak();
         let avisar = move |cambio: &dyn Fn(&mut (bool, bool))| {
             let mut e = encima.get();
             cambio(&mut e);
@@ -97,15 +105,36 @@ fn main() -> Result<(), slint::PlatformError> {
             if e.0 || e.1 {
                 espera.stop();
                 monitores::mostrar(&titulo, true);
+                if let Some(p) = panel.upgrade() {
+                    p.set_abierto(true);
+                }
             } else {
-                let (encima, titulo) = (encima.clone(), titulo.clone());
+                let (encima, titulo, panel, espera2) = (
+                    encima.clone(),
+                    titulo.clone(),
+                    panel.clone(),
+                    espera.clone(),
+                );
                 espera.start(
                     slint::TimerMode::SingleShot,
                     Duration::from_millis(250),
                     move || {
-                        if encima.get() == (false, false) {
-                            monitores::mostrar(&titulo, false);
+                        if encima.get() != (false, false) {
+                            return;
                         }
+                        if let Some(p) = panel.upgrade() {
+                            p.set_abierto(false);
+                        }
+                        let (encima, titulo) = (encima.clone(), titulo.clone());
+                        espera2.start(
+                            slint::TimerMode::SingleShot,
+                            Duration::from_millis(360),
+                            move || {
+                                if encima.get() == (false, false) {
+                                    monitores::mostrar(&titulo, false);
+                                }
+                            },
+                        );
                     },
                 );
             }

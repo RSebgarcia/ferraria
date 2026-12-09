@@ -1,0 +1,138 @@
+// El cajon (CAE-51): la pieza con la que salen todos los paneles, como los "drawers" de Stellaria.
+// El panel sale del borde del hueco, del mismo color que el marco, y dos curvas concavas ("flares") lo
+// unen al marco: se ve como una sola pieza. Abre en 500 ms con rebote, cierra en 350 ms acelerando, y
+// el contenido aparece 60 ms despues.
+//
+// Llena la ventana que lo contiene, que el programa pega al borde del hueco:
+// - lado 0 (sale de la barra, a la izquierda) y 2 (de la derecha): la ventana mide el panel de ancho y
+//   el panel mas dos radios de alto (las curvas van arriba y abajo);
+// - lado 1 (de arriba) y 3 (de abajo): el panel mas dos radios de ancho y el panel de alto;
+// - lado 3 con esquina: pegado a la esquina de abajo a la derecha; una curva a la izquierda y otra arriba.
+
+// Un cuadrado del color del marco con un circulo recortado: la curva concava.
+// (cx, cy) es el centro del circulo dentro del cuadrado. Mismo truco que el marco: un borde enorme.
+component Curva inherits Rectangle {
+    in property <length> r;
+    in property <length> cx;
+    in property <length> cy;
+    in property <color> tinta;
+    width: r;
+    height: r;
+    clip: true;
+    Rectangle {
+        x: cx - 3 * r;
+        y: cy - 3 * r;
+        width: 6 * r;
+        height: 6 * r;
+        border-radius: 3 * r;
+        border-width: 2 * r;
+        border-color: tinta;
+    }
+}
+
+export component Cajon inherits Rectangle {
+    in property <int> lado: 0;
+    in property <bool> esquina;
+    in property <bool> abierto;
+    // Modo sin animaciones: todo aparece y desaparece de una
+    in property <bool> animar: true;
+    in property <length> radio: 8px;
+    in property <color> superficie: #1b1416;
+    // Donde quedo el panel dentro de la ventana, para que el contenido sepa su lugar
+    out property <length> panel-x: lado == 1 || lado == 3 ? radio : 0px;
+    out property <length> panel-y: lado == 0 || lado == 2 || esquina ? radio : 0px;
+    out property <length> panel-ancho: lado == 1 || lado == 3 ? (esquina ? self.width - radio : self.width - 2 * radio) : self.width;
+    out property <length> panel-alto: lado == 0 || lado == 2 ? self.height - 2 * radio : (esquina ? self.height - radio : self.height);
+
+    // Cuanto se corre todo para quedar escondido detras del borde (5 px de mas, como en Stellaria)
+    property <length> escondido-x: lado == 0 ? -(self.width + 5px) : lado == 2 ? self.width + 5px : 0px;
+    property <length> escondido-y: lado == 1 ? -(self.height + 5px) : lado == 3 ? self.height + 5px : 0px;
+
+    clip: true;
+
+    mover := Rectangle {
+        x: escondido-x;
+        y: escondido-y;
+        width: root.width;
+        height: root.height;
+        opacity: 0;
+
+        // Lo que asoma del lado del borde mientras rebota: tapa el hueco que deja al pasarse
+        Rectangle {
+            x: lado == 0 ? -48px : lado == 2 ? parent.width : 0px;
+            y: lado == 1 ? -48px : lado == 3 ? parent.height : 0px;
+            width: lado == 0 || lado == 2 ? 48px : parent.width;
+            height: lado == 1 || lado == 3 ? 48px : parent.height;
+            background: superficie;
+        }
+
+        // Las dos curvas que unen el panel al marco
+        Curva {
+            r: radio;
+            tinta: superficie;
+            x: lado == 2 ? parent.width - radio : 0px;
+            y: lado == 3 ? parent.height - radio : 0px;
+            cx: lado == 0 ? radio : 0px;
+            cy: lado == 1 ? radio : 0px;
+        }
+        Curva {
+            r: radio;
+            tinta: superficie;
+            x: lado == 0 ? 0px : parent.width - radio;
+            y: lado == 1 || (lado == 3 && esquina) ? 0px : parent.height - radio;
+            cx: lado == 2 || esquina ? 0px : radio;
+            cy: lado == 3 ? 0px : radio;
+        }
+
+        // El panel
+        Rectangle {
+            x: panel-x;
+            y: panel-y;
+            width: panel-ancho;
+            height: panel-alto;
+            background: superficie;
+            border-top-left-radius: lado == 2 || lado == 3 ? radio : 0px;
+            border-top-right-radius: lado == 0 || (lado == 3 && !esquina) ? radio : 0px;
+            border-bottom-left-radius: lado == 1 || lado == 2 ? radio : 0px;
+            border-bottom-right-radius: lado == 0 || lado == 1 ? radio : 0px;
+        }
+
+        contenido := Rectangle {
+            x: panel-x;
+            y: panel-y;
+            width: panel-ancho;
+            height: panel-alto;
+            opacity: 0;
+            @children
+        }
+    }
+
+    states [
+        abierto when root.abierto: {
+            mover.x: 0px;
+            mover.y: 0px;
+            mover.opacity: 1;
+            contenido.opacity: 1;
+            in {
+                animate mover.x, mover.y {
+                    duration: animar ? 500ms : 0ms;
+                    easing: cubic-bezier(0.38, 1.21, 0.22, 1);
+                }
+                animate mover.opacity { duration: animar ? 200ms : 0ms; easing: cubic-bezier(0.34, 0.8, 0.34, 1); }
+                animate contenido.opacity {
+                    delay: animar ? 60ms : 0ms;
+                    duration: animar ? 300ms : 0ms;
+                    easing: cubic-bezier(0.34, 0.8, 0.34, 1);
+                }
+            }
+            out {
+                animate mover.x, mover.y {
+                    duration: animar ? 350ms : 0ms;
+                    easing: cubic-bezier(0.3, 0, 0.8, 0.15);
+                }
+                animate mover.opacity { duration: animar ? 350ms : 0ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+                animate contenido.opacity { duration: animar ? 150ms : 0ms; }
+            }
+        }
+    ]
+}
