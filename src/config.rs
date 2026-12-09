@@ -14,6 +14,7 @@ const POR_DEFECTO: &str = include_str!("../caelestia.toml");
 pub struct Config {
     pub medidas: Medidas,
     pub colores: Colores,
+    pub glazewm: GlazeWmRutas,
 }
 
 #[derive(Deserialize)]
@@ -30,6 +31,34 @@ pub struct Medidas {
 pub struct Colores {
     pub superficie: String,
     pub primario: String,
+    pub texto: String,
+}
+
+#[derive(Deserialize)]
+pub struct GlazeWmRutas {
+    pub cli: String,
+    /// Puede llevar %VARIABLES% de Windows, como %USERPROFILE%.
+    pub config: String,
+}
+
+/// Reemplaza las %VARIABLES% de Windows por su valor (las que no existen quedan como estan).
+pub fn expandir(ruta: &str) -> String {
+    let mut partes = ruta.split('%');
+    let mut out = partes.next().unwrap_or_default().to_string();
+    let mut dentro = true;
+    for p in partes {
+        match (dentro, std::env::var(p)) {
+            (true, Ok(v)) => out.push_str(&v),
+            (true, Err(_)) => {
+                out.push('%');
+                out.push_str(p);
+                out.push('%');
+            }
+            (false, _) => out.push_str(p),
+        }
+        dentro = !dentro;
+    }
+    out
 }
 
 /// Lee la configuracion. Devuelve tambien un aviso si hubo que usar la copia interna.

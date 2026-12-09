@@ -77,11 +77,13 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
         if hwnd.is_null() {
             return false;
         }
-        let mut ex = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW as isize)
+        // Nunca toma el foco: tocar la barra o un panel no le saca el teclado a tu programa
+        let mut ex = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
+            | (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) as isize)
             & !(WS_EX_APPWINDOW as isize);
         if capa == Capa::Fondo {
             // Los clics la atraviesan (si no, tapa el clic derecho del escritorio) y nunca toma el foco
-            ex |= (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE) as isize;
+            ex |= (WS_EX_LAYERED | WS_EX_TRANSPARENT) as isize;
         }
         ShowWindow(hwnd, SW_HIDE);
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
@@ -110,6 +112,17 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
         );
     }
     true
+}
+
+/// Muestra o esconde una ventana sin darle el foco (Slint la sigue dibujando igual).
+pub fn mostrar(titulo: &str, visible: bool) {
+    let t: Vec<u16> = titulo.encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        let hwnd = FindWindowW(null(), t.as_ptr());
+        if !hwnd.is_null() {
+            ShowWindow(hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        }
+    }
 }
 
 /// Ve cada cambio de posicion de la ventana del marco antes de que pase y la deja al fondo.
