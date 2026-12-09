@@ -14,3 +14,5 @@ texto      = "#ecdfe0"
 [glazewm]
 cli    = 'C:\Program Files\glzr.io\GlazeWM\cli\glazewm.exe'
 config = '%USERPROFILE%\.glzr\glazewm\config.yaml'
+# Los espacios que se ven en la barra (CAE-19), con el nombre que tienen en GlazeWM
+espacios = ['1', '2', '3', '4', '5']

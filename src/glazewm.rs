@@ -3,8 +3,9 @@
 //! El modo de las ventanas nuevas es `initial_state` en la configuracion de GlazeWM; las que ya
 //! estan abiertas se convierten una por una con su linea de comandos.
 
+use std::io::{BufRead, BufReader};
 use std::os::windows::process::CommandExt;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Sin ventana de consola que aparezca y desaparezca.
 const SIN_CONSOLA: u32 = 0x0800_0000;
@@ -51,6 +52,69 @@ impl GlazeWm {
         Ok(())
     }
 
+    /// Como esta cada monitor: que espacio muestra, si tiene el foco, y que espacios tienen ventanas.
+    pub fn escritorios(&self) -> Option<Escritorios> {
+        let salida = self.correr(&["query", "monitors"]).ok()?;
+        let json: serde_json::Value = serde_json::from_str(&salida).ok()?;
+        let mut e = Escritorios::default();
+        for m in json["data"]["monitors"].as_array()? {
+            let (x, y) = (m["x"].as_i64()? as i32, m["y"].as_i64()? as i32);
+            for w in m["children"].as_array().into_iter().flatten() {
+                let nombre = w["name"].as_str().unwrap_or_default().to_string();
+                if tiene(w, &|c| c["type"] == "window") {
+                    e.ocupados.push(nombre.clone());
+                }
+                if w["isDisplayed"] == true {
+                    let foco = tiene(w, &|c| c["hasFocus"] == true);
+                    e.monitores.push(((x, y), nombre, foco));
+                }
+            }
+        }
+        Some(e)
+    }
+
+    /// Escucha a GlazeWM y llama a `aviso` cada vez que cambia algo de los espacios o el foco.
+    /// Si GlazeWM se cierra o se reinicia, vuelve a engancharse solo. Bloquea: va en su propio hilo.
+    pub fn escuchar(&self, aviso: impl Fn()) {
+        let eventos = [
+            "focus_changed",
+            "workspace_activated",
+            "workspace_deactivated",
+            "workspace_updated",
+            "window_managed",
+            "window_unmanaged",
+            "focused_container_moved",
+            "monitor_added",
+            "monitor_removed",
+        ];
+        loop {
+            let hijo = Command::new(&self.cli)
+                .args(["sub", "-e"])
+                .args(eventos)
+                .stdout(Stdio::piped())
+                .creation_flags(SIN_CONSOLA)
+                .spawn();
+            if let Ok(mut h) = hijo {
+                aviso();
+                if let Some(out) = h.stdout.take() {
+                    for _ in BufReader::new(out).lines().map_while(Result::ok) {
+                        aviso();
+                    }
+                }
+                let _ = h.wait();
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    }
+
+    /// Un comando de GlazeWM (por ejemplo `focus --workspace 2`). Si falla, no pasa nada: la barra
+    /// sigue mostrando lo que GlazeWM informa.
+    pub fn ordenar(&self, args: &[&str]) {
+        let mut todo = vec!["command"];
+        todo.extend_from_slice(args);
+        let _ = self.correr(&todo);
+    }
+
     fn correr(&self, args: &[&str]) -> Result<String, String> {
         let s = Command::new(&self.cli)
             .args(args)
@@ -74,4 +138,21 @@ fn buscar_modo(texto: &str) -> Option<(std::ops::Range<usize>, &str)> {
     }
     let desde = ini + abre + 1;
     Some((desde..desde + valor.len(), valor))
+}
+
+/// Lo que la barra necesita saber de los espacios de trabajo.
+#[derive(Default)]
+pub struct Escritorios {
+    /// Por monitor de GlazeWM: su esquina (x, y), el espacio que muestra y si tiene el foco.
+    pub monitores: Vec<((i32, i32), String, bool)>,
+    /// Nombres de los espacios que tienen alguna ventana.
+    pub ocupados: Vec<String>,
+}
+
+/// Si el contenedor o alguno de los de adentro cumple la condicion.
+fn tiene(c: &serde_json::Value, cond: &dyn Fn(&serde_json::Value) -> bool) -> bool {
+    cond(c)
+        || c["children"]
+            .as_array()
+            .is_some_and(|h| h.iter().any(|x| tiene(x, cond)))
 }

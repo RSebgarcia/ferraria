@@ -1,11 +1,32 @@
 // La barra lateral de cada monitor (CAE-3). Arriba, el logo de Windows (CAE-18):
 // al pasar el mouse abre el panel para elegir Mosaico / Flotantes.
+// Debajo, los espacios de trabajo de GlazeWM (CAE-19).
+
+// Un espacio de trabajo en la barra. estado: 0 vacio, 1 con ventanas,
+// 2 el que se ve en este monitor (que tiene el foco), 3 el que se ve aca pero el foco esta en otro monitor.
+export struct Pastilla {
+    nombre: string,
+    estado: int,
+}
+
 export component Barra inherits Window {
     // titulo unico por monitor: el programa lo usa para encontrar la ventana y ubicarla
     in property <string> nombre;
     // Los colores llegan de caelestia.toml (CAE-11); los de aca son solo para el modo edicion.
     in property <color> superficie: #1b1416;
     in property <color> primario: #f28c8c;
+    in property <color> texto: #ecdfe0;
+    in property <[Pastilla]> espacios: [
+        { nombre: "1", estado: 1 },
+        { nombre: "2", estado: 2 },
+        { nombre: "3", estado: 0 },
+        { nombre: "4", estado: 0 },
+        { nombre: "5", estado: 0 },
+    ];
+    // Clic en una pastilla: ir a ese espacio
+    callback ir(string);
+    // Rueda del mouse sobre las pastillas: true = al siguiente, false = al anterior
+    callback rueda(bool);
     // El mouse entra o sale del logo: el programa abre o cierra el panel del modo
     callback logo-encima(bool);
 
@@ -42,6 +63,55 @@ export component Barra inherits Window {
             area := TouchArea {
                 changed has-hover => {
                     root.logo-encima(self.has-hover);
+                }
+            }
+        }
+
+        Rectangle {
+            x: (parent.width - 32px) / 2;
+            y: 54px;
+            width: 32px;
+            height: lista.preferred-height;
+            border-radius: 16px;
+            background: primario.transparentize(0.92);
+
+            // La rueda del mouse sobre las pastillas pasa de un espacio al otro
+            TouchArea {
+                scroll-event(e) => {
+                    if e.delta-y == 0 {
+                        return reject;
+                    }
+                    root.rueda(e.delta-y < 0);
+                    accept
+                }
+            }
+
+            lista := VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 8px;
+                for p in espacios: Rectangle {
+                    height: punto.height;
+                    punto := Rectangle {
+                        x: (parent.width - 10px) / 2;
+                        width: 10px;
+                        height: p.estado >= 2 ? 26px : 10px;
+                        border-radius: 5px;
+                        background: p.estado >= 2 ? primario
+                            : p.estado == 1 ? texto.transparentize(0.35)
+                            : texto.transparentize(0.75);
+                        opacity: p.estado == 3 ? 0.5 : 1;
+                        transform-scale: toque.has-hover ? 1.25 : 1;
+                        animate height { duration: 350ms; easing: ease-out-back; }
+                        animate background, opacity { duration: 300ms; }
+                        animate transform-scale { duration: 200ms; }
+                    }
+                    toque := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.ir(p.nombre);
+                        }
+                    }
                 }
             }
         }

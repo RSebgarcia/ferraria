@@ -41,6 +41,7 @@ fn main() -> Result<(), slint::PlatformError> {
         b.set_nombre(format!("caelestia-barra-{i}").into());
         b.set_superficie(config::color(&cfg.colores.superficie));
         b.set_primario(config::color(&cfg.colores.primario));
+        b.set_texto(config::color(&cfg.colores.texto));
         let w = b.window();
         w.set_position(slint::PhysicalPosition::new(m.x, m.y));
         w.set_size(slint::PhysicalSize::new(
@@ -123,6 +124,67 @@ fn main() -> Result<(), slint::PlatformError> {
                         t.set_modo(quedo.clone().into());
                     }
                 });
+            });
+        });
+    }
+
+    // Espacios de trabajo (CAE-19): GlazeWM avisa cada cambio y la barra se redibuja al instante.
+    let esquinas: Vec<(i32, i32)> = mons.iter().map(|m| (m.x, m.y)).collect();
+    let nombres = cfg.glazewm.espacios.clone();
+    let destinos: Vec<slint::Weak<Barra>> = barras.iter().map(|b| b.as_weak()).collect();
+    {
+        let glaze = glaze.clone();
+        std::thread::spawn(move || {
+            let g = glaze.clone();
+            glaze.escuchar(move || {
+                let Some(e) = g.escritorios() else { return };
+                let (esquinas, nombres, destinos) =
+                    (esquinas.clone(), nombres.clone(), destinos.clone());
+                let _ = slint::invoke_from_event_loop(move || {
+                    for (b, esq) in destinos.iter().zip(&esquinas) {
+                        let Some(b) = b.upgrade() else { continue };
+                        let visto = e.monitores.iter().find(|(m, _, _)| m == esq);
+                        let lista: Vec<Pastilla> = nombres
+                            .iter()
+                            .map(|n| Pastilla {
+                                nombre: n.into(),
+                                estado: match visto {
+                                    Some((_, v, foco)) if v == n => {
+                                        if *foco {
+                                            2
+                                        } else {
+                                            3
+                                        }
+                                    }
+                                    _ if e.ocupados.contains(n) => 1,
+                                    _ => 0,
+                                },
+                            })
+                            .collect();
+                        b.set_espacios(slint::ModelRc::new(slint::VecModel::from(lista)));
+                    }
+                });
+            });
+        });
+    }
+    for b in &barras {
+        let g = glaze.clone();
+        b.on_ir(move |n| {
+            let g = g.clone();
+            std::thread::spawn(move || g.ordenar(&["focus", "--workspace", &n]));
+        });
+        let g = glaze.clone();
+        b.on_rueda(move |siguiente| {
+            let g = g.clone();
+            std::thread::spawn(move || {
+                g.ordenar(&[
+                    "focus",
+                    if siguiente {
+                        "--next-active-workspace"
+                    } else {
+                        "--prev-active-workspace"
+                    },
+                ])
             });
         });
     }
