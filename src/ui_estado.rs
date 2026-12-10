@@ -57,42 +57,40 @@ pub fn armar(
 
     let t = todas.clone();
     let paneles: Vec<Weak<PanelMini>> = minis.iter().map(|p| p.as_weak()).collect();
-    let tx = sistema::arrancar(
-        cfg.barra.estado.clone(),
-        cfg.barra.segundos,
-        cfg.avisos.clone(),
-        move |v| {
-            let t = t.clone();
-            let panel = v
-                .detalle
-                .as_ref()
-                .and_then(|(i, _)| paneles.get(*i).cloned());
-            let _ = slint::invoke_from_event_loop(move || {
-                for b in t.iter().filter_map(|b| b.upgrade()) {
-                    b.set_horas(v.horas.as_str().into());
-                    b.set_minutos(v.minutos.as_str().into());
-                    b.set_segundos(v.segundos.as_str().into());
-                    b.set_fecha(v.fecha.as_str().into());
-                    pintar_items(&b, &v.items);
-                }
-                ui_osd::niveles(&v.niveles);
-                crate::ui_utilidades::niveles(&v.niveles);
-                if let (Some(p), Some((_, d))) = (panel.and_then(|p| p.upgrade()), v.detalle) {
-                    ui_mini::pintar(&p, d);
-                }
-            });
-        },
-    );
+    let tx = sistema::arrancar(cfg.barra.estado.clone(), move |v| {
+        let t = t.clone();
+        let panel = v
+            .detalle
+            .as_ref()
+            .and_then(|(i, _)| paneles.get(*i).cloned());
+        let _ = slint::invoke_from_event_loop(move || {
+            for b in t.iter().filter_map(|b| b.upgrade()) {
+                b.set_horas(v.horas.as_str().into());
+                b.set_minutos(v.minutos.as_str().into());
+                b.set_segundos(v.segundos.as_str().into());
+                b.set_fecha(v.fecha.as_str().into());
+                pintar_items(&b, &v.items);
+            }
+            ui_osd::niveles(&v.niveles);
+            crate::ui_utilidades::niveles(&v.niveles);
+            if let (Some(p), Some((_, d))) = (panel.and_then(|p| p.upgrade()), v.detalle) {
+                ui_mini::pintar(&p, d);
+            }
+        });
+    });
 
     let t = todas.clone();
-    clima::arrancar(cfg.clima.clone(), move |c| {
+    clima::arrancar(move |c| {
         let t = t.clone();
         let _ = slint::invoke_from_event_loop(move || {
-            ui_tablero::clima(Some(&c));
+            ui_tablero::clima(c.as_ref());
+            // Sin grados, la barra no lo muestra
+            let (icono, grados, ayuda) =
+                c.map_or_else(Default::default, |c| (c.icono, c.temperatura, c.ayuda));
             for b in t.iter().filter_map(|b| b.upgrade()) {
-                b.set_clima_icono(c.icono.into());
-                b.set_clima_grados(c.temperatura.as_str().into());
-                b.set_clima_ayuda(c.ayuda.as_str().into());
+                b.set_clima_icono(icono.into());
+                b.set_clima_grados(grados.as_str().into());
+                b.set_clima_ayuda(ayuda.as_str().into());
             }
         });
     });

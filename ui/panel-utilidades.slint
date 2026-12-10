@@ -40,7 +40,7 @@ component Encabezado inherits Rectangle {
     }
 }
 
-component Chip inherits Rectangle {
+export component Chip inherits Rectangle {
     in property <string> icono;
     in property <string> texto;
     width: fila.preferred-width;

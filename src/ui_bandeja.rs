@@ -3,10 +3,12 @@
 //! menu), al pasar el mouse aparece solo el texto de ayuda, y si hay mas de 4 iconos se pliegan
 //! detras de una flecha. El orden se elige arrastrando y se recuerda.
 
+use crate::ajustes::{si, Opcion};
 use crate::bandeja::{self, Accion, Icono};
 use crate::monitores::{self, Monitor};
 use crate::{estado, Barra, IconoBandeja, PanelBandeja};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
@@ -55,7 +57,7 @@ impl Contexto {
     /// Redibuja la bandeja de todas las barras; cada una puede estar desplegada o no.
     fn pintar(&self) {
         let todos: Vec<IconoBandeja> = self.ordenados().iter().map(a_slint).collect();
-        let plegable = todos.len() > A_LA_VISTA;
+        let plegable = todos.len() > A_LA_VISTA && si(Opcion::Plegar);
         for b in self.barras.iter().filter_map(|b| b.upgrade()) {
             let cuantos = if plegable && !b.get_expandida() {
                 A_LA_VISTA
@@ -98,6 +100,17 @@ impl Contexto {
     }
 }
 
+/// Cambio si se pliega (CAE-60). En el hilo de las ventanas.
+pub fn repintar() {
+    if let Some(c) = LA_BANDEJA.with_borrow(|c| c.clone()) {
+        c.pintar();
+    }
+}
+
+thread_local! {
+    static LA_BANDEJA: RefCell<Option<Contexto>> = const { RefCell::new(None) };
+}
+
 /// Arranca la bandeja: lee los iconos, los pinta en las barras y arma un tooltip por monitor.
 pub fn armar(
     barras: &[Barra],
@@ -122,6 +135,8 @@ pub fn armar(
         iconos: Arc::new(Mutex::new(Vec::new())),
         estado: Arc::new(Mutex::new(estado::leer())),
     };
+
+    LA_BANDEJA.set(Some(ctx.clone()));
 
     let c = ctx.clone();
     let tx = bandeja::arrancar(ctx.iconos.clone(), move || {

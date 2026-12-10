@@ -143,6 +143,8 @@ pub struct Ajustes {
     pub variante: String,
     /// Vacio: colores del fondo. Si no, un esquema fijo, p. ej. "catppuccin/mocha".
     pub esquema: String,
+    /// Un fondo en blanco y negro da una paleta monocroma, como en Stellaria.
+    pub inteligente: bool,
 }
 
 impl Default for Ajustes {
@@ -151,6 +153,7 @@ impl Default for Ajustes {
             modo: "oscuro".into(),
             variante: "tonalspot".into(),
             esquema: String::new(),
+            inteligente: true,
         }
     }
 }
@@ -321,7 +324,7 @@ pub fn paleta(f: &Firma) -> Paleta {
         .and_then(|(p, _)| analizar(p))
         .unwrap_or((ORIGEN_POR_DEFECTO, false));
     // Esquema inteligente de Stellaria: un fondo en blanco y negro da una paleta monocroma
-    let v = if sin_color {
+    let v = if sin_color && f.ajustes.inteligente {
         Variant::Monochrome
     } else {
         variante(&f.ajustes.variante)

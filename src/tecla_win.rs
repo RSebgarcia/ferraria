@@ -7,11 +7,13 @@
 //!
 //! El gancho corre en su propio hilo y no hace nada lento (AGENTS.md): si tarda, se traba el teclado entero.
 
+use crate::ajustes::{si, Opcion};
 use crate::atajos;
 use crate::monitores::{self, Monitor};
 use crate::ui_lanzador;
 use std::cell::RefCell;
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -61,7 +63,12 @@ thread_local! {
     };
 }
 
+/// El gancho se pone la primera vez que hace falta; despues, apagado, deja pasar la tecla.
 pub fn arrancar(mons: Vec<Monitor>) {
+    static PUESTO: AtomicBool = AtomicBool::new(false);
+    if PUESTO.swap(true, Ordering::Relaxed) {
+        return;
+    }
     std::thread::spawn(move || unsafe {
         WIN.with_borrow_mut(|w| w.1 = mons);
         let nadie = null_mut();
@@ -91,7 +98,10 @@ unsafe extern "system" fn gancho(codigo: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         // Prestado solo un instante: mandar la tecla vuelve a entrar aca
         let abrir = vk != NADIE
             && WIN.with_borrow_mut(|(win, mons)| {
-                win.tecla(vk, baja) && atajos::es_mio() && !mons.iter().any(monitores::tapado)
+                win.tecla(vk, baja)
+                    && si(Opcion::TeclaWin)
+                    && atajos::es_mio()
+                    && !mons.iter().any(monitores::tapado)
             });
         if abrir {
             crate::ventanas::apretar(&[NADIE]);

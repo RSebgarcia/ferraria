@@ -5,7 +5,8 @@
 //! Se mira donde esta el mouse cada 60 ms: cuesta menos que una ventana invisible en cada borde y no le saca
 //! clics a nadie. Hay que quedarse un instante, asi no salta al pasar de un monitor al otro.
 
-use crate::config::{Bordes, Medidas};
+use crate::ajustes::{si, Opcion};
+use crate::config::Medidas;
 use crate::monitores::{self, Monitor};
 use crate::{ui_osd, ui_tablero, ui_utilidades, ventanas};
 use std::time::Duration;
@@ -59,10 +60,7 @@ fn zona(m: &Monitor, (x, y): (i32, i32), med: &Medidas) -> Option<Zona> {
     }
 }
 
-pub fn arrancar(mons: Vec<Monitor>, cfg: Bordes, med: Medidas) {
-    if !cfg.volumen && !cfg.tareas && !cfg.tablero && !cfg.utilidades {
-        return;
-    }
+pub fn arrancar(mons: Vec<Monitor>, med: Medidas) {
     std::thread::spawn(move || {
         let mut antes = None;
         let mut miradas = 0;
@@ -85,16 +83,16 @@ pub fn arrancar(mons: Vec<Monitor>, cfg: Bordes, med: Medidas) {
                 continue;
             }
             match z {
-                Zona::Osd if cfg.volumen => {
+                Zona::Osd if si(Opcion::Volumen) => {
                     let _ = slint::invoke_from_event_loop(move || ui_osd::abrir(i, true));
                 }
-                Zona::Tablero if cfg.tablero => {
+                Zona::Tablero if si(Opcion::Tablero) => {
                     let _ = slint::invoke_from_event_loop(move || ui_tablero::asomar(i));
                 }
-                Zona::Utilidades if cfg.utilidades => {
+                Zona::Utilidades if si(Opcion::Utilidades) => {
                     let _ = slint::invoke_from_event_loop(move || ui_utilidades::asomar(i));
                 }
-                Zona::Tareas if cfg.tareas => ventanas::vista_de_tareas(),
+                Zona::Tareas if si(Opcion::Esquina) => ventanas::vista_de_tareas(),
                 _ => {}
             }
         }

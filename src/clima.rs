@@ -1,8 +1,11 @@
 //! El clima de la barra (CAE-53), con los mismos servicios que Stellaria: Open-Meteo y, si no se puso
 //! la ubicacion en ferraria.toml, ipinfo.io para saber la ciudad aproximada. Se apaga en [clima].
 
+use crate::ajustes::{self, si, Ciudad, Opcion};
 use crate::web::pedir;
 use serde::Deserialize;
+use std::sync::OnceLock;
+use std::thread::Thread;
 use std::time::{Duration, Instant};
 use windows_sys::core::w;
 
@@ -59,17 +62,53 @@ pub struct Dia {
     pub maxima: i32,
 }
 
-/// Lo pide cada 15 minutos. Si falla, deja lo ultimo que se supo y prueba de nuevo en 2.
-pub fn arrancar(a: Ajustes, pintar: impl Fn(Clima) + Send + 'static) {
-    if !a.activo {
-        return;
+static HILO: OnceLock<Thread> = OnceLock::new();
+
+/// Cambio algo en los ajustes (CAE-60): volver a mirar ya.
+pub fn despertar() {
+    if let Some(h) = HILO.get() {
+        h.unpark();
     }
+}
+
+/// Busca una ciudad por su nombre. Tarda: va en un hilo aparte.
+pub fn buscar(nombre: &str) -> Option<Ciudad> {
+    // Todo lo que no es letra o numero, como %XX
+    let n: String = nombre
+        .bytes()
+        .map(|b| match b {
+            b if b.is_ascii_alphanumeric() => (b as char).to_string(),
+            b => format!("%{b:02X}"),
+        })
+        .collect();
+    let ruta = format!("/v1/search?name={n}&count=1&language=en&format=json");
+    primera(&pedir(w!("geocoding-api.open-meteo.com"), &ruta)?)
+}
+
+fn primera(json: &str) -> Option<Ciudad> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let c = v["results"].get(0)?;
+    Some(Ciudad {
+        nombre: c["name"].as_str()?.into(),
+        lugar: vec![c["latitude"].as_f64()?, c["longitude"].as_f64()?],
+    })
+}
+
+/// Lo pide cada 15 minutos. Si falla, deja lo ultimo que se supo y prueba de nuevo en 2. None = esta apagado.
+pub fn arrancar(pintar: impl Fn(Option<Clima>) + Send + 'static) {
     std::thread::spawn(move || {
+        let _ = HILO.set(std::thread::current());
         let mut sabido: Option<(Lugar, Instant)> = None;
         loop {
+            if !si(Opcion::Clima) {
+                pintar(None);
+                std::thread::park();
+                continue;
+            }
+            let a = ajustes::otros().ciudad;
             let lugar = match (&a.lugar[..], &sabido) {
                 (&[latitud, longitud], _) => Some(Lugar {
-                    ciudad: a.ciudad.clone(),
+                    ciudad: a.nombre.clone(),
                     latitud,
                     longitud,
                 }),
@@ -90,10 +129,11 @@ pub fn arrancar(a: Ajustes, pintar: impl Fn(Clima) + Send + 'static) {
                 leer(&pedir(w!("api.open-meteo.com"), &ruta)?, &l.ciudad)
             });
             let espera = if clima.is_some() { 15 } else { 2 };
-            if let Some(c) = clima {
-                pintar(c);
+            // Se pudo apagar mientras llegaba
+            if clima.is_some() && si(Opcion::Clima) {
+                pintar(clima);
             }
-            std::thread::sleep(Duration::from_secs(espera * 60));
+            std::thread::park_timeout(Duration::from_secs(espera * 60));
         }
     });
 }
@@ -189,6 +229,17 @@ fn describir(codigo: i64, de_dia: bool) -> (&'static str, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encuentra_la_ciudad() {
+        let j = r#"{"results":[{"name":"Rosario","latitude":-32.9,"longitude":-60.6}]}"#;
+        let c = primera(j).unwrap();
+        assert_eq!(
+            (c.nombre.as_str(), c.lugar),
+            ("Rosario", vec![-32.9, -60.6])
+        );
+        assert!(primera("{}").is_none());
+    }
 
     #[test]
     fn lee_la_respuesta_de_open_meteo() {

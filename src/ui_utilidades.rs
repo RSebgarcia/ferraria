@@ -105,6 +105,13 @@ pub fn alternar_juego() {
     estado::cambiar(|e| e.juego = v);
 }
 
+/// Se prendieron o apagaron las animaciones en los ajustes (CAE-60).
+pub fn repasar_animaciones() {
+    if let Some(u) = utilidades() {
+        u.poner_juego(u.panel.get_juego());
+    }
+}
+
 /// Como se apagan las animaciones. Se llama cuando ya estan todos los paneles.
 pub fn al_cambiar_juego(f: impl Fn(bool) + 'static) {
     if let Some(u) = utilidades() {

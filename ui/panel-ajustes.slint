@@ -1,0 +1,1059 @@
+// La ventana de ajustes (CAE-60), como la de Stellaria: a la izquierda las 7 paginas; a la derecha, la destacada de la
+// pagina y sus secciones. Que hay en cada una lo arma src/ui_ajustes.rs; aca esta como se dibuja cada tipo de fila.
+import { TintaMini } from "panel-mini.slint";
+import { Forma, Formas } from "formas.slint";
+import { Simbolo, Linea, Destacada } from "panel-tablero.slint";
+import { Chip } from "panel-utilidades.slint";
+
+// Algo para elegir, un atajo, una tarjeta o una parte de la barra, segun la fila
+export struct OpcionAjuste {
+    id: string,
+    nombre: string,
+    detalle: string,
+    icono: string,
+    elegida: bool,
+    c1: color,
+    c2: color,
+    c3: color,
+    teclas: [string],
+}
+
+// tipo: 0 si o no, 1 deslizador, 2 boton (sin texto = solo informa), 3 para escribir, 4 para elegir (chips),
+// 5 para elegir (pegados), 6 esquemas de color, 7 parte de la barra, 8 atajos, 9 la barra en chico, 10 texto,
+// 11 tarjetas, 12 botones sueltos
+export struct FilaAjuste {
+    tipo: int,
+    clave: string,
+    icono: string,
+    titulo: string,
+    detalle: string,
+    prendido: bool,
+    // Sin esto no se puede mover mas arriba o mas abajo
+    sube: bool,
+    baja: bool,
+    valor: float,
+    minimo: float,
+    maximo: float,
+    unidad: string,
+    texto: string,
+    boton: string,
+    boton-icono: string,
+    opciones: [OpcionAjuste],
+}
+
+export struct SeccionAjuste {
+    titulo: string,
+    // Los pasos de la bienvenida (0 = no es un paso)
+    numero: int,
+    filas: [FilaAjuste],
+}
+
+component Capa inherits Rectangle {
+    in property <color> tinta: TintaMini.texto;
+    in property <bool> sobre;
+    in property <bool> apretado;
+    background: tinta.transparentize(apretado ? 0.86 : sobre ? 0.92 : 1);
+    animate background { duration: 200ms; }
+}
+
+component Boton inherits Rectangle {
+    in property <string> icono;
+    in property <string> texto;
+    in property <bool> principal;
+    callback clic();
+    property <color> tinta: principal ? TintaMini.sobre-primario : TintaMini.sobre-realce;
+    width: fila.preferred-width;
+    height: 40px;
+    border-radius: toque.pressed ? 12px : 20px;
+    background: principal ? TintaMini.primario : TintaMini.realce;
+    accessible-role: button;
+    accessible-label: texto;
+    animate border-radius { duration: 200ms; }
+    Capa {
+        border-radius: parent.border-radius;
+        tinta: root.tinta;
+        sobre: toque.has-hover;
+        apretado: toque.pressed;
+    }
+    fila := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 18px;
+        spacing: 8px;
+        Simbolo {
+            text: icono;
+            font-size: 18px;
+            color: tinta;
+        }
+        Text {
+            text: texto;
+            font-size: 13.5px;
+            font-weight: 500;
+            color: tinta;
+            vertical-alignment: center;
+        }
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+component Palanca inherits Rectangle {
+    in property <bool> prendido;
+    in property <bool> animar;
+    width: 52px;
+    height: 32px;
+    border-radius: 16px;
+    border-width: 2px;
+    border-color: prendido ? TintaMini.primario : TintaMini.contorno;
+    background: prendido ? TintaMini.primario : TintaMini.contenedor-alto;
+    animate background, border-color { duration: animar ? 200ms : 0ms; }
+    Rectangle {
+        x: prendido ? 24px : 8px;
+        y: (parent.height - self.height) / 2;
+        width: prendido ? 24px : 16px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: prendido ? TintaMini.sobre-primario : TintaMini.contorno;
+        animate x, width { duration: animar ? 350ms : 0ms; easing: cubic-bezier(0.42, 1.67, 0.21, 0.9); }
+        animate background { duration: animar ? 200ms : 0ms; }
+    }
+}
+
+component Flecha inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <bool> puede;
+    callback clic();
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    opacity: puede ? 1 : 0.25;
+    accessible-role: button;
+    accessible-label: nombre;
+    Capa {
+        border-radius: 18px;
+        sobre: puede && toque.has-hover;
+        apretado: puede && toque.pressed;
+    }
+    Simbolo {
+        text: icono;
+        font-size: 20px;
+        color: TintaMini.texto-suave;
+    }
+    toque := TouchArea {
+        enabled: puede;
+        mouse-cursor: puede ? pointer : default;
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+// Avisa recien al soltar: guardar cada paso no sirve
+component Regla inherits Rectangle {
+    in property <float> valor;
+    in property <float> minimo;
+    in property <float> maximo: 1;
+    in property <string> unidad;
+    in property <string> nombre;
+    callback cambia(float);
+    property <float> propio;
+    property <float> muestra: toque.pressed ? propio : valor;
+    property <length> largo: self.width - 64px;
+    property <length> lugar: largo * (muestra - minimo) / max(1, maximo - minimo);
+    width: 264px;
+    height: 36px;
+    accessible-role: slider;
+    accessible-label: nombre;
+    accessible-value: muestra;
+    Rectangle {
+        x: 0px;
+        width: max(0px, lugar - 6px);
+        height: 12px;
+        border-radius: 3px;
+        border-top-left-radius: 6px;
+        border-bottom-left-radius: 6px;
+        background: TintaMini.primario;
+    }
+    Rectangle {
+        x: lugar + 6px;
+        width: max(0px, largo - lugar - 6px);
+        height: 12px;
+        border-radius: 3px;
+        border-top-right-radius: 6px;
+        border-bottom-right-radius: 6px;
+        background: TintaMini.realce;
+    }
+    Rectangle {
+        x: lugar - self.width / 2;
+        width: toque.pressed ? 2px : 4px;
+        height: 30px;
+        border-radius: self.width / 2;
+        background: TintaMini.primario;
+    }
+    Text {
+        x: parent.width - self.width;
+        text: round(muestra) + " " + unidad;
+        font-size: 13px;
+        font-weight: 600;
+        color: TintaMini.primario;
+    }
+    toque := TouchArea {
+        x: 0px;
+        width: largo;
+        mouse-cursor: pointer;
+        function seguir() {
+            propio = round(minimo + max(0, min(1, self.mouse-x / self.width)) * (maximo - minimo));
+        }
+        pointer-event(ev) => {
+            if ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down {
+                self.seguir();
+            } else if ev.button == PointerEventButton.left && ev.kind == PointerEventKind.up {
+                root.cambia(propio);
+            }
+        }
+        moved => {
+            self.seguir();
+        }
+    }
+}
+
+component Teclas inherits HorizontalLayout {
+    in property <[string]> teclas;
+    spacing: 5px;
+    alignment: start;
+    for t[i] in teclas: HorizontalLayout {
+        spacing: 5px;
+        if i > 0: Text {
+            text: "+";
+            font-size: 12px;
+            color: TintaMini.contorno;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 26px;
+                min-width: 26px;
+                border-radius: 8px;
+                background: TintaMini.realce;
+                HorizontalLayout {
+                    padding-left: 9px;
+                    padding-right: 9px;
+                    Text {
+                        text: t;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: TintaMini.sobre-realce;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Fila inherits Rectangle {
+    in property <FilaAjuste> f;
+    in property <bool> animar;
+    callback alternar(string, bool);
+    callback numero(string, float);
+    callback hacer(string);
+    callback elegir(string, string);
+    callback escrito(string, string);
+
+    // Cuantas por renglon, en las que van en grilla
+    property <int> por-renglon: f.tipo == 8 ? 2 : f.tipo == 11 ? 3 : 5;
+    property <int> renglones: ceil(f.opciones.length / por-renglon);
+    property <length> cada: (self.width - 12px - (por-renglon - 1) * 8px) / por-renglon;
+    // Las que tienen icono, nombre y algo a la derecha
+    property <bool> comun: f.tipo <= 2 || f.tipo == 5 || f.tipo == 7;
+    property <length> control: f.tipo == 0 ? 52px : f.tipo == 1 ? 264px : f.tipo == 5 ? f.opciones.length * 96px : f.tipo == 7 ? 140px : f.boton != "" ? boton.width : 0px;
+
+    height: comun ? 60px
+        : f.tipo == 3 ? 64px
+        : f.tipo == 4 ? renglones * 42px + 8px
+        : f.tipo == 6 ? renglones * 90px + 4px
+        : f.tipo == 8 ? renglones * 60px + 4px
+        : f.tipo == 9 ? 64px
+        : f.tipo == 10 ? parrafo.preferred-height + 12px
+        : f.tipo == 11 ? 116px : 52px;
+    border-radius: 14px;
+
+    if comun: Rectangle {
+        Rectangle {
+            x: 14px;
+            width: 38px;
+            height: 38px;
+            border-radius: 19px;
+            background: TintaMini.realce;
+            Simbolo {
+                text: f.icono;
+                font-size: 20px;
+                color: TintaMini.sobre-realce;
+            }
+        }
+        Linea {
+            x: 68px;
+            y: f.detalle == "" ? 20px : 11px;
+            width: root.width - 68px - 30px - control;
+            height: 20px;
+            text: f.titulo;
+            font-size: 14.5px;
+        }
+        Linea {
+            x: 68px;
+            y: 32px;
+            width: root.width - 68px - 30px - control;
+            height: 17px;
+            text: f.detalle;
+            font-size: 12.5px;
+            color: TintaMini.texto-suave;
+        }
+    }
+    if f.tipo == 0: Rectangle {
+        border-radius: 14px;
+        Capa {
+            border-radius: 14px;
+            sobre: toque.has-hover;
+            apretado: toque.pressed;
+        }
+        Palanca {
+            x: parent.width - 66px;
+            prendido: f.prendido;
+            animar: root.animar;
+        }
+        toque := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: switch;
+            accessible-label: f.titulo;
+            accessible-checked: f.prendido;
+            clicked => {
+                root.alternar(f.clave, !f.prendido);
+            }
+        }
+    }
+    if f.tipo == 1: Regla {
+        x: parent.width - self.width - 14px;
+        valor: f.valor;
+        minimo: f.minimo;
+        maximo: f.maximo;
+        unidad: f.unidad;
+        nombre: f.titulo;
+        cambia(v) => {
+            root.numero(f.clave, v);
+        }
+    }
+    boton := Boton {
+        visible: f.tipo == 2 && f.boton != "";
+        x: parent.width - self.width - 14px;
+        icono: f.boton-icono;
+        texto: f.boton;
+        clic => {
+            root.hacer(f.clave);
+        }
+    }
+    if f.tipo == 3: Rectangle {
+        property <bool> cambiado: campo.text != f.texto;
+        Rectangle {
+            x: 14px;
+            width: parent.width - 28px - guardar.width - 10px;
+            height: 44px;
+            border-radius: 12px;
+            border-width: campo.has-focus ? 2px : 1px;
+            border-color: campo.has-focus ? TintaMini.primario : TintaMini.contorno;
+            clip: true;
+            TouchArea {
+                mouse-cursor: text;
+                clicked => {
+                    campo.focus();
+                }
+            }
+            Linea {
+                x: 14px;
+                width: parent.width - 28px;
+                text: f.detalle;
+                visible: campo.text == "";
+                font-size: 13.5px;
+                color: TintaMini.contorno;
+            }
+            campo := TextInput {
+                x: 14px;
+                width: parent.width - 28px;
+                height: parent.height;
+                text: f.texto;
+                single-line: true;
+                vertical-alignment: center;
+                font-size: 13.5px;
+                color: TintaMini.texto;
+                selection-background-color: TintaMini.primario;
+                selection-foreground-color: TintaMini.sobre-primario;
+                accessible-role: text-input;
+                accessible-label: f.titulo;
+                accepted => {
+                    root.escrito(f.clave, self.text);
+                }
+            }
+        }
+        guardar := Boton {
+            x: parent.width - self.width - 14px;
+            icono: "\u{e161}";
+            texto: "Save";
+            principal: parent.cambiado;
+            clic => {
+                root.escrito(f.clave, campo.text);
+            }
+        }
+    }
+    if f.tipo == 4: Rectangle {
+        for o[i] in f.opciones: Rectangle {
+            x: 6px + mod(i, 5) * (cada + 8px);
+            y: 4px + floor(i / 5) * 42px;
+            width: cada;
+            height: 34px;
+            border-radius: o.elegida ? 17px : 10px;
+            border-width: o.elegida ? 0px : 1px;
+            border-color: TintaMini.realce;
+            background: o.elegida ? TintaMini.realce : transparent;
+            animate border-radius, background { duration: root.animar ? 200ms : 0ms; }
+            Capa {
+                border-radius: parent.border-radius;
+                sobre: t4.has-hover;
+                apretado: t4.pressed;
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                if o.elegida || o.icono != "": Simbolo {
+                    text: o.elegida ? "\u{e668}" : o.icono;
+                    font-size: 18px;
+                    color: o.elegida ? TintaMini.sobre-realce : TintaMini.texto-suave;
+                }
+                Text {
+                    text: o.nombre;
+                    font-size: 13px;
+                    color: o.elegida ? TintaMini.sobre-realce : TintaMini.texto;
+                    vertical-alignment: center;
+                }
+            }
+            t4 := TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-label: o.nombre;
+                clicked => {
+                    root.elegir(f.clave, o.id);
+                }
+            }
+        }
+    }
+    if f.tipo == 5: Rectangle {
+        x: parent.width - self.width - 14px;
+        width: f.opciones.length * 96px;
+        height: 38px;
+        border-radius: 19px;
+        border-width: 1px;
+        border-color: TintaMini.contorno;
+        for o[i] in f.opciones: Rectangle {
+            x: i * 96px;
+            width: 96px;
+            property <length> izquierda: i == 0 ? 19px : 0px;
+            property <length> derecha: i == f.opciones.length - 1 ? 19px : 0px;
+            border-top-left-radius: izquierda;
+            border-bottom-left-radius: izquierda;
+            border-top-right-radius: derecha;
+            border-bottom-right-radius: derecha;
+            border-width: 1px;
+            border-color: TintaMini.contorno;
+            background: o.elegida ? TintaMini.realce : t5.has-hover ? TintaMini.texto.transparentize(0.92) : transparent;
+            animate background { duration: 200ms; }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                Simbolo {
+                    text: o.icono;
+                    font-size: 18px;
+                    color: o.elegida ? TintaMini.sobre-realce : TintaMini.texto;
+                }
+                Text {
+                    text: o.nombre;
+                    font-size: 13px;
+                    font-weight: 500;
+                    color: o.elegida ? TintaMini.sobre-realce : TintaMini.texto;
+                    vertical-alignment: center;
+                }
+            }
+            t5 := TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-label: o.nombre;
+                clicked => {
+                    root.elegir(f.clave, o.id);
+                }
+            }
+        }
+    }
+    if f.tipo == 6: Rectangle {
+        for o[i] in f.opciones: Rectangle {
+            x: 6px + mod(i, 5) * (cada + 8px);
+            y: 4px + floor(i / 5) * 90px;
+            width: cada;
+            height: 82px;
+            border-radius: o.elegida ? 22px : 16px;
+            border-width: o.elegida ? 2px : 0px;
+            border-color: TintaMini.primario;
+            background: TintaMini.contenedor-alto;
+            animate border-radius { duration: root.animar ? 300ms : 0ms; easing: cubic-bezier(0.42, 1.67, 0.21, 0.9); }
+            Capa {
+                border-radius: parent.border-radius;
+                sobre: t6.has-hover;
+                apretado: t6.pressed;
+            }
+            // Los colores del fondo: una sola muestra, de lado a lado
+            if o.id == "": Rectangle {
+                x: 10px;
+                y: 10px;
+                width: parent.width - 20px;
+                height: 34px;
+                border-radius: 10px;
+                background: @linear-gradient(120deg, TintaMini.primario 0%, TintaMini.terciario 55%, TintaMini.secundario 100%);
+                Simbolo {
+                    text: "\u{e1bc}";
+                    font-size: 18px;
+                    color: TintaMini.sobre-primario;
+                }
+            }
+            if o.id != "": Rectangle {
+                x: 10px;
+                y: 10px;
+                width: parent.width - 20px;
+                height: 34px;
+                Rectangle {
+                    x: 0px;
+                    width: parent.width / 2;
+                    border-top-left-radius: 10px;
+                    border-bottom-left-radius: 10px;
+                    background: o.c1;
+                }
+                Rectangle {
+                    x: parent.width / 2;
+                    width: parent.width / 4;
+                    background: o.c2;
+                }
+                Rectangle {
+                    x: parent.width * 3 / 4;
+                    width: parent.width / 4;
+                    border-top-right-radius: 10px;
+                    border-bottom-right-radius: 10px;
+                    background: o.c3;
+                }
+            }
+            Linea {
+                x: 12px;
+                y: 52px;
+                width: parent.width - 24px;
+                height: 18px;
+                text: o.nombre;
+                font-size: 12.5px;
+                font-weight: 500;
+            }
+            t6 := TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-label: o.nombre;
+                clicked => {
+                    root.elegir(f.clave, o.id);
+                }
+            }
+        }
+    }
+    if f.tipo == 7: Rectangle {
+        Flecha {
+            x: parent.width - 154px;
+            icono: "\u{e5d8}";
+            nombre: "Move up";
+            puede: f.sube;
+            clic => {
+                root.elegir("subir", f.clave);
+            }
+        }
+        Flecha {
+            x: parent.width - 116px;
+            icono: "\u{e5db}";
+            nombre: "Move down";
+            puede: f.baja;
+            clic => {
+                root.elegir("bajar", f.clave);
+            }
+        }
+        // El separador no se esconde
+        if f.clave != "|": Palanca {
+            x: parent.width - 66px;
+            prendido: f.prendido;
+            animar: root.animar;
+            TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: switch;
+                accessible-label: f.titulo;
+                accessible-checked: f.prendido;
+                clicked => {
+                    root.elegir(f.prendido ? "esconder" : "mostrar", f.clave);
+                }
+            }
+        }
+    }
+    if f.tipo == 8: Rectangle {
+        for o[i] in f.opciones: Rectangle {
+            x: 6px + mod(i, 2) * (cada + 8px);
+            y: 4px + floor(i / 2) * 60px;
+            width: cada;
+            height: 52px;
+            border-radius: 16px;
+            background: TintaMini.contenedor-alto;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 14px;
+                Teclas {
+                    horizontal-stretch: 0;
+                    teclas: o.teclas;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    min-width: 20px;
+                    text: o.nombre;
+                    font-size: 13px;
+                    color: TintaMini.texto;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+    if f.tipo == 9: Rectangle {
+        x: 14px;
+        y: 8px;
+        width: parent.width - 28px;
+        height: 48px;
+        border-radius: 16px;
+        background: TintaMini.superficie;
+        HorizontalLayout {
+            padding: 6px;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 8px;
+            for o in f.opciones: Rectangle {
+                horizontal-stretch: o.id == "|" ? 1 : 0;
+                min-width: o.id == "|" ? 8px : 52px;
+                max-width: o.id == "|" ? 800px : 52px;
+                border-radius: 18px;
+                background: o.id == "|" || o.id == "logo" ? transparent : TintaMini.contenedor-alto;
+                if o.id != "|": Simbolo {
+                    text: o.icono;
+                    font-size: 18px;
+                    color: o.id == "logo" ? TintaMini.primario : o.id == "apagado" ? TintaMini.error : TintaMini.texto-suave;
+                }
+            }
+        }
+    }
+    parrafo := Text {
+        visible: f.tipo == 10;
+        x: 14px;
+        y: 2px;
+        width: parent.width - 28px;
+        text: f.tipo == 10 ? f.detalle : "";
+        font-size: 13.5px;
+        color: TintaMini.texto-suave;
+        wrap: word-wrap;
+    }
+    if f.tipo == 11: Rectangle {
+        for o[i] in f.opciones: Rectangle {
+            x: 6px + i * (cada + 8px);
+            y: 4px;
+            width: cada;
+            height: 108px;
+            border-radius: 18px;
+            background: TintaMini.contenedor-alto;
+            Rectangle {
+                x: 14px;
+                y: 14px;
+                width: 36px;
+                height: 36px;
+                border-radius: 12px;
+                background: TintaMini.contenedor-terciario;
+                Simbolo {
+                    text: o.icono;
+                    font-size: 20px;
+                    color: TintaMini.texto;
+                }
+            }
+            Linea {
+                x: 60px;
+                y: 14px;
+                width: parent.width - 72px;
+                height: 36px;
+                text: o.nombre;
+                font-size: 14px;
+                font-weight: 600;
+            }
+            Text {
+                x: 14px;
+                y: 60px;
+                width: parent.width - 28px;
+                text: o.detalle;
+                font-size: 12.5px;
+                color: TintaMini.texto-suave;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if f.tipo == 12: HorizontalLayout {
+        x: 14px;
+        y: 6px;
+        height: 40px;
+        spacing: 10px;
+        alignment: start;
+        for o in f.opciones: Boton {
+            icono: o.icono;
+            texto: o.nombre;
+            principal: o.elegida;
+            clic => {
+                root.hacer(o.id);
+            }
+        }
+    }
+}
+
+component Pagina inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <bool> actual;
+    callback clic();
+    width: 104px;
+    height: 58px;
+    accessible-role: tab;
+    accessible-label: nombre;
+    Rectangle {
+        y: 3px;
+        width: 56px;
+        height: 32px;
+        border-radius: 16px;
+        background: actual ? TintaMini.realce : TintaMini.texto.transparentize(toque.has-hover ? 0.92 : 1);
+        animate background { duration: 200ms; }
+        Simbolo {
+            text: icono;
+            font-size: 22px;
+            lleno: actual;
+            color: actual ? TintaMini.sobre-realce : TintaMini.texto-suave;
+        }
+    }
+    Text {
+        y: 39px;
+        text: nombre;
+        font-size: 12px;
+        font-weight: 500;
+        color: actual ? TintaMini.texto : TintaMini.texto-suave;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+export component PanelAjustes inherits Window {
+    in property <bool> abierto;
+    in property <bool> animar: true;
+    in property <int> pagina: 1;
+    in property <[SeccionAjuste]> secciones;
+    // La destacada de la pagina
+    in property <string> heroe-titulo: "Colors and mode";
+    in property <string> heroe-texto;
+    in property <string> heroe-icono: "\u{e40a}";
+    in property <int> heroe-forma;
+    in property <[OpcionAjuste]> heroe-chips;
+    // Solo en la pagina del fondo
+    in property <image> vista;
+    // Hay cambios que esperan a que se reinicie
+    in property <bool> falta-reiniciar;
+
+    callback elegir-pagina(int);
+    callback alternar(string, bool);
+    callback numero(string, float);
+    callback hacer(string);
+    callback elegir(string, string);
+    callback escrito(string, string);
+    callback cerrar();
+    // Se tomo el encabezado para mover la ventana, y se esta moviendo
+    callback tomar();
+    callback mover();
+    public function enfocar() {
+        teclas.focus();
+    }
+    public function arriba() {
+        lista.content-y = 0px;
+    }
+
+    title: "ferraria-ajustes";
+    default-font-family: "Google Sans Flex";
+    no-frame: true;
+    background: transparent;
+    width: 940px;
+    height: 680px;
+
+    property <[{icono: string, nombre: string}]> paginas: [
+        { icono: "\u{e766}", nombre: "Welcome" },
+        { icono: "\u{e40a}", nombre: "Appearance" },
+        { icono: "\u{e1bc}", nombre: "Wallpaper" },
+        { icono: "\u{e30c}", nombre: "Desktop" },
+        { icono: "\u{f7e5}", nombre: "Panels" },
+        { icono: "\u{e312}", nombre: "Shortcuts" },
+        { icono: "\u{e88e}", nombre: "About" },
+    ];
+
+    teclas := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                root.cerrar();
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            y: root.abierto ? 0px : 16px;
+            height: 664px;
+            opacity: root.abierto ? 1 : 0;
+            border-radius: 28px;
+            background: TintaMini.superficie;
+            border-width: 1px;
+            border-color: TintaMini.contenedor-alto;
+            animate y { duration: root.animar ? 300ms : 0ms; easing: cubic-bezier(0.05, 0.7, 0.1, 1); }
+            animate opacity { duration: root.animar ? 180ms : 0ms; }
+
+            Rectangle {
+                x: 1px;
+                y: 1px;
+                width: 104px;
+                height: parent.height - 2px;
+                border-top-left-radius: 27px;
+                border-bottom-left-radius: 27px;
+                background: TintaMini.contenedor;
+                Forma {
+                    y: 24px;
+                    width: 52px;
+                    height: 52px;
+                    forma: Formas.sol;
+                    tinta: TintaMini.contenedor-primario;
+                    Simbolo {
+                        text: "\u{e65f}";
+                        font-size: 26px;
+                        lleno: true;
+                        color: TintaMini.sobre-contenedor-primario;
+                    }
+                }
+                for p[i] in paginas: Pagina {
+                    x: 0px;
+                    y: 98px + i * 64px;
+                    icono: p.icono;
+                    nombre: p.nombre;
+                    actual: i == root.pagina;
+                    clic => {
+                        root.elegir-pagina(i);
+                    }
+                }
+            }
+
+            TouchArea {
+                x: 105px;
+                y: 0px;
+                width: parent.width - 105px;
+                height: 76px;
+                pointer-event(ev) => {
+                    if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+                        root.tomar();
+                    }
+                }
+                moved => {
+                    root.mover();
+                }
+            }
+            Linea {
+                x: 136px;
+                y: 22px;
+                width: 400px;
+                height: 40px;
+                text: paginas[root.pagina].nombre;
+                font-size: 30px;
+                font-weight: 500;
+            }
+            if root.falta-reiniciar: Boton {
+                x: parent.width - 78px - self.width;
+                y: 22px;
+                icono: "\u{f053}";
+                texto: "Restart Ferraria to apply";
+                principal: true;
+                clic => {
+                    root.hacer("reiniciar");
+                }
+            }
+            Flecha {
+                x: parent.width - 64px;
+                y: 22px;
+                width: 40px;
+                height: 40px;
+                icono: "\u{e5cd}";
+                nombre: "Close";
+                puede: true;
+                clic => {
+                    root.cerrar();
+                }
+            }
+
+            lista := Flickable {
+                x: 136px;
+                y: 78px;
+                width: 788px;
+                height: parent.height - 78px - 2px;
+                interactive: false;
+                content-width: self.width;
+                content-height: max(self.height, caja.preferred-height);
+                caja := VerticalLayout {
+                    x: 0px;
+                    width: 776px;
+                    alignment: start;
+                    padding-bottom: 28px;
+                    spacing: 14px;
+
+                    Destacada {
+                        height: 190px;
+                        border-radius: 28px;
+                        background: TintaMini.contenedor-alto;
+                        r1: 420px;
+                        r2: 320px;
+                        adorno: root.heroe-forma == 1 ? Formas.estallido : Formas.flor;
+                        adorno-lado: 260px;
+                        adorno-x: self.width - 200px;
+                        adorno-y: -80px;
+                        if root.vista.width == 0: Forma {
+                            x: 28px;
+                            width: 96px;
+                            height: 96px;
+                            forma: root.heroe-forma == 1 ? Formas.flor : root.heroe-forma == 2 ? Formas.gema : root.heroe-forma == 3 ? Formas.estallido : root.heroe-forma == 4 ? Formas.trebol : Formas.galleta;
+                            tinta: TintaMini.primario;
+                            Simbolo {
+                                text: root.heroe-icono;
+                                font-size: 46px;
+                                lleno: true;
+                                color: TintaMini.sobre-primario;
+                            }
+                        }
+                        if root.vista.width > 0: Image {
+                            x: 28px;
+                            width: 176px;
+                            height: 110px;
+                            source: root.vista;
+                        }
+                        VerticalLayout {
+                            x: root.vista.width > 0 ? 228px : 148px;
+                            width: 520px;
+                            alignment: center;
+                            spacing: 6px;
+                            Text {
+                                text: root.heroe-titulo;
+                                font-size: 26px;
+                                font-weight: 500;
+                                color: TintaMini.texto;
+                            }
+                            Text {
+                                text: root.heroe-texto;
+                                font-size: 13.5px;
+                                color: TintaMini.texto-suave;
+                                wrap: word-wrap;
+                            }
+                            if root.heroe-chips.length > 0: HorizontalLayout {
+                                padding-top: 8px;
+                                spacing: 8px;
+                                alignment: start;
+                                for c in root.heroe-chips: Chip {
+                                    icono: c.icono;
+                                    texto: c.nombre;
+                                }
+                            }
+                        }
+                    }
+
+                    for s in root.secciones: Rectangle {
+                        border-radius: 20px;
+                        background: TintaMini.contenedor;
+                        if s.numero > 0: Rectangle {
+                            x: 16px;
+                            y: 16px;
+                            width: 34px;
+                            height: 34px;
+                            border-radius: 17px;
+                            background: TintaMini.contenedor-primario;
+                            Text {
+                                text: s.numero;
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: TintaMini.sobre-contenedor-primario;
+                            }
+                        }
+                        VerticalLayout {
+                            padding: 8px;
+                            padding-left: s.numero > 0 ? 52px : 8px;
+                            spacing: 2px;
+                            if s.titulo != "": Rectangle {
+                                height: 34px;
+                                Linea {
+                                    x: 14px;
+                                    y: 6px;
+                                    width: parent.width - 28px;
+                                    height: 24px;
+                                    text: s.titulo;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: TintaMini.primario;
+                                }
+                            }
+                            for f in s.filas: Fila {
+                                f: f;
+                                animar: root.animar;
+                                alternar(c, v) => {
+                                    root.alternar(c, v);
+                                }
+                                numero(c, v) => {
+                                    root.numero(c, v);
+                                }
+                                hacer(c) => {
+                                    root.hacer(c);
+                                }
+                                elegir(c, v) => {
+                                    root.elegir(c, v);
+                                }
+                                escrito(c, v) => {
+                                    root.escrito(c, v);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Por donde va la pagina
+            if lista.content-height > lista.height: Rectangle {
+                property <length> hueco: lista.height - 28px;
+                x: parent.width - 12px;
+                y: lista.y + (hueco - self.height) * (-lista.content-y / (lista.content-height - lista.height));
+                width: 4px;
+                height: max(40px, hueco * (lista.height / lista.content-height));
+                border-radius: 2px;
+                background: TintaMini.contorno.transparentize(0.5);
+            }
+        }
+    }
+}

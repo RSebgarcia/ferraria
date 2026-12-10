@@ -2,8 +2,8 @@
 //! red y notificaciones. Un solo hilo lee todo, y solo lo que la barra muestra; avisa cuando algo cambio.
 //! El volumen no se consulta a cada rato: Windows avisa cada cambio.
 
+use crate::ajustes::{si, Opcion};
 use crate::avisos;
-use crate::config::Avisos;
 use crate::red::{self, Tipo as Conexion};
 use crate::sonido::{self, Nivel, Sonido};
 use crate::teclado;
@@ -105,22 +105,18 @@ pub enum Orden {
     Mirar(Option<(usize, Mirada)>),
     /// Cambiaron las notificaciones o No molestar: mirar ya
     Avisos,
+    /// Otros iconos de estado, en orden (CAE-60)
+    Partes(Vec<String>),
 }
 
 /// Arranca el hilo. `partes` son los iconos de estado que se muestran, en orden.
-pub fn arrancar(
-    partes: Vec<String>,
-    segundos: bool,
-    cfg: Avisos,
-    pintar: impl Fn(Vista) + Send + 'static,
-) -> Sender<Orden> {
+pub fn arrancar(mut partes: Vec<String>, pintar: impl Fn(Vista) + Send + 'static) -> Sender<Orden> {
     let (tx, rx) = channel();
     let para_sonido = tx.clone();
     std::thread::spawn(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
-        let tiene = |p: &str| partes.iter().any(|x| x == p);
         let mut sonido = Some(Sonido::nuevo(para_sonido));
         let mut vista = Vista::default();
         let mut layout = 0;
@@ -141,6 +137,7 @@ pub fn arrancar(
             si
         };
         loop {
+            let tiene = |p: &str| partes.iter().any(|x| x == p);
             if tiene("red") && toca(0, 5) {
                 red = leer_red();
             }
@@ -164,7 +161,9 @@ pub fn arrancar(
             };
             if vigilado != antes {
                 if inicio.elapsed() > Duration::from_secs(5) {
-                    for (i, t, m, tipo) in cambios(&antes, &vigilado, &cfg) {
+                    for (i, t, m, tipo) in
+                        cambios(&antes, &vigilado, si(Opcion::Sistema), si(Opcion::Bateria))
+                    {
                         avisar(i, &t, &m, tipo);
                     }
                 }
@@ -174,7 +173,7 @@ pub fn arrancar(
             let nueva = Vista {
                 horas: format!("{:02}", t.wHour),
                 minutos: format!("{:02}", t.wMinute),
-                segundos: if segundos {
+                segundos: if si(Opcion::Segundos) {
                     format!("{:02}", t.wSecond)
                 } else {
                     String::new()
@@ -232,6 +231,7 @@ pub fn arrancar(
                 match o {
                     // Con volver a mirar alcanza
                     Orden::Avisos => {}
+                    Orden::Partes(v) => partes = v,
                     Orden::Mirar(m) => {
                         mirando = m;
                         medidor.soltar();
@@ -521,9 +521,9 @@ struct Vigilado {
 type Dicho = (&'static str, String, String, Tipo);
 
 /// Que hay para avisar entre una lectura y la siguiente.
-fn cambios(a: &Vigilado, b: &Vigilado, cfg: &Avisos) -> Vec<Dicho> {
+fn cambios(a: &Vigilado, b: &Vigilado, sistema: bool, bateria: bool) -> Vec<Dicho> {
     let mut v: Vec<Dicho> = Vec::new();
-    if cfg.sistema {
+    if sistema {
         let mut dice = |i, t: &str, m: &str| v.push((i, t.to_string(), m.to_string(), Tipo::Comun));
         // Solo si habia uno y hay otro: desenchufar el unico no es un cambio
         let otro = |a: &Option<(String, String)>, b: &Option<(String, String)>| match (a, b) {
@@ -559,7 +559,7 @@ fn cambios(a: &Vigilado, b: &Vigilado, cfg: &Avisos) -> Vec<Dicho> {
             }
         }
     }
-    if let (true, Some((antes, _)), Some((por, false))) = (cfg.bateria, a.bateria, b.bateria) {
+    if let (true, Some((antes, _)), Some((por, false))) = (bateria, a.bateria, b.bateria) {
         // El mas bajo que se haya cruzado
         if let Some(n) = [5, 10, 20].into_iter().find(|&n| antes > n && por <= n) {
             let (t, tipo) = if n == 5 {
@@ -680,7 +680,7 @@ mod tests {
             ..Default::default()
         };
         let dice = |a, b| -> Vec<String> {
-            let v = cambios(&a, &b, &Avisos::default());
+            let v = cambios(&a, &b, true, true);
             v.into_iter().map(|d| d.1).collect()
         };
         assert_eq!(dice(con(21, false), con(20, false)), ["Low battery"]);
@@ -697,9 +697,9 @@ mod tests {
             salida: Some((s.into(), format!("Parlante {s}"))),
             ..Default::default()
         };
-        let v = cambios(&con("a"), &con("b"), &Avisos::default());
+        let v = cambios(&con("a"), &con("b"), true, true);
         assert_eq!((v.len(), v[0].2.as_str()), (1, "Parlante b"));
-        assert!(cambios(&Vigilado::default(), &con("b"), &Avisos::default()).is_empty());
+        assert!(cambios(&Vigilado::default(), &con("b"), true, true).is_empty());
     }
 
     #[test]

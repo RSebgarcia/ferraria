@@ -1,6 +1,7 @@
 // Sin consola: es un programa residente.
 #![windows_subsystem = "windows"]
 
+mod ajustes;
 mod apps;
 mod atajos;
 mod avisos;
@@ -30,6 +31,7 @@ mod sonido;
 mod tecla_win;
 mod teclado;
 mod tema;
+mod ui_ajustes;
 mod ui_arrastre;
 mod ui_avisos;
 mod ui_bandeja;
@@ -60,7 +62,10 @@ slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
     let inicio = Instant::now();
-    let (cfg, aviso) = config::cargar();
+    // Si se reinicio desde los ajustes (CAE-60), la de antes tiene que soltar todo primero
+    let pagina = ui_ajustes::esperar_a_la_anterior();
+    let (mut cfg, aviso) = config::cargar();
+    ajustes::arrancar(&mut cfg);
     let mons = monitores::lista();
 
     // Las ventanas aparecen sin activarse: abrir Ferraria no le saca el teclado a tu programa (CAE-69)
@@ -237,8 +242,6 @@ fn main() -> Result<(), slint::PlatformError> {
     // Cuanto alto queda en cada barra para las tareas y el titulo vertical (px logicos, en bits de f32).
     // Lo mide la barra (CAE-53): depende de que partes e iconos se ven
     let libres: Arc<Vec<AtomicU32>> = Arc::new(mons.iter().map(|_| AtomicU32::new(0)).collect());
-    let tiene = |p: &str| cfg.barra.orden.iter().any(|x| x == p);
-    let (con_tareas, con_titulo) = (tiene("tareas"), tiene("app"));
     // El color del titulo vertical cambia con la paleta (CAE-49): se lee en cada redibujo
     let color_texto = Arc::new(AtomicU32::new(empacar(config::color(&cfg.colores.texto))));
     let color_nombre = color_texto.clone();
@@ -374,25 +377,26 @@ fn main() -> Result<(), slint::PlatformError> {
                         let arriba = mias.iter().find(|t| !t.minimizada);
                         arribas.push(arriba.map(|t| (t.hwnd, t.titulo.clone())));
                         // Si no entran todas, se ven las primeras: lo de abajo no se corre (como en Stellaria)
-                        tareas.truncate(if con_tareas {
+                        tareas.truncate(if ajustes::en_barra("tareas") {
                             ((libre - 6.0) / 34.0).max(0.0) as usize
                         } else {
                             0
                         });
                         // El titulo va en lo que sobra, con su icono arriba; si es muy poco, no va
                         let libre = libre - tareas.len() as f32 * 34.0 - 6.0 - 28.0;
-                        let (icono, titulo) = match arriba.filter(|_| con_titulo && libre >= 60.0) {
-                            Some(t) => (
-                                apps::de_ventana(t.hwnd).and_then(|a| a.icono),
-                                vertical::dibujar(
-                                    &t.titulo,
-                                    (12.5 * k).round() as i32,
-                                    (libre * k) as i32,
-                                    color_nombre.load(Ordering::Relaxed).to_be_bytes(),
+                        let (icono, titulo) =
+                            match arriba.filter(|_| libre >= 60.0 && ajustes::en_barra("app")) {
+                                Some(t) => (
+                                    apps::de_ventana(t.hwnd).and_then(|a| a.icono),
+                                    vertical::dibujar(
+                                        &t.titulo,
+                                        (12.5 * k).round() as i32,
+                                        (libre * k) as i32,
+                                        color_nombre.load(Ordering::Relaxed).to_be_bytes(),
+                                    ),
                                 ),
-                            ),
-                            None => (None, None),
-                        };
+                                None => (None, None),
+                            };
                         // Los espacios: (nombre, estado) como en Pastilla
                         let espacios: Vec<(String, i32)> = match &de_glaze {
                             Some(e) => {
@@ -557,7 +561,9 @@ fn main() -> Result<(), slint::PlatformError> {
     // Las utilidades (CAE-59)
     let utilidades = ui_utilidades::armar(&mons, &cfg, a_sistema.clone())?;
     let selector = ui_color::armar(&mons)?;
-    bordes::arrancar(mons.clone(), cfg.bordes.clone(), cfg.medidas.clone());
+    // La ventana de ajustes (CAE-60)
+    let ventana = ui_ajustes::armar(&mons, &cfg, a_sistema.clone(), &barras)?;
+    bordes::arrancar(mons.clone(), cfg.medidas);
     // El tablero (CAE-57)
     let tablero = ui_tablero::armar(&mons, &cfg)?;
     // El lanzador (CAE-58)
@@ -583,9 +589,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let (isla, tostadas) = (isla.clone(), tostadas.clone());
         let (sesion, osd) = (sesion.clone(), osd.clone());
         let (tablero, lanzador) = (tablero.clone(), lanzador.clone());
-        let (utilidades, siempre) = (utilidades.clone(), cfg.movimiento.animaciones);
+        let (utilidades, ventana) = (utilidades.clone(), ventana.clone());
         ui_utilidades::al_cambiar_juego(move |v| {
-            let v = v && siempre;
+            let v = v && ajustes::si(ajustes::Opcion::Animaciones);
+            poner(&ventana, |p| p.set_animar(v));
             modos.iter().for_each(|p| poner(p, |p| p.set_animar(v)));
             listas.iter().for_each(|p| poner(p, |p| p.set_animar(v)));
             minis.iter().for_each(|p| poner(p, |p| p.set_animar(v)));
@@ -630,6 +637,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     let (sesion, osd) = (sesion.clone(), osd.clone());
                     let (tablero, lanzador) = (tablero.clone(), lanzador.clone());
                     let (utilidades, selector) = (utilidades.clone(), selector.clone());
+                    let ventana = ventana.clone();
                     let (marcos, barras, paneles, globos, listas) = (
                         marcos.clone(),
                         barras.clone(),
@@ -670,6 +678,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         let (sesion, osd) = (sesion.upgrade(), osd.upgrade());
                         let (tablero, lanzador) = (tablero.upgrade(), lanzador.upgrade());
                         let (utilidades, selector) = (utilidades.upgrade(), selector.upgrade());
+                        let ventana = ventana.upgrade();
                         let tintas = (minis.iter().map(|m| m.global::<TintaMini>()))
                             .chain(flota.iter().map(|v| v.global::<TintaMini>()))
                             .chain(isla.iter().map(|v| v.global::<TintaMini>()))
@@ -679,7 +688,8 @@ fn main() -> Result<(), slint::PlatformError> {
                             .chain(tablero.iter().map(|v| v.global::<TintaMini>()))
                             .chain(lanzador.iter().map(|v| v.global::<TintaMini>()))
                             .chain(utilidades.iter().map(|v| v.global::<TintaMini>()))
-                            .chain(selector.iter().map(|v| v.global::<TintaMini>()));
+                            .chain(selector.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(ventana.iter().map(|v| v.global::<TintaMini>()));
                         for t in tintas {
                             t.set_superficie(sup);
                             t.set_contenedor(con);
@@ -748,6 +758,9 @@ fn main() -> Result<(), slint::PlatformError> {
             monitores::ubicar(t, Capa::Arriba);
             monitores::mostrar(t, false);
         }
+        monitores::ubicar(ui_ajustes::TITULO, Capa::Comun);
+        monitores::mostrar(ui_ajustes::TITULO, false);
+        ui_ajustes::al_arrancar(pagina);
         monitores::ubicar(ui_avisos::ISLA, Capa::Arriba);
         monitores::mostrar(ui_avisos::ISLA, false);
         monitores::ubicar(ui_avisos::AVISOS, Capa::Aire);

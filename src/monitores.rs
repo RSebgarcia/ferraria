@@ -12,8 +12,8 @@ use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
     GetWindowRect, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    GWL_EXSTYLE, HWND_BOTTOM, HWND_TOPMOST, LWA_ALPHA, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WINDOWPOS,
+    GWL_EXSTYLE, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, LWA_ALPHA, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WINDOWPOS,
     WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TRANSPARENT,
 };
@@ -82,6 +82,8 @@ pub enum Capa {
     Aire,
     /// Detras de todas las ventanas y sin atrapar clics (el marco).
     Fondo,
+    /// Como la de cualquier programa: se puede escribir en ella y otra la puede tapar (los ajustes, CAE-60).
+    Comun,
 }
 
 /// Busca la ventana por su titulo, la saca de la barra de tareas y la pone en su capa.
@@ -97,7 +99,11 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
         let mut ex = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
             | (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) as isize)
             & !(WS_EX_APPWINDOW as isize);
-        if capa != Capa::Arriba {
+        if capa == Capa::Comun {
+            ex &= !(WS_EX_NOACTIVATE as isize);
+        }
+        let pasan = matches!(capa, Capa::Aire | Capa::Fondo);
+        if pasan {
             // Los clics la atraviesan (si no, tapa el clic derecho del escritorio) y nunca toma el foco
             ex |= (WS_EX_LAYERED | WS_EX_TRANSPARENT) as isize;
         }
@@ -109,16 +115,16 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
             SetWindowSubclass(hwnd, Some(siempre_al_fondo), 1, 0);
         }
         // Recien con la ventana visible se la manda a su capa: si se la muestra despues, Windows la sube.
-        if capa != Capa::Arriba {
+        if pasan {
             // Una ventana "layered" no se ve hasta que se le da opacidad
             SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
         }
         SetWindowPos(
             hwnd,
-            if capa == Capa::Fondo {
-                HWND_BOTTOM
-            } else {
-                HWND_TOPMOST
+            match capa {
+                Capa::Fondo => HWND_BOTTOM,
+                Capa::Comun => HWND_NOTOPMOST,
+                Capa::Arriba | Capa::Aire => HWND_TOPMOST,
             },
             0,
             0,
