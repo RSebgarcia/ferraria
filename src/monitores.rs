@@ -54,6 +54,12 @@ pub fn mouse() -> (i32, i32) {
     (p.x, p.y)
 }
 
+/// En cual de esos monitores cae ese punto.
+pub fn cual(mons: &[Monitor], (x, y): (i32, i32)) -> Option<usize> {
+    mons.iter()
+        .position(|m| (m.x..m.x + m.ancho).contains(&x) && (m.y..m.y + m.alto).contains(&y))
+}
+
 pub fn lista() -> Vec<Monitor> {
     let mut v: Vec<Monitor> = Vec::new();
     unsafe {
@@ -133,16 +139,25 @@ pub fn tapado(m: &Monitor) -> bool {
             return false;
         }
         // El escritorio tambien ocupa todo
-        let mut c = [0u16; 32];
-        let n = GetClassNameW(h, c.as_mut_ptr(), c.len() as i32).max(0) as usize;
-        let clase = String::from_utf16_lossy(&c[..n]);
         // Con 2 px de tolerancia: Edge deja un video en 1079 de 1080
         r.left <= m.x + 2
             && r.top <= m.y + 2
             && r.right >= m.x + m.ancho - 2
             && r.bottom >= m.y + m.alto - 2
-            && !["Progman", "WorkerW"].contains(&clase.as_str())
+            && !["Progman", "WorkerW"].contains(&clase(h).as_str())
     }
+}
+
+/// Si la ventana activa es la Vista de tareas (o Alt+Tab, que es la misma).
+pub fn en_vista_de_tareas() -> bool {
+    let c = clase(unsafe { GetForegroundWindow() });
+    ["XamlExplorerHostIslandWindow", "MultitaskingViewFrame"].contains(&c.as_str())
+}
+
+fn clase(h: HWND) -> String {
+    let mut c = [0u16; 64];
+    let n = unsafe { GetClassNameW(h, c.as_mut_ptr(), c.len() as i32) };
+    String::from_utf16_lossy(&c[..n.max(0) as usize])
 }
 
 /// La ventana nuestra con ese titulo (0 si no esta).

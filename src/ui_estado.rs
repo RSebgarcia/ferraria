@@ -4,7 +4,9 @@
 use crate::config::Config;
 use crate::monitores::Monitor;
 use crate::sistema::{self, Item, Orden, Tono};
-use crate::{clima, ui_bandeja, ui_mini, Barra, IconoEstado, PanelBandeja, PanelMini};
+use crate::{
+    clima, ui_bandeja, ui_mini, ui_osd, ui_sesion, Barra, IconoEstado, PanelBandeja, PanelMini,
+};
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::sync::mpsc::Sender;
 
@@ -72,6 +74,7 @@ pub fn armar(
                     b.set_fecha(v.fecha.as_str().into());
                     pintar_items(&b, &v.items);
                 }
+                ui_osd::niveles(&v.niveles);
                 if let (Some(p), Some((_, d))) = (panel.and_then(|p| p.upgrade()), v.detalle) {
                     ui_mini::pintar(&p, d);
                 }
@@ -122,7 +125,7 @@ pub fn armar(
         });
         // ponytail: el calendario de Windows, hasta que este el dashboard (CAE-57)
         b.on_reloj_clic(|| sistema::abrir("ms-actioncenter:"));
-        b.on_apagar(sistema::cuadro_de_apagado);
+        b.on_apagar(move || ui_sesion::alternar(Some(i)));
     }
     ui_mini::conectar(barras, &minis, mons, cfg, &tx, activas);
     Ok((minis, tx))

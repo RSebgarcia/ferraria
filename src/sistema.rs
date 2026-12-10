@@ -11,12 +11,12 @@ use crate::ui_avisos::{avisar, Tipo};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use windows::Devices::Radios::{Radio, RadioKind, RadioState};
-use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED,
-};
-use windows::Win32::UI::Shell::{IShellDispatch, Shell};
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 use windows_sys::Win32::Foundation::SYSTEMTIME;
-use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows_sys::Win32::System::Power::{
+    GetSystemPowerStatus, SetSuspendState, SYSTEM_POWER_STATUS,
+};
+use windows_sys::Win32::System::Shutdown::LockWorkStation;
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CAPITAL, VK_NUMLOCK};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
@@ -55,8 +55,18 @@ pub struct Vista {
     pub segundos: String,
     pub fecha: String,
     pub items: Vec<Item>,
+    pub niveles: Niveles,
     /// Lo que se esta mirando en un minipanel (CAE-54), y en que monitor
     pub detalle: Option<(usize, Detalle)>,
+}
+
+/// Los niveles de sonido, para el panel de volumen (CAE-56).
+#[derive(Clone, PartialEq, Default)]
+pub struct Niveles {
+    /// Id de la salida, volumen y si esta silenciada
+    pub salida: Option<(String, i32, bool)>,
+    /// Nivel del microfono y si esta silenciado
+    pub entrada: Option<(i32, bool)>,
 }
 
 /// Que se mira en un minipanel.
@@ -85,6 +95,7 @@ pub enum Orden {
     Subir(i32),
     /// Poner el volumen en ese punto, de 0 a 100
     Poner(i32),
+    PonerMicrofono(i32),
     /// Lo mismo con un programa, por la ruta de su .exe
     PonerApp(String, i32),
     SilenciarApp(String),
@@ -110,8 +121,7 @@ pub fn arrancar(
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
         let tiene = |p: &str| partes.iter().any(|x| x == p);
-        let mut sonido =
-            (tiene("volumen") || tiene("microfono")).then(|| Sonido::nuevo(para_sonido));
+        let mut sonido = Some(Sonido::nuevo(para_sonido));
         let mut vista = Vista::default();
         let mut layout = 0;
         let mut mirando: Option<(usize, Mirada)> = None;
@@ -189,6 +199,16 @@ pub fn arrancar(
                         })
                     })
                     .collect(),
+                niveles: Niveles {
+                    salida: sonido.as_ref().and_then(|s| {
+                        let (_, v, mudo) = s.leer(true)?;
+                        Some((s.cual(true)?.0, v, mudo))
+                    }),
+                    entrada: sonido
+                        .as_ref()
+                        .and_then(|s| s.leer(false))
+                        .map(|(_, v, mudo)| (v, mudo)),
+                },
                 detalle: mirando.and_then(|(i, m)| {
                     let d = match m {
                         Mirada::Sonido => Detalle::Sonido(sonido.as_mut()?.detalle()),
@@ -576,15 +596,43 @@ pub fn abrir(uri: &str) {
     });
 }
 
-/// El cuadro de Windows para apagar, reiniciar o cerrar sesion (pregunta antes).
-/// ponytail: hasta que este el menu de sesion propio (CAE-56).
-pub fn cuadro_de_apagado() {
-    std::thread::spawn(|| unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        if let Ok(s) = CoCreateInstance::<_, IShellDispatch>(&Shell, None, CLSCTX_ALL) {
-            let _ = s.ShutdownWindows();
+/// Lo que se elige en el menu de sesion (CAE-56).
+#[derive(Clone, Copy, Debug)]
+pub enum Energia {
+    Bloquear,
+    Suspender,
+    CerrarSesion,
+    Reiniciar,
+    Apagar,
+}
+
+/// Lo hace ya, sin preguntar, como Stellaria. Los programas con algo sin guardar lo pueden frenar.
+pub fn energia(e: Energia) {
+    // Para probar el menu sin apagar la maquina
+    if std::env::var_os("FERRARIA_ENSAYO").is_some() {
+        let que = format!("{e:?}");
+        return avisar("\u{e88e}", "Dry run", &que, Tipo::Urgente);
+    }
+    let apagar = |args: &[&str]| {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("shutdown.exe")
+            .args(args)
+            .creation_flags(0x0800_0000) // sin consola
+            .spawn();
+    };
+    match e {
+        Energia::Bloquear => {
+            unsafe { LockWorkStation() };
         }
-    });
+        // No vuelve hasta que la maquina despierta
+        Energia::Suspender => {
+            std::thread::spawn(|| unsafe { SetSuspendState(0, 0, 0) });
+        }
+        Energia::CerrarSesion => apagar(&["/l"]),
+        Energia::Reiniciar => apagar(&["/r", "/t", "0"]),
+        // Con el inicio rapido, igual que el menu Inicio
+        Energia::Apagar => apagar(&["/s", "/hybrid", "/t", "0"]),
+    }
 }
 
 #[cfg(test)]

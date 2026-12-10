@@ -28,7 +28,7 @@ use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
-    VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_LWIN, VK_MENU, VK_RIGHT,
+    VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_LWIN, VK_MENU, VK_RIGHT, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW,
@@ -161,6 +161,14 @@ fn apretar(teclas: &[VIRTUAL_KEY]) {
 fn mandar(v: &[INPUT]) {
     unsafe {
         SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32);
+    }
+}
+
+/// La Vista de tareas, con Win+Tab: el acceso "shell:::{3080F90E...}" ya no anda en Windows 11.
+/// Si ya esta abierta (Stellaria tiene la misma esquina) no hace nada: la cerraria.
+pub fn vista_de_tareas() {
+    if !crate::monitores::en_vista_de_tareas() {
+        apretar(&[VK_LWIN, VK_TAB]);
     }
 }
 
