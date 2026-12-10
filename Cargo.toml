@@ -14,7 +14,7 @@ serde_json = "1.0.157"
 # versiones menores de Slint, por eso queda fija en la 1.19
 slint = { version = "~1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030"] }
 systray-util = "0.2"
-tokio = { version = "1.54.1", features = ["rt", "macros", "sync"] }
+tokio = { version = "1.54.1", features = ["rt", "macros", "sync", "time"] }
 toml = "1.2.3"
 # Las interfaces COM que windows-sys no trae: pestanas del navegador e identidad de las apps (CAE-71)
 # y lo que muestran los iconos de estado (CAE-53)
