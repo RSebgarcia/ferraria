@@ -9,10 +9,11 @@ export struct Pastilla {
     estado: int,
 }
 
-// Una ventana abierta en este monitor (CAE-52), como las tareas de Stellaria.
+// Un programa con ventanas abiertas en este monitor (CAE-52, agrupadas por programa en CAE-71).
+// Esta activa si alguna de sus ventanas lo esta, y minimizada si lo estan todas.
 export struct Tarea {
-    id: int,
-    titulo: string,
+    clave: string,
+    cuantas: int,
     icono: image,
     activa: bool,
     minimizada: bool,
@@ -43,11 +44,13 @@ export component Barra inherits Window {
     // Las partes, de arriba hacia abajo: "logo", "espacios", "tareas", "app", "bandeja"; "|" empuja lo que
     // sigue al pie
     in property <[string]> orden: ["logo", "espacios", "tareas", "app", "|", "bandeja"];
-    // Las ventanas abiertas en este monitor (CAE-52)
+    // Los programas abiertos en este monitor (CAE-52)
     in property <[Tarea]> tareas;
     // Clic en una tarea: traerla al frente; clic del medio: cerrarla
-    callback tarea-clic(int);
-    callback tarea-cerrar(int);
+    callback tarea-clic(string);
+    callback tarea-cerrar(string);
+    // El mouse esta sobre una tarea ("" = salio): abre su lista, centrada a esa altura (px logicos)
+    callback tarea-encima(string, length);
     in property <[Pastilla]> espacios: [
         { nombre: "1", estado: 1 },
         { nombre: "2", estado: 2 },
@@ -218,7 +221,7 @@ export component Barra inherits Window {
                     }
                 }
 
-                // Las ventanas abiertas de este monitor (CAE-52): botones de 30 px con el icono; la
+                // Los programas abiertos de este monitor (CAE-52, CAE-71): botones de 30 px con el icono; la
                 // activa, resaltada y con una rayita de primary al costado; las minimizadas, tenues.
                 if e == "tareas" && tareas.length > 0: Rectangle {
                     height: 10px + tareas.length * 30px + (tareas.length - 1) * 4px;
@@ -240,7 +243,7 @@ export component Barra inherits Window {
                             // La capa de estado al pasar el mouse
                             Rectangle {
                                 border-radius: 12px;
-                                background: texto-suave.transparentize(toque-t.pressed ? 0.86 : toque-t.has-hover ? 0.92 : 1);
+                                background: texto-suave.transparentize(toque-t.sobre != i ? 1 : toque-t.pressed ? 0.86 : 0.92);
                                 animate background { duration: 200ms; }
                             }
                             Rectangle {
@@ -267,15 +270,41 @@ export component Barra inherits Window {
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
-                            toque-t := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    root.tarea-clic(t.id);
+                            // Cuantas ventanas tiene, si son varias
+                            if t.cuantas > 1: Rectangle {
+                                x: parent.width - 13px;
+                                y: parent.height - 13px;
+                                width: 14px;
+                                height: 14px;
+                                border-radius: 7px;
+                                background: primario;
+                                Text {
+                                    text: t.cuantas > 9 ? "9+" : t.cuantas;
+                                    font-family: "Google Sans Flex";
+                                    font-size: 9px;
+                                    font-weight: 700;
+                                    color: superficie;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
                                 }
-                                pointer-event(ev) => {
-                                    if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.middle {
-                                        root.tarea-cerrar(t.id);
-                                    }
+                            }
+                        }
+                        // Una sola zona para todos: los botones se rehacen con cada cambio de ventana, y
+                        // asi no se pierde donde esta el mouse
+                        toque-t := TouchArea {
+                            property <int> sobre: self.has-hover ? max(0, min(tareas.length - 1, floor((self.mouse-y - 3px) / 34px))) : -1;
+                            mouse-cursor: pointer;
+                            changed sobre => {
+                                root.tarea-encima(self.sobre >= 0 ? tareas[self.sobre].clave : "", self.absolute-position.y + 20px + self.sobre * 34px);
+                            }
+                            clicked => {
+                                if self.sobre >= 0 {
+                                    root.tarea-clic(tareas[self.sobre].clave);
+                                }
+                            }
+                            pointer-event(ev) => {
+                                if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.middle && self.sobre >= 0 {
+                                    root.tarea-cerrar(tareas[self.sobre].clave);
                                 }
                             }
                         }

@@ -1,47 +1,150 @@
-//! El programa de una ventana (CAE-20): su icono, sacado del propio .exe.
+//! El programa de una ventana (CAE-20): su icono y su nombre, sacados del propio .exe, y una clave para
+//! agrupar sus ventanas (CAE-71).
 
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::collections::HashMap;
 use std::mem::zeroed;
 use std::ptr::null_mut;
 use std::sync::Mutex;
+use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows_sys::Win32::Foundation::{CloseHandle, HWND};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, BITMAPINFO,
     BITMAPINFOHEADER, DIB_RGB_COLORS,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
 use windows_sys::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows_sys::Win32::UI::Shell::ExtractIconExW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, DrawIconEx, GetWindowThreadProcessId, DI_NORMAL, HICON,
+    DestroyIcon, DrawIconEx, GetWindowThreadProcessId, SendMessageTimeoutW, DI_NORMAL, HICON,
+    ICON_BIG, SMTO_ABORTIFHUNG, WM_GETICON,
 };
 
 /// Lado del icono en pixeles (se dibuja a 22 px logicos en la barra).
 const LADO: u32 = 32;
 
+/// Los navegadores de los que se sabe leer las pestanas (los de la familia de Chrome).
+const NAVEGADORES: [&str; 5] = ["msedge", "chrome", "brave", "vivaldi", "chromium"];
+
 #[derive(Clone)]
 pub struct App {
+    /// Igual en todas las ventanas del mismo programa.
+    pub clave: String,
+    /// Vacio en las apps web: su nombre es el titulo de la ventana.
+    pub nombre: String,
     pub icono: Option<SharedPixelBuffer<Rgba8Pixel>>,
+    /// Un navegador con pestanas (no una app web abierta con el).
+    pub navegador: bool,
 }
 
-/// Los programas ya leidos, por ruta del .exe: leer el icono cuesta, y se repiten mucho.
+/// Los programas ya leidos, por clave: leer el icono cuesta, y se repiten mucho.
 static CACHE: Mutex<Option<HashMap<String, App>>> = Mutex::new(None);
 
 /// El programa dueno de la ventana. None si no se puede saber (por ejemplo, uno con mas permisos).
 pub fn de_ventana(hwnd: isize) -> Option<App> {
     let ruta = ruta_del_exe(hwnd as HWND)?;
+    let exe = std::path::Path::new(&ruta)
+        .file_stem()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let navegador = NAVEGADORES.contains(&exe.as_str());
+    // Las apps web (WhatsApp Web) y las de la Tienda comparten el .exe: se distinguen por su identidad
+    let propia = (navegador || exe == "applicationframehost")
+        .then(|| identidad(hwnd))
+        .flatten()
+        .filter(|id| !navegador || id.contains('!') || id.contains("_crx_"));
+    let clave = propia.clone().unwrap_or_else(|| ruta.clone());
     let mut cache = CACHE.lock().ok()?;
     let cache = cache.get_or_insert_with(HashMap::new);
-    if let Some(a) = cache.get(&ruta) {
+    if let Some(a) = cache.get(&clave) {
         return Some(a.clone());
     }
+    let de_la_ventana = propia.as_ref().and_then(|_| icono_de_ventana(hwnd as HWND));
+    // Una app web recien abierta puede no tener su icono todavia: se vuelve a buscar la proxima
+    let definitiva = propia.is_none() || de_la_ventana.is_some();
     let app = App {
-        icono: icono(&ruta),
+        clave: clave.clone(),
+        nombre: match propia {
+            Some(_) => String::new(),
+            None => descripcion(&ruta).unwrap_or(exe),
+        },
+        icono: de_la_ventana.or_else(|| icono(&ruta)),
+        navegador: navegador && clave == ruta,
     };
-    cache.insert(ruta, app.clone());
+    if definitiva {
+        cache.insert(clave, app.clone());
+    }
     Some(app)
+}
+
+/// La identidad de la app (AppUserModelID) que la ventana declara, si declara una.
+fn identidad(hwnd: isize) -> Option<String> {
+    unsafe {
+        let h = windows::Win32::Foundation::HWND(hwnd as *mut _);
+        let p: IPropertyStore = SHGetPropertyStoreForWindow(h).ok()?;
+        let id = p.GetValue(&PKEY_AppUserModel_ID).ok()?.to_string();
+        (!id.is_empty()).then_some(id)
+    }
+}
+
+/// El nombre del programa para mostrar ("Microsoft Edge"), que el .exe trae en su descripcion.
+fn descripcion(ruta: &str) -> Option<String> {
+    let r = anchos(ruta);
+    unsafe {
+        let largo = GetFileVersionInfoSizeW(r.as_ptr(), null_mut());
+        if largo == 0 {
+            return None;
+        }
+        let mut datos = vec![0u8; largo as usize];
+        if GetFileVersionInfoW(r.as_ptr(), 0, largo, datos.as_mut_ptr().cast()) == 0 {
+            return None;
+        }
+        let valor = |clave: &str| {
+            let (mut p, mut n, clave) = (null_mut(), 0u32, anchos(clave));
+            let ok = VerQueryValueW(datos.as_ptr().cast(), clave.as_ptr(), &mut p, &mut n);
+            (ok != 0 && !p.is_null() && n > 0).then_some((p, n as usize))
+        };
+        // El idioma en que estan escritos los datos
+        let (p, n) = valor(r"\VarFileInfo\Translation")?;
+        if n < 4 {
+            return None;
+        }
+        let idioma = std::slice::from_raw_parts(p as *const u16, 2);
+        let (p, n) = valor(&format!(
+            r"\StringFileInfo\{:04x}{:04x}\FileDescription",
+            idioma[0], idioma[1]
+        ))?;
+        let texto = String::from_utf16_lossy(std::slice::from_raw_parts(p as *const u16, n));
+        let texto = texto.trim_end_matches('\0').trim();
+        (!texto.is_empty()).then(|| texto.to_string())
+    }
+}
+
+/// El icono que la ventana muestra (el de una app web es distinto del de su navegador).
+fn icono_de_ventana(hwnd: HWND) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+    let mut h = 0usize;
+    // Con limite de tiempo: una ventana colgada no frena la barra
+    unsafe {
+        SendMessageTimeoutW(
+            hwnd,
+            WM_GETICON,
+            ICON_BIG as usize,
+            0,
+            SMTO_ABORTIFHUNG,
+            200,
+            &mut h,
+        );
+    }
+    // Ese icono es de la otra ventana: no hay que destruirlo
+    if h == 0 {
+        return None;
+    }
+    dibujar(h as HICON)
 }
 
 /// La ruta del .exe del programa dueno de la ventana.
@@ -76,6 +179,15 @@ fn icono(ruta: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
         if ExtractIconExW(r.as_ptr(), 0, &mut grande, null_mut(), 1) == 0 || grande.is_null() {
             return None;
         }
+        let res = dibujar(grande);
+        DestroyIcon(grande);
+        res
+    }
+}
+
+/// Un icono de Windows, como pixeles RGBA de LADO x LADO.
+fn dibujar(icono: HICON) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+    unsafe {
         let dc = CreateCompatibleDC(null_mut());
         let mut info: BITMAPINFO = zeroed();
         info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
@@ -92,7 +204,7 @@ fn icono(ruta: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
                 dc,
                 0,
                 0,
-                grande,
+                icono,
                 LADO as i32,
                 LADO as i32,
                 0,
@@ -133,7 +245,6 @@ fn icono(ruta: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
             DeleteObject(bmp);
         }
         DeleteDC(dc);
-        DestroyIcon(grande);
         res
     }
 }

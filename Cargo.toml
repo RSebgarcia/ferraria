@@ -16,6 +16,17 @@ slint = { version = "~1.19", default-features = false, features = ["std", "compa
 systray-util = "0.2"
 tokio = { version = "1.54.1", features = ["rt", "macros", "sync"] }
 toml = "1.2.3"
+# Las interfaces COM que windows-sys no trae: pestanas del navegador e identidad de las apps (CAE-71)
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Storage_EnhancedStorage",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Ole",
+  "Win32_System_Variant",
+  "Win32_UI_Accessibility",
+  "Win32_UI_Shell_PropertiesSystem",
+] }
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
