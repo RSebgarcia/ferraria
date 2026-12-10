@@ -22,6 +22,9 @@ pub struct Estado {
     pub juego: bool,
     #[serde(default)]
     pub pomodoro: Option<crate::pomodoro::Pomodoro>,
+    /// En que formato copia el selector de color (CAE-59).
+    #[serde(default)]
+    pub color: usize,
     /// Los colores elegidos desde el lanzador (CAE-58).
     #[serde(default)]
     pub tema: Option<crate::tema::Elegido>,

@@ -71,11 +71,12 @@ const VARIANTES: [(&str, &str); 9] = [
     ("monochrome", "Monochrome"),
 ];
 
-const LISTA_ATAJOS: [(&str, &str); 23] = [
+const LISTA_ATAJOS: [(&str, &str); 24] = [
     ("Win", "Open the launcher"),
     ("Alt + Space", "Open the launcher"),
     ("Win + Alt + A", "Dashboard"),
     ("Win + Alt + U", "Utilities"),
+    ("Win + Alt + C", "Color picker"),
     ("Win + Alt + P", "Power menu"),
     ("Win + Alt + V", "Clipboard history"),
     ("Win + Alt + .", "Emojis"),
@@ -120,6 +121,8 @@ enum Accion {
     Claridad,
     /// El modo juego (CAE-59)
     Juego,
+    /// El selector de color (CAE-59)
+    Color,
     Variante(&'static str, &'static str),
     /// Sin id = los colores del fondo
     Esquema(String, String),
@@ -586,6 +589,12 @@ impl Lanzador {
                 "Find and paste an emoji (Win+Alt+.)",
                 Escribir(EMOJIS),
             ),
+            (
+                "\u{e3b8}",
+                "Color picker",
+                "Copy a color from the screen (Win+Alt+C)",
+                Color,
+            ),
             ("\u{e40a}", "Color scheme", &esquema, Escribir(ESQUEMA)),
             ("\u{e429}", "Dynamic variant", &variante, Escribir(VARIANTE)),
             (luz, claridad, "Switch the Material You theme", Claridad),
@@ -873,6 +882,11 @@ impl Lanzador {
             Accion::Juego => {
                 ui_utilidades::alternar_juego();
                 self.pintar(false);
+            }
+            Accion::Color => {
+                self.cerrar(true);
+                // Cuando el lanzador ya se fue
+                slint::Timer::single_shot(Duration::from_millis(420), crate::ui_color::alternar);
             }
             Accion::Claridad => {
                 let nuevo = if tema::ajustes().oscuro() {

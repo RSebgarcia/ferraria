@@ -13,6 +13,23 @@ const TAMANO: (f32, f32) = (260.0, 214.0);
 /// Lo que se separa del mouse, para no tapar donde se va a soltar.
 const AIRE: f32 = 18.0;
 
+/// Donde va algo de ese tamano que sigue al mouse: a la derecha y abajo; si ahi no entra, del otro lado.
+pub fn al_lado((x, y): (i32, i32), m: &Monitor, t: (f32, f32)) -> slint::PhysicalPosition {
+    let (ancho, alto) = (t.0 * m.escala, t.1 * m.escala);
+    let aire = (AIRE * m.escala) as i32;
+    let lado = |v: i32, mide: i32, fin: i32| {
+        if v + aire + mide > fin {
+            v - aire - mide
+        } else {
+            v + aire
+        }
+    };
+    slint::PhysicalPosition::new(
+        lado(x, ancho as i32, m.x + m.ancho),
+        lado(y, alto as i32, m.y + m.alto),
+    )
+}
+
 pub struct Flotante {
     panel: PanelArrastre,
     previa: RefCell<Option<Miniatura>>,
@@ -38,21 +55,7 @@ impl Flotante {
     pub fn seguir(&self, g: &Grupo, m: &Monitor, destino: Option<String>) {
         let (p, w) = (&self.panel, self.panel.window());
         p.set_destino(destino.unwrap_or_default().into());
-        let (x, y) = monitores::mouse();
-        let (ancho, alto) = (TAMANO.0 * m.escala, TAMANO.1 * m.escala);
-        let aire = (AIRE * m.escala) as i32;
-        // A la derecha y abajo del mouse; si ahi no entra, del otro lado
-        let lado = |v: i32, mide: i32, fin: i32| {
-            if v + aire + mide > fin {
-                v - aire - mide
-            } else {
-                v + aire
-            }
-        };
-        w.set_position(slint::PhysicalPosition::new(
-            lado(x, ancho as i32, m.x + m.ancho),
-            lado(y, alto as i32, m.y + m.alto),
-        ));
+        w.set_position(al_lado(monitores::mouse(), m, TAMANO));
         if !self.visible.get() {
             self.visible.set(true);
             self.llenar(g);

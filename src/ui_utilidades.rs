@@ -1,13 +1,14 @@
 //! El panel de utilidades (CAE-59), el "utilities" de Stellaria: sale de la esquina de abajo a la derecha al
 //! llevar el mouse ahi o con Win+Alt+U. Wi-Fi, Bluetooth, microfono, modo juego, mantener despierta la PC,
-//! pomodoro y capturas.
+//! pomodoro y capturas. Si la PC no tiene Wi-Fi, en su lugar va el selector de color; si no tiene Bluetooth,
+//! No molestar.
 
 use crate::config::Config;
 use crate::monitores::{self, Monitor};
 use crate::pomodoro::{self, Pomodoro};
 use crate::sistema::{self, Niveles, Orden};
 use crate::ui_avisos::{avisar, Tipo};
-use crate::{estado, radios, ui_tablero, ventanas, PanelUtilidades};
+use crate::{avisos, estado, radios, ui_color, ui_tablero, ventanas, PanelUtilidades};
 use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -130,6 +131,7 @@ impl Utilidades {
             m.y + m.alto - ((self.borde + alto) * k).round() as i32,
         ));
         p.set_fecha(ui_tablero::fecha().into());
+        p.set_no_molestar(avisos::no_molestar());
         self.pintar_pomodoro();
         leer_radios();
 
@@ -258,7 +260,7 @@ impl Utilidades {
 
     // --- Capturas ---
 
-    /// 0 una zona, 1 grabar, 2 la carpeta.
+    /// 0 una zona, 1 grabar, 2 la carpeta, 3 el selector de color.
     fn capturar(self: &Rc<Self>, cual: i32) {
         // Un doble clic no lo pide dos veces
         if !self.panel.get_abierto() {
@@ -274,6 +276,7 @@ impl Utilidades {
                 let como = "Win+Alt+R starts and stops it";
                 avisar("\u{f679}", "Xbox Game Bar", como, Tipo::Comun);
             }
+            3 => ui_color::alternar(),
             _ => sistema::abrir(&carpeta_de_capturas()),
         });
     }
@@ -346,6 +349,14 @@ pub fn armar(
             leer_radios();
         });
     });
+    let (yo, t) = (u.clone(), tx.clone());
+    p.on_no_molestar_clic(move || {
+        let v = !avisos::no_molestar();
+        avisos::poner_no_molestar(v);
+        yo.panel.set_no_molestar(v);
+        // La campana de la barra
+        let _ = t.send(Orden::Avisos);
+    });
     p.on_mic_clic(move || drop(tx.send(Orden::SilenciarMicrofono)));
     p.on_juego_clic(alternar_juego);
     let yo = u.clone();
@@ -367,5 +378,7 @@ pub fn armar(
     p.on_captura(move |i| yo.capturar(i));
     u.contar();
     ELLAS.set(Some(u));
+    // Desde ya, para que al abrirlo los botones no cambien a la vista
+    leer_radios();
     Ok(debil)
 }

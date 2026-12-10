@@ -158,6 +158,7 @@ export component PanelUtilidades inherits Window {
     in property <bool> wifi;
     in property <bool> hay-bluetooth;
     in property <bool> bluetooth;
+    in property <bool> no-molestar;
     in property <bool> hay-mic;
     in property <bool> mic;
     in-out property <bool> juego;
@@ -171,13 +172,14 @@ export component PanelUtilidades inherits Window {
 
     // 0 Wi-Fi, 1 Bluetooth
     callback radio-clic(int);
+    callback no-molestar-clic();
     callback mic-clic();
     callback juego-clic();
     callback ajustes-clic();
     callback despierta-clic();
     callback pomodoro-clic();
     callback pomodoro-reiniciar();
-    // 0 una zona, 1 grabar, 2 la carpeta
+    // 0 una zona, 1 grabar, 2 la carpeta, 3 el selector de color
     callback captura(int);
     callback cerrar();
     public function enfocar() {
@@ -272,23 +274,41 @@ export component PanelUtilidades inherits Window {
                     icono: "\u{ea0b}";
                     titulo: "Shortcuts";
                 }
-                Interruptor {
+                // Lo que la PC no tiene le deja el lugar a otra cosa
+                if !root.hay-wifi: Interruptor {
+                    x: 16px;
+                    icono: "\u{e3b8}";
+                    nombre: "Color picker";
+                    animar: root.animar;
+                    clic => {
+                        root.captura(3);
+                    }
+                }
+                if root.hay-wifi: Interruptor {
                     x: 16px;
                     icono: "\u{e63e}";
                     nombre: "Wi-Fi";
                     prendido: root.wifi;
-                    puede: root.hay-wifi;
                     animar: root.animar;
                     clic => {
                         root.radio-clic(0);
                     }
                 }
-                Interruptor {
+                if !root.hay-bluetooth: Interruptor {
+                    x: 87px;
+                    icono: "\u{e7f8}";
+                    nombre: "Do not disturb";
+                    prendido: root.no-molestar;
+                    animar: root.animar;
+                    clic => {
+                        root.no-molestar-clic();
+                    }
+                }
+                if root.hay-bluetooth: Interruptor {
                     x: 87px;
                     icono: "\u{e1a7}";
                     nombre: "Bluetooth";
                     prendido: root.bluetooth;
-                    puede: root.hay-bluetooth;
                     animar: root.animar;
                     clic => {
                         root.radio-clic(1);

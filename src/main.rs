@@ -33,6 +33,7 @@ mod tema;
 mod ui_arrastre;
 mod ui_avisos;
 mod ui_bandeja;
+mod ui_color;
 mod ui_estado;
 mod ui_lanzador;
 mod ui_mini;
@@ -555,6 +556,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let osd = ui_osd::armar(&mons, &cfg, a_sistema.clone())?;
     // Las utilidades (CAE-59)
     let utilidades = ui_utilidades::armar(&mons, &cfg, a_sistema.clone())?;
+    let selector = ui_color::armar(&mons)?;
     bordes::arrancar(mons.clone(), cfg.bordes.clone(), cfg.medidas.clone());
     // El tablero (CAE-57)
     let tablero = ui_tablero::armar(&mons, &cfg)?;
@@ -627,7 +629,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     let (isla, tostadas) = (isla.clone(), tostadas.clone());
                     let (sesion, osd) = (sesion.clone(), osd.clone());
                     let (tablero, lanzador) = (tablero.clone(), lanzador.clone());
-                    let utilidades = utilidades.clone();
+                    let (utilidades, selector) = (utilidades.clone(), selector.clone());
                     let (marcos, barras, paneles, globos, listas) = (
                         marcos.clone(),
                         barras.clone(),
@@ -667,7 +669,7 @@ fn main() -> Result<(), slint::PlatformError> {
                             (flota.upgrade(), isla.upgrade(), tostadas.upgrade());
                         let (sesion, osd) = (sesion.upgrade(), osd.upgrade());
                         let (tablero, lanzador) = (tablero.upgrade(), lanzador.upgrade());
-                        let utilidades = utilidades.upgrade();
+                        let (utilidades, selector) = (utilidades.upgrade(), selector.upgrade());
                         let tintas = (minis.iter().map(|m| m.global::<TintaMini>()))
                             .chain(flota.iter().map(|v| v.global::<TintaMini>()))
                             .chain(isla.iter().map(|v| v.global::<TintaMini>()))
@@ -676,7 +678,8 @@ fn main() -> Result<(), slint::PlatformError> {
                             .chain(osd.iter().map(|v| v.global::<TintaMini>()))
                             .chain(tablero.iter().map(|v| v.global::<TintaMini>()))
                             .chain(lanzador.iter().map(|v| v.global::<TintaMini>()))
-                            .chain(utilidades.iter().map(|v| v.global::<TintaMini>()));
+                            .chain(utilidades.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(selector.iter().map(|v| v.global::<TintaMini>()));
                         for t in tintas {
                             t.set_superficie(sup);
                             t.set_contenedor(con);
@@ -740,6 +743,7 @@ fn main() -> Result<(), slint::PlatformError> {
             ui_tablero::TITULO,
             ui_lanzador::TITULO,
             ui_utilidades::TITULO,
+            ui_color::TITULO,
         ] {
             monitores::ubicar(t, Capa::Arriba);
             monitores::mostrar(t, false);
