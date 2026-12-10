@@ -3,13 +3,16 @@
 
 mod apps;
 mod bandeja;
+mod clima;
 mod config;
 mod estado;
 mod glazewm;
 mod monitores;
 mod pestanas;
+mod sistema;
 mod tema;
 mod ui_bandeja;
+mod ui_estado;
 mod ui_tareas;
 mod ventanas;
 mod vertical;
@@ -61,6 +64,7 @@ fn main() -> Result<(), slint::PlatformError> {
         b.set_primario(config::color(&cfg.colores.primario));
         b.set_texto(config::color(&cfg.colores.texto));
         b.set_escala(m.escala);
+        b.set_alto(m.alto as f32 / m.escala);
         b.set_borde(cfg.medidas.borde);
         let orden: Vec<slint::SharedString> = cfg.barra.orden.iter().map(|s| s.into()).collect();
         b.set_orden(slint::ModelRc::new(slint::VecModel::from(orden)));
@@ -199,12 +203,11 @@ fn main() -> Result<(), slint::PlatformError> {
     // GlazeWM y Windows avisan cada cambio; un hilo junta los avisos de 100 ms y recalcula todo.
     let esquinas: Vec<(i32, i32)> = mons.iter().map(|m| (m.x, m.y)).collect();
     let escalas: Vec<f32> = mons.iter().map(|m| m.escala).collect();
-    // El titulo vertical ocupa lo que queda libre en la barra (logico, a 100 %)
-    let alto_nombre = mons
-        .iter()
-        .map(|m| m.alto as f32 / m.escala)
-        .fold(f32::MAX, f32::min)
-        - 450.0;
+    // Cuanto alto queda en cada barra para las tareas y el titulo vertical (px logicos, en bits de f32).
+    // Lo mide la barra (CAE-53): depende de que partes e iconos se ven
+    let libres: Arc<Vec<AtomicU32>> = Arc::new(mons.iter().map(|_| AtomicU32::new(0)).collect());
+    let tiene = |p: &str| cfg.barra.orden.iter().any(|x| x == p);
+    let (con_tareas, con_titulo) = (tiene("tareas"), tiene("app"));
     // El color del titulo vertical cambia con la paleta (CAE-49): se lee en cada redibujo
     let color_texto = Arc::new(AtomicU32::new(empacar(config::color(&cfg.colores.texto))));
     let color_nombre = color_texto.clone();
@@ -222,6 +225,14 @@ fn main() -> Result<(), slint::PlatformError> {
             glaze.escuchar(move || {
                 let _ = cambio.send(true);
             })
+        });
+    }
+    for (i, b) in barras.iter().enumerate() {
+        libres[i].store(b.get_libre().to_bits(), Ordering::Relaxed);
+        let (libres, cambio) = (libres.clone(), cambio.clone());
+        b.on_libre_cambio(move |v| {
+            libres[i].store(v.to_bits(), Ordering::Relaxed);
+            let _ = cambio.send(false);
         });
     }
     ventanas::vigilar(cambio.clone());
@@ -275,7 +286,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 let por_monitor: Vec<_> = esquinas
                     .iter()
                     .zip(&escalas)
-                    .map(|(esq, &k)| {
+                    .zip(libres.iter())
+                    .map(|((esq, &k), libre)| {
+                        let libre = f32::from_bits(libre.load(Ordering::Relaxed));
                         let mias: Vec<&ventanas::Tarea> =
                             todas.iter().filter(|t| &t.monitor == esq).collect();
                         // Un boton por programa (CAE-71), con sus ventanas de la ultima usada a la mas
@@ -327,14 +340,21 @@ fn main() -> Result<(), slint::PlatformError> {
                         nuevos.push(grupos_aca);
                         // La ventana activa del monitor: la de mas arriba que no este minimizada
                         let arriba = mias.iter().find(|t| !t.minimizada);
-                        let libre = alto_nombre - tareas.len() as f32 * 34.0 - 20.0;
-                        let (icono, titulo) = match arriba {
+                        // Si no entran todas, se ven las primeras: lo de abajo no se corre (como en Stellaria)
+                        tareas.truncate(if con_tareas {
+                            ((libre - 6.0) / 34.0).max(0.0) as usize
+                        } else {
+                            0
+                        });
+                        // El titulo va en lo que sobra, con su icono arriba; si es muy poco, no va
+                        let libre = libre - tareas.len() as f32 * 34.0 - 6.0 - 28.0;
+                        let (icono, titulo) = match arriba.filter(|_| con_titulo && libre >= 60.0) {
                             Some(t) => (
                                 apps::de_ventana(t.hwnd).and_then(|a| a.icono),
                                 vertical::dibujar(
                                     &t.titulo,
                                     (12.5 * k).round() as i32,
-                                    (libre.max(60.0) * k) as i32,
+                                    (libre * k) as i32,
                                     color_nombre.load(Ordering::Relaxed).to_be_bytes(),
                                 ),
                             ),
@@ -492,6 +512,9 @@ fn main() -> Result<(), slint::PlatformError> {
         cfg.medidas.barra,
     )?;
 
+    // Reloj, clima, estado y apagado (CAE-53)
+    ui_estado::armar(&barras, &bandeja, &mons, &cfg);
+
     // Colores Material You (CAE-49): un hilo mira cada 3 s si cambio el fondo o el tema y, si
     // cambio, calcula la paleta nueva y la aplica a todas las ventanas.
     {
@@ -516,6 +539,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         p.de("outlineVariant"),
                     );
                     let realce = p.de("secondaryContainer");
+                    let (alerta, terciario) = (p.de("error"), p.de("tertiary"));
                     color_texto.store(empacar(suave), Ordering::Relaxed);
                     let (marcos, barras, paneles, globos, listas) = (
                         marcos.clone(),
@@ -537,6 +561,8 @@ fn main() -> Result<(), slint::PlatformError> {
                             b.set_texto_suave(suave);
                             b.set_contorno(cont);
                             b.set_realce(realce);
+                            b.set_alerta(alerta);
+                            b.set_terciario(terciario);
                         }
                         for p in paneles.iter().filter_map(|p| p.upgrade()) {
                             p.set_superficie(sup);

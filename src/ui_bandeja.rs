@@ -84,7 +84,7 @@ impl Contexto {
                 .cloned()
                 .collect();
             e.orden = claves.into_iter().chain(viejos).collect();
-            estado::guardar(&e);
+            estado::cambiar(|g| g.orden = e.orden.clone());
         }
         self.pintar();
     }
@@ -175,16 +175,7 @@ pub fn armar(
                 None if b.get_expandida() => "Collapse".into(),
                 None => format!("{} more", c.plegados()),
             };
-            p.set_ayuda(ayuda.into());
-            ubicar(&p, &m, barra, y);
-            monitores::mostrar(&tit, true);
-            // El tamano recien es el bueno cuando Slint termina de acomodar el texto nuevo
-            let pw = p.as_weak();
-            slint::Timer::single_shot(Duration::from_millis(30), move || {
-                if let Some(p) = pw.upgrade() {
-                    ubicar(&p, &m, barra, y);
-                }
-            });
+            self::ayuda(&p, i, &m, barra, &ayuda, y + 11.0);
         });
 
         // La flecha despliega o pliega los iconos de esta barra
@@ -204,12 +195,31 @@ pub fn armar(
     Ok(globos)
 }
 
+/// Muestra el tooltip del monitor `i` con ese texto, centrado a la altura `y`; sin texto, lo esconde.
+pub fn ayuda(p: &PanelBandeja, i: usize, m: &Monitor, barra: f32, texto: &str, y: f32) {
+    let titulo = format!("ferraria-bandeja-{i}");
+    if texto.is_empty() {
+        monitores::mostrar(&titulo, false);
+        return;
+    }
+    p.set_ayuda(texto.into());
+    ubicar(p, m, barra, y);
+    monitores::mostrar(&titulo, true);
+    // El tamano recien es el bueno cuando Slint termina de acomodar el texto nuevo
+    let (pw, m) = (p.as_weak(), *m);
+    slint::Timer::single_shot(Duration::from_millis(30), move || {
+        if let Some(p) = pw.upgrade() {
+            ubicar(&p, &m, barra, y);
+        }
+    });
+}
+
 /// Pone el tooltip al lado de la barra, centrado con el icono, sin salirse de la pantalla.
 fn ubicar(p: &PanelBandeja, m: &Monitor, barra: f32, y: f32) {
     let (ancho, alto) = (p.get_ancho(), p.get_alto());
     p.window().set_size(slint::LogicalSize::new(ancho, alto));
     let k = m.escala;
-    let arriba = m.y + ((y + 11.0 - alto / 2.0) * k).round() as i32;
+    let arriba = m.y + ((y - alto / 2.0) * k).round() as i32;
     let tope = m.y + m.alto - ((alto + 10.0) * k).round() as i32;
     p.window().set_position(slint::PhysicalPosition::new(
         m.x + ((barra + 8.0) * k).round() as i32,

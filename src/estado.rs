@@ -9,6 +9,9 @@ pub struct Estado {
     /// Orden elegido de los iconos de la bandeja (por clave); los que no estan van al final.
     #[serde(default)]
     pub orden: Vec<String>,
+    /// Hasta cuando se vieron las notificaciones (CAE-53), en la hora de Windows (100 ns desde 1601).
+    #[serde(default)]
+    pub avisos_vistos: i64,
 }
 
 fn ruta() -> PathBuf {
@@ -22,8 +25,13 @@ pub fn leer() -> Estado {
         .unwrap_or_default()
 }
 
-pub fn guardar(e: &Estado) {
-    if let Ok(t) = toml::to_string(e) {
+/// Cambia una parte y guarda, sin pisar lo que haya cambiado otro hilo.
+pub fn cambiar(f: impl FnOnce(&mut Estado)) {
+    static TURNO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turno = TURNO.lock();
+    let mut e = leer();
+    f(&mut e);
+    if let Ok(t) = toml::to_string(&e) {
         let _ = std::fs::write(ruta(), t);
     }
 }

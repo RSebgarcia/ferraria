@@ -21,6 +21,8 @@ pub struct Config {
     /// Que partes muestra la barra y en que orden (CAE-50).
     #[serde(default)]
     pub barra: BarraOrden,
+    #[serde(default)]
+    pub clima: crate::clima::Ajustes,
     /// Colores Material You (CAE-49). Si falta la seccion, valen los de Stellaria.
     #[serde(default)]
     pub tema: crate::tema::Ajustes,
@@ -61,14 +63,25 @@ impl Default for Movimiento {
 pub struct BarraOrden {
     /// De arriba hacia abajo; "|" empuja lo que sigue al pie. La parte que no esta, no se ve.
     pub orden: Vec<String>,
+    /// Los iconos de estado (CAE-53), tambien de arriba hacia abajo.
+    pub estado: Vec<String>,
+    /// Segundos en el reloj.
+    pub segundos: bool,
 }
 
 impl Default for BarraOrden {
     fn default() -> Self {
         BarraOrden {
-            orden: ["logo", "espacios", "tareas", "app", "|", "bandeja"]
+            orden: [
+                "logo", "espacios", "tareas", "app", "|", "bandeja", "clima", "reloj", "estado",
+                "apagado",
+            ]
+            .map(String::from)
+            .to_vec(),
+            estado: ["teclado", "mayus", "volumen", "bateria", "red", "avisos"]
                 .map(String::from)
                 .to_vec(),
+            segundos: false,
         }
     }
 }

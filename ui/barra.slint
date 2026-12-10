@@ -29,6 +29,24 @@ export struct IconoBandeja {
     imagen: image,
 }
 
+// Un icono del grupo de estado (CAE-53): volumen, red, etc. tono: 0 normal, 1 alerta, 2 primario, 3 suave.
+export struct IconoEstado {
+    clave: string,
+    visible: bool,
+    icono: string,
+    texto: string,
+    tono: int,
+    contador: int,
+    ayuda: string,
+}
+
+// Un simbolo de Material, centrado
+component Simbolo inherits Text {
+    font-family: "Material Symbols Rounded";
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
 export component Barra inherits Window {
     // titulo unico por monitor: el programa lo usa para encontrar la ventana y ubicarla
     in property <string> nombre;
@@ -41,9 +59,38 @@ export component Barra inherits Window {
     in property <color> texto-suave: #d7c1c2;   // onSurfaceVariant
     in property <color> contorno: #524344;      // outlineVariant
     in property <color> realce: #5c3f41;        // secondaryContainer: la tarea activa
-    // Las partes, de arriba hacia abajo: "logo", "espacios", "tareas", "app", "bandeja"; "|" empuja lo que
-    // sigue al pie
-    in property <[string]> orden: ["logo", "espacios", "tareas", "app", "|", "bandeja"];
+    in property <color> terciario: #e6c08d;     // tertiary: el calendario del reloj
+    in property <color> alerta: #ffb4ab;        // error: apagado, silenciado, bateria baja
+    // Las partes, de arriba hacia abajo: "logo", "espacios", "tareas", "app", "bandeja", "clima", "reloj",
+    // "estado", "apagado"; "|" empuja lo que sigue al pie
+    in property <[string]> orden: ["logo", "espacios", "tareas", "app", "|", "bandeja", "clima", "reloj", "estado", "apagado"];
+    // Reloj, clima y estado (CAE-53). Sin temperatura, el clima no se ve; sin segundos, tampoco ellos
+    in property <string> horas: "00";
+    in property <string> minutos: "00";
+    in property <string> segundos;
+    in property <string> fecha;
+    in property <string> clima-icono;
+    in property <string> clima-grados;
+    in property <string> clima-ayuda;
+    in property <[IconoEstado]> estado;
+    callback reloj-clic();
+    callback apagar();
+    // Clic en un icono de estado; true = con el boton derecho
+    callback estado-clic(string, bool);
+    // Rueda sobre el volumen: true = sube
+    callback volumen-rueda(bool);
+    // Mostrar ese texto al lado de la barra, centrado a esa altura; "" = esconderlo
+    callback ayuda(string, length);
+    // El alto de la pantalla
+    in property <length> alto: 600px;
+    // El alto que queda para las tareas y el titulo, sin contar lo que ocupan ahora
+    out property <length> libre: alto - columna.preferred-height
+        + (tareas.length > 0 ? 6px + tareas.length * 34px : 0px)
+        + (app-nombre-img.width > 0 ? 28px + app-nombre-img.height * 1px / escala : 0px);
+    callback libre-cambio(length);
+    changed libre => {
+        root.libre-cambio(self.libre);
+    }
     // Los programas abiertos en este monitor (CAE-52)
     in property <[Tarea]> tareas;
     // Clic en una tarea: traerla al frente; clic del medio: cerrarla
@@ -135,12 +182,14 @@ export component Barra inherits Window {
     background: transparent;
     preferred-width: 48px;
     preferred-height: 600px;
+    // Aunque no entre todo, la ventana no crece mas que la pantalla
+    min-height: 0px;
 
     Rectangle {
         background: superficie;
         animate background { duration: 400ms; }
 
-        VerticalLayout {
+        columna := VerticalLayout {
             padding-top: borde + 8px;
             padding-bottom: borde + 10px;
             spacing: 10px;
@@ -505,6 +554,210 @@ export component Barra inherits Window {
                                         root.bandeja-encima(-1, self.has-hover, self.absolute-position.y);
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // El clima (CAE-53): icono y temperatura. En Stellaria el clic abre el dashboard (CAE-57)
+                if e == "clima" && clima-grados != "": Rectangle {
+                    height: 51px;
+                    Rectangle {
+                        x: (parent.width - 36px) / 2;
+                        width: 36px;
+                        border-radius: 18px;
+                        background: contenedor;
+                        animate background { duration: 400ms; }
+                        Rectangle {
+                            border-radius: 18px;
+                            background: texto.transparentize(toque-clima.has-hover ? 0.92 : 1);
+                            animate background { duration: 200ms; }
+                        }
+                        Simbolo {
+                            y: 8px;
+                            height: 19px;
+                            text: clima-icono;
+                            font-size: 19px;
+                            color: secundario;
+                        }
+                        Text {
+                            // Corrida un poco: el signo de grado no cuenta para centrar el numero
+                            x: 2px;
+                            width: parent.width;
+                            y: 29px;
+                            height: 15px;
+                            text: clima-grados;
+                            font-family: "Rubik";
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            color: texto;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        toque-clima := TouchArea {
+                            changed has-hover => {
+                                root.ayuda(self.has-hover ? clima-ayuda : "", self.absolute-position.y + self.height / 2);
+                            }
+                        }
+                    }
+                }
+
+                // El reloj (CAE-53): calendario, horas y minutos apilados
+                if e == "reloj": Rectangle {
+                    height: segundos != "" ? 94px : 77px;
+                    Rectangle {
+                        x: (parent.width - 36px) / 2;
+                        width: 36px;
+                        border-radius: 18px;
+                        background: contenedor;
+                        animate background { duration: 400ms; }
+                        Rectangle {
+                            border-radius: 18px;
+                            background: texto.transparentize(toque-reloj.pressed ? 0.86 : toque-reloj.has-hover ? 0.92 : 1);
+                            animate background { duration: 200ms; }
+                        }
+                        Simbolo {
+                            y: 10px;
+                            height: 18px;
+                            text: "\u{ebcc}";  // calendar_month
+                            font-size: 18px;
+                            color: terciario;
+                        }
+                        for d[i] in [horas, minutos, segundos]: Text {
+                            y: 34px + i * 19px;
+                            height: 15px;
+                            text: d;
+                            font-family: "Rubik";
+                            font-size: i == 2 ? 12px : 14.5px;
+                            font-weight: 600;
+                            color: i == 2 ? terciario : texto;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        toque-reloj := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.reloj-clic();
+                            }
+                            changed has-hover => {
+                                root.ayuda(self.has-hover ? fecha : "", self.absolute-position.y + self.height / 2);
+                            }
+                        }
+                    }
+                }
+
+                // Los iconos de estado (CAE-53), de 30 px. Los que no corresponden ahora miden 0
+                if e == "estado" && estado.length > 0: Rectangle {
+                    height: items.preferred-height;
+                    Rectangle {
+                        x: (parent.width - 36px) / 2;
+                        width: 36px;
+                        border-radius: 18px;
+                        background: contenedor;
+                        animate background { duration: 400ms; }
+                        items := VerticalLayout {
+                            padding-top: 6px;
+                            padding-bottom: 4px;
+                            for s in estado: Rectangle {
+                                // 2 px de separacion; la bateria lleva su numero debajo
+                                height: !s.visible ? 0px : s.icono != "" && s.texto != "" ? 40px : 32px;
+                                visible: s.visible;
+                                property <color> tinta: s.tono == 1 ? alerta : s.tono == 2 ? primario : s.tono == 3 ? texto-suave : texto;
+                                Rectangle {
+                                    x: 3px;
+                                    y: 0px;
+                                    width: 30px;
+                                    height: parent.height - 2px;
+                                    border-radius: 15px;
+                                    background: tinta.transparentize(toque-e.pressed ? 0.86 : toque-e.has-hover ? 0.92 : 1);
+                                    animate background { duration: 200ms; }
+                                    if s.icono != "": Simbolo {
+                                        y: s.texto != "" ? 4px : (parent.height - self.height) / 2;
+                                        height: 19px;
+                                        text: s.icono;
+                                        font-size: 19px;
+                                        color: tinta;
+                                    }
+                                    if s.texto != "": Text {
+                                        y: s.icono != "" ? 24px : 0px;
+                                        height: s.icono != "" ? 11px : parent.height;
+                                        text: s.texto;
+                                        font-family: "Google Sans Flex";
+                                        font-size: s.icono != "" ? 9.5px : 10.5px;
+                                        font-weight: 700;
+                                        letter-spacing: s.icono != "" ? 0px : 0.4px;
+                                        color: s.icono != "" && s.tono != 1 ? texto-suave : tinta;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    if s.contador > 0: Rectangle {
+                                        x: parent.width - self.width;
+                                        y: 1px;
+                                        width: s.contador > 9 ? 17px : 14px;
+                                        height: 14px;
+                                        border-radius: 7px;
+                                        background: primario;
+                                        Text {
+                                            text: s.contador > 9 ? "9+" : s.contador;
+                                            font-family: "Google Sans Flex";
+                                            font-size: 9px;
+                                            font-weight: 700;
+                                            color: superficie;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                toque-e := TouchArea {
+                                    // Si cambia mientras el mouse esta encima (la rueda), el texto acompaña
+                                    property <string> dice: self.has-hover && s.visible ? s.ayuda : "";
+                                    enabled: s.visible;
+                                    mouse-cursor: pointer;
+                                    changed dice => {
+                                        root.ayuda(self.dice, self.absolute-position.y + 15px);
+                                    }
+                                    clicked => {
+                                        root.estado-clic(s.clave, false);
+                                    }
+                                    pointer-event(ev) => {
+                                        if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.right {
+                                            root.estado-clic(s.clave, true);
+                                        }
+                                    }
+                                    scroll-event(ev) => {
+                                        if s.clave != "volumen" || ev.delta-y == 0 {
+                                            return reject;
+                                        }
+                                        root.volumen-rueda(ev.delta-y > 0);
+                                        accept
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // El boton de apagado (CAE-53)
+                if e == "apagado": Rectangle {
+                    height: 36px;
+                    Rectangle {
+                        x: (parent.width - 36px) / 2;
+                        width: 36px;
+                        border-radius: 18px;
+                        background: alerta.transparentize(toque-a.pressed ? 0.86 : toque-a.has-hover ? 0.92 : 1);
+                        animate background { duration: 200ms; }
+                        Simbolo {
+                            text: "\u{f8c7}";  // power_settings_new
+                            font-size: 21px;
+                            color: alerta;
+                        }
+                        toque-a := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.apagar();
+                            }
+                            changed has-hover => {
+                                root.ayuda(self.has-hover ? "Session" : "", self.absolute-position.y + self.height / 2);
                             }
                         }
                     }
