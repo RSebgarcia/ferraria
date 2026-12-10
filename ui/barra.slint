@@ -259,6 +259,14 @@ export component Barra inherits Window {
                                 height: 20px;
                                 source: t.icono;
                             }
+                            if t.icono.width == 0: Text {
+                                text: "\u{e6fa}";  // select_window
+                                font-family: "Material Symbols Rounded";
+                                font-size: 18px;
+                                color: texto-suave;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
                             toque-t := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => {

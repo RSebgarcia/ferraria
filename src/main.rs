@@ -210,6 +210,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let (glaze, usando) = (glaze.clone(), usando_glaze.clone());
         std::thread::spawn(move || {
             let mut de_glaze: Option<glazewm::Escritorios> = None;
+            // El orden en que aparecio cada ventana: los botones no saltan de lugar al usarlas
+            let mut llegada: Vec<isize> = Vec::new();
             while let Ok(primero) = avisos.recv() {
                 let mut preguntar = primero;
                 std::thread::sleep(Duration::from_millis(100));
@@ -222,6 +224,12 @@ fn main() -> Result<(), slint::PlatformError> {
                 usando.store(de_glaze.is_some(), Ordering::Relaxed);
                 let windows = ventanas::escritorios();
                 let todas = ventanas::tareas();
+                llegada.retain(|&h| ventanas::existe(h));
+                for t in todas.iter().rev() {
+                    if !llegada.contains(&t.hwnd) {
+                        llegada.push(t.hwnd);
+                    }
+                }
                 let frente = ventanas::activa();
                 let por_monitor: Vec<_> = esquinas
                     .iter()
@@ -229,7 +237,9 @@ fn main() -> Result<(), slint::PlatformError> {
                     .map(|(esq, &k)| {
                         let mias: Vec<&ventanas::Tarea> =
                             todas.iter().filter(|t| &t.monitor == esq).collect();
-                        let tareas: Vec<_> = mias
+                        let mut en_orden = mias.clone();
+                        en_orden.sort_by_key(|t| llegada.iter().position(|&h| h == t.hwnd));
+                        let tareas: Vec<_> = en_orden
                             .iter()
                             .map(|t| {
                                 let icono = apps::de_ventana(t.hwnd).and_then(|a| a.icono);
@@ -350,7 +360,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 ])
             });
         });
-        b.on_tarea_clic(|id| ventanas::activar(id as isize));
+        b.on_tarea_clic(|id| {
+            std::thread::spawn(move || ventanas::activar(id as isize));
+        });
         b.on_tarea_cerrar(|id| ventanas::cerrar(id as isize));
     }
 

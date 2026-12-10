@@ -91,6 +91,11 @@ impl GlazeWm {
             "monitor_removed",
         ];
         loop {
+            // Sin GlazeWM no se lanza nada: alcanza con ver si su puerto contesta
+            if !abierto() {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                continue;
+            }
             let hijo = Command::new(&self.cli)
                 .args(["sub", "-e"])
                 .args(eventos)
@@ -105,6 +110,8 @@ impl GlazeWm {
                     }
                 }
                 let _ = h.wait();
+                // Se corto: que la barra se entere de que GlazeWM ya no esta
+                aviso();
             }
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
@@ -126,6 +133,12 @@ impl GlazeWm {
             .map_err(|e| format!("no pude correr GlazeWM: {e}"))?;
         Ok(String::from_utf8_lossy(&s.stdout).into_owned())
     }
+}
+
+/// Si GlazeWM esta abierto: atiende siempre en el puerto 6123.
+fn abierto() -> bool {
+    let dir = std::net::SocketAddr::from(([127, 0, 0, 1], 6123));
+    std::net::TcpStream::connect_timeout(&dir, std::time::Duration::from_millis(200)).is_ok()
 }
 
 /// Donde esta el valor de `initial_state: 'tiling'` (sin las comillas) y cual es.

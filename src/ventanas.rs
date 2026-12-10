@@ -29,10 +29,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW,
-    GetWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    PostMessageW, SetForegroundWindow, ShowWindow, GA_ROOT, GWL_EXSTYLE, GW_OWNER, MSG, SW_RESTORE,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW,
+    GetWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
+    IsWindowVisible, PostMessageW, SetForegroundWindow, ShowWindow, GA_ROOT, GWL_EXSTYLE, GW_OWNER,
+    MSG, SW_RESTORE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WS_EX_APPWINDOW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 const CLAVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
@@ -149,6 +149,10 @@ fn tecla(vk: VIRTUAL_KEY, soltar: bool) -> INPUT {
 fn apretar(teclas: &[VIRTUAL_KEY]) {
     let mut v: Vec<INPUT> = teclas.iter().map(|&k| tecla(k, false)).collect();
     v.extend(teclas.iter().rev().map(|&k| tecla(k, true)));
+    mandar(&v);
+}
+
+fn mandar(v: &[INPUT]) {
     unsafe {
         SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32);
     }
@@ -272,12 +276,17 @@ pub fn tareas() -> Vec<Tarea> {
     v
 }
 
+/// Si la ventana sigue abierta, aunque no se vea (por ejemplo, en otro escritorio).
+pub fn existe(hwnd: isize) -> bool {
+    unsafe { IsWindow(hwnd as HWND) != 0 }
+}
+
 /// La ventana que tiene el teclado.
 pub fn activa() -> isize {
     unsafe { GetForegroundWindow() as isize }
 }
 
-/// Trae la ventana al frente (la restaura si estaba minimizada).
+/// Trae la ventana al frente (la restaura si estaba minimizada). Espera: va en un hilo aparte.
 pub fn activar(hwnd: isize) {
     let h = hwnd as HWND;
     unsafe {
@@ -285,9 +294,18 @@ pub fn activar(hwnd: isize) {
             ShowWindow(h, SW_RESTORE);
         }
         // Windows solo deja pasar el frente a otra ventana a quien acaba de tocar el teclado:
-        // un Alt suelto alcanza (no abre nada) y evita AttachThreadInput (AGENTS.md).
-        apretar(&[VK_MENU]);
-        SetForegroundWindow(h);
+        // con Alt apretado mientras se pide alcanza, y evita AttachThreadInput (AGENTS.md).
+        // El Alt puede llegar tarde: se comprueba y se reintenta.
+        for _ in 0..4 {
+            mandar(&[tecla(VK_MENU, false)]);
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            SetForegroundWindow(h);
+            mandar(&[tecla(VK_MENU, true)]);
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            if GetForegroundWindow() == h {
+                break;
+            }
+        }
     }
 }
 
