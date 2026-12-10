@@ -9,6 +9,7 @@
 //! Si la esconde otro programa (Stellaria), no se toca: se la toma recien cuando vuelve a estar a la vista.
 
 use crate::ajustes::{self, si, Opcion};
+use crate::reserva::al_explorador;
 use crate::{estado, monitores};
 use std::mem::{size_of, zeroed};
 use std::ptr::null;
@@ -24,9 +25,7 @@ use windows_sys::Win32::System::Threading::{
     CreateEventW, OpenEventW, OpenProcess, SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE,
     INFINITE, PROCESS_SYNCHRONIZE,
 };
-use windows_sys::Win32::UI::Shell::{
-    SHAppBarMessage, ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA,
-};
+use windows_sys::Win32::UI::Shell::{ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetShellWindow, GetWindowThreadProcessId, IsHungAppWindow,
     IsWindow, IsWindowVisible, ShowWindowAsync, SW_HIDE, SW_SHOWNOACTIVATE,
@@ -69,7 +68,7 @@ fn modo() -> u32 {
     unsafe {
         let mut d: APPBARDATA = zeroed();
         d.cbSize = size_of::<APPBARDATA>() as u32;
-        SHAppBarMessage(ABM_GETSTATE, &mut d) as u32
+        al_explorador(ABM_GETSTATE, &mut d) as u32
     }
 }
 
@@ -78,7 +77,7 @@ fn poner_modo(v: u32) {
         let mut d: APPBARDATA = zeroed();
         d.cbSize = size_of::<APPBARDATA>() as u32;
         d.lParam = v as LPARAM;
-        SHAppBarMessage(ABM_SETSTATE, &mut d);
+        al_explorador(ABM_SETSTATE, &mut d);
     }
 }
 

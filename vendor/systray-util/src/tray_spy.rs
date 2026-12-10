@@ -1,4 +1,11 @@
-use std::{os::raw::c_void, sync::OnceLock, thread::JoinHandle};
+use std::{
+  os::raw::c_void,
+  sync::{
+    atomic::{AtomicBool, AtomicIsize, Ordering},
+    Mutex, OnceLock,
+  },
+  thread::JoinHandle,
+};
 
 use tokio::sync::mpsc;
 use windows::{
@@ -285,6 +292,7 @@ impl TraySpy {
     // TODO: Check whether this can be done in a better way. Check out
     // SimpleClassicTheme.Taskbar project for potential implementation.
     unsafe { SetTimer(HWND(window as _), 1, 100, None) };
+    SPY_WINDOW.store(window as isize, Ordering::SeqCst);
 
     let event_tx =
       TRAY_EVENT_TX.get().expect("Tray event sender not set.");
@@ -317,7 +325,9 @@ impl TraySpy {
     match msg {
       WM_TIMER => {
         // Regain tray priority.
-        let _ = Self::bring_to_top(hwnd);
+        if !EXPLORER_FIRST.load(Ordering::SeqCst) {
+          let _ = Self::bring_to_top(hwnd);
+        }
         LRESULT(0)
       }
       WM_COPYDATA => Self::handle_copy_data(hwnd, msg, wparam, lparam),
@@ -631,4 +641,43 @@ impl Drop for TraySpy {
       }
     }
   }
+}
+
+/// Our spy window, or 0.
+static SPY_WINDOW: AtomicIsize = AtomicIsize::new(0);
+static EXPLORER_FIRST: AtomicBool = AtomicBool::new(false);
+
+/// CAE-36: runs `f` with explorer's tray above our spy window.
+///
+/// `SHAppBarMessage` goes to the first `Shell_TrayWnd`. When that is the
+/// spy window of the calling process, explorer gets the message but
+/// ignores the position, so nothing is reserved.
+pub fn explorer_first<T>(f: impl FnOnce() -> T) -> T {
+  static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+  let _guard = ONE_AT_A_TIME.lock();
+
+  let own = SPY_WINDOW.load(Ordering::SeqCst);
+  if own == 0 {
+    return f();
+  }
+
+  EXPLORER_FIRST.store(true, Ordering::SeqCst);
+  if let Some(explorer) = Util::find_tray_window(own) {
+    let _ = unsafe {
+      SetWindowPos(
+        HWND(own as _),
+        HWND(explorer as _),
+        0,
+        0,
+        0,
+        0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+      )
+    };
+  }
+
+  let result = f();
+  EXPLORER_FIRST.store(false, Ordering::SeqCst);
+  let _ = TraySpy::bring_to_top(HWND(own as _));
+  result
 }

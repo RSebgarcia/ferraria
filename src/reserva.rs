@@ -52,6 +52,11 @@ fn pedir(falta: i32, total: i32, mio: i32) -> i32 {
     (falta - (total - mio).max(0)).max(0)
 }
 
+/// Le pide algo al Explorador sin pasar por la ventana con la que Ferraria espia la bandeja.
+pub fn al_explorador(mensaje: u32, d: &mut APPBARDATA) -> usize {
+    systray_util::explorer_first(|| unsafe { SHAppBarMessage(mensaje, d) })
+}
+
 fn datos(hwnd: HWND) -> APPBARDATA {
     let mut d: APPBARDATA = unsafe { zeroed() };
     d.cbSize = size_of::<APPBARDATA>() as u32;
@@ -104,7 +109,7 @@ impl Borde {
                 null(),
             );
             let mut d = datos(self.hwnd);
-            if self.hwnd.is_null() || SHAppBarMessage(ABM_NEW, &mut d) == 0 {
+            if self.hwnd.is_null() || al_explorador(ABM_NEW, &mut d) == 0 {
                 return self.soltar();
             }
             d.uEdge = self.lado;
@@ -115,14 +120,14 @@ impl Borde {
                 bottom: m.y + m.alto,
             };
             // Windows la corre si en ese borde ya hay otra
-            SHAppBarMessage(ABM_QUERYPOS, &mut d);
+            al_explorador(ABM_QUERYPOS, &mut d);
             match self.lado {
                 ABE_LEFT => d.rc.right = d.rc.left + px,
                 ABE_TOP => d.rc.bottom = d.rc.top + px,
                 ABE_RIGHT => d.rc.left = d.rc.right - px,
                 _ => d.rc.top = d.rc.bottom - px,
             }
-            SHAppBarMessage(ABM_SETPOS, &mut d);
+            al_explorador(ABM_SETPOS, &mut d);
         }
         self.mio = px;
         if let Ok(mut h) = HECHAS.lock() {
@@ -136,7 +141,7 @@ impl Borde {
                 h.retain(|&h| h != self.hwnd as isize);
             }
             unsafe {
-                SHAppBarMessage(ABM_REMOVE, &mut datos(self.hwnd));
+                al_explorador(ABM_REMOVE, &mut datos(self.hwnd));
                 DestroyWindow(self.hwnd);
             }
         }
@@ -214,7 +219,7 @@ pub fn arrancar(mons: &[Monitor], med: Medidas) {
 pub fn soltar() {
     let hechas = HECHAS.lock().map(|h| h.clone()).unwrap_or_default();
     for h in hechas {
-        unsafe { SHAppBarMessage(ABM_REMOVE, &mut datos(h as HWND)) };
+        al_explorador(ABM_REMOVE, &mut datos(h as HWND));
     }
 }
 
