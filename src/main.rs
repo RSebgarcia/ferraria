@@ -28,6 +28,7 @@ mod pomodoro;
 mod portapapeles;
 mod radios;
 mod red;
+mod reserva;
 mod sistema;
 mod sonido;
 mod tecla_win;
@@ -74,6 +75,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let (mut cfg, aviso) = config::cargar();
     ajustes::arrancar(&mut cfg);
     let mons = monitores::lista();
+    // Antes de mostrar nada: el lugar de la barra y del marco (CAE-36)
+    reserva::arrancar(&mons, cfg.medidas);
 
     // Las ventanas aparecen sin activarse: abrir Ferraria no le saca el teclado a tu programa (CAE-69)
     slint::BackendSelector::new()
@@ -787,7 +790,9 @@ fn main() -> Result<(), slint::PlatformError> {
         registrar(&linea);
     });
 
-    slint::run_event_loop()
+    let r = slint::run_event_loop();
+    reserva::soltar();
+    r
 }
 
 /// Le cambia algo a una ventana, si todavia esta.

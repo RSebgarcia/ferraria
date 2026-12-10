@@ -46,12 +46,12 @@ gaps:
   inner_gap: '10px'
 
   # Gap between windows and the screen edge.
-  # El marco de Ferraria ocupa 50px a la izquierda (barra) y 10px en los otros bordes.
+  # El lugar de la barra y del marco lo reserva Ferraria (CAE-36): esto es lo que queda entre el marco y las ventanas.
   outer_gap:
-    top: '20px'
-    right: '20px'
-    bottom: '20px'
-    left: '60px'
+    top: '10px'
+    right: '10px'
+    bottom: '10px'
+    left: '10px'
 
 window_effects:
   # Visual effects to apply to the focused window.
