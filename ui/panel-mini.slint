@@ -766,7 +766,7 @@ export component PanelMini inherits Window {
                                                     color: TintaMini.texto-suave;
                                                     wrap: word-wrap;
                                                     overflow: elide;
-                                                    max-height: 47px;
+                                                    height: min(47px, self.preferred-height);
                                                 }
                                                 Text {
                                                     text: a.hace;

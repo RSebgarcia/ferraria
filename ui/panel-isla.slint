@@ -65,7 +65,7 @@ component Textos inherits VerticalLayout {
         color: TintaMini.texto-suave;
         wrap: word-wrap;
         overflow: elide;
-        max-height: alto-detalle;
+        height: min(alto-detalle, self.preferred-height);
     }
 }
 
