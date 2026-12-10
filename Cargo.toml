@@ -17,7 +17,13 @@ systray-util = "0.2"
 tokio = { version = "1.54.1", features = ["rt", "macros", "sync"] }
 toml = "1.2.3"
 # Las interfaces COM que windows-sys no trae: pestanas del navegador e identidad de las apps (CAE-71)
+# y lo que muestran los iconos de estado (CAE-53)
 windows = { version = "0.62", features = [
+  "Devices_Radios",
+  "Networking_Connectivity",
+  "UI_Notifications_Management",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_UI_Shell",
   "Win32_Foundation",
   "Win32_Storage_EnhancedStorage",
   "Win32_System_Com",
@@ -27,7 +33,16 @@ windows = { version = "0.62", features = [
   "Win32_UI_Accessibility",
   "Win32_UI_Shell_PropertiesSystem",
 ] }
+# La piden las macros de `windows` para recibir avisos (CAE-53)
+windows-core = "0.62"
 windows-sys = { version = "0.59", features = [
+  "Win32_Globalization",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinHttp",
+  "Win32_Networking_WinSock",
+  "Win32_System_Power",
+  "Win32_System_SystemInformation",
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",

@@ -1,0 +1,111 @@
+//! Reloj, clima, iconos de estado y apagado en la barra (CAE-53): pinta lo que leen `sistema` y `clima`
+//! y conecta los clics, que hacen lo mismo que en Stellaria.
+
+use crate::config::Config;
+use crate::monitores::Monitor;
+use crate::sistema::{self, Item, Orden, Tono};
+use crate::{clima, ui_bandeja, Barra, IconoEstado, PanelBandeja};
+use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
+
+fn a_slint(i: &Item) -> IconoEstado {
+    IconoEstado {
+        clave: i.clave.as_str().into(),
+        visible: i.visible,
+        icono: i.icono.into(),
+        texto: i.texto.as_str().into(),
+        tono: match i.tono {
+            Tono::Normal => 0,
+            Tono::Alerta => 1,
+            Tono::Primario => 2,
+            Tono::Suave => 3,
+        },
+        contador: i.contador as i32,
+        ayuda: i.ayuda.as_str().into(),
+    }
+}
+
+/// Cambia solo los iconos que cambiaron: rehacer la lista perderia donde esta el mouse.
+fn pintar_items(b: &Barra, items: &[Item]) {
+    let m = b.get_estado();
+    if m.row_count() != items.len() {
+        let todos: Vec<IconoEstado> = items.iter().map(a_slint).collect();
+        b.set_estado(ModelRc::new(VecModel::from(todos)));
+        return;
+    }
+    for (i, it) in items.iter().enumerate() {
+        let nuevo = a_slint(it);
+        if m.row_data(i).as_ref() != Some(&nuevo) {
+            m.set_row_data(i, nuevo);
+        }
+    }
+}
+
+/// `globos` son los de la bandeja: el mismo tooltip sirve para todo lo de abajo.
+pub fn armar(barras: &[Barra], globos: &[PanelBandeja], mons: &[Monitor], cfg: &Config) {
+    let todas: Vec<Weak<Barra>> = barras.iter().map(|b| b.as_weak()).collect();
+
+    let t = todas.clone();
+    let tx = sistema::arrancar(cfg.barra.estado.clone(), cfg.barra.segundos, move |v| {
+        let t = t.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            for b in t.iter().filter_map(|b| b.upgrade()) {
+                b.set_horas(v.horas.as_str().into());
+                b.set_minutos(v.minutos.as_str().into());
+                b.set_segundos(v.segundos.as_str().into());
+                b.set_fecha(v.fecha.as_str().into());
+                pintar_items(&b, &v.items);
+            }
+        });
+    });
+
+    if cfg.barra.orden.iter().any(|p| p == "clima") {
+        let t = todas.clone();
+        clima::arrancar(cfg.clima.clone(), move |c| {
+            let t = t.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                for b in t.iter().filter_map(|b| b.upgrade()) {
+                    b.set_clima_icono(c.icono.into());
+                    b.set_clima_grados(c.temperatura.as_str().into());
+                    b.set_clima_ayuda(c.ayuda.as_str().into());
+                }
+            });
+        });
+    }
+
+    for (i, (b, p)) in barras.iter().zip(globos).enumerate() {
+        let (p, m, barra) = (p.as_weak(), mons[i], cfg.medidas.barra);
+        b.on_ayuda(move |texto, y| {
+            if let Some(p) = p.upgrade() {
+                ui_bandeja::ayuda(&p, i, &m, barra, &texto, y);
+            }
+        });
+
+        let tx1 = tx.clone();
+        b.on_estado_clic(move |clave, derecho| {
+            let orden = match (clave.as_str(), derecho) {
+                ("volumen" | "microfono", true) => return sistema::abrir("ms-settings:sound"),
+                (_, true) => return,
+                ("volumen", _) => Orden::SilenciarSalida,
+                ("microfono", _) => Orden::SilenciarMicrofono,
+                ("teclado", _) => return sistema::abrir("ms-settings:regionlanguage"),
+                ("bluetooth", _) => return sistema::abrir("ms-settings:bluetooth"),
+                ("bateria", _) => return sistema::abrir("ms-settings:batterysaver"),
+                ("red", _) => return sistema::abrir("ms-settings:network-status"),
+                // ponytail: el centro de Windows, hasta que esten las notificaciones propias (CAE-55)
+                ("avisos", _) => {
+                    sistema::abrir("ms-actioncenter:");
+                    Orden::AvisosVistos
+                }
+                _ => return,
+            };
+            let _ = tx1.send(orden);
+        });
+        let tx2 = tx.clone();
+        b.on_volumen_rueda(move |sube| {
+            let _ = tx2.send(Orden::Subir(if sube { 2 } else { -2 }));
+        });
+        // ponytail: el calendario de Windows, hasta que este el dashboard (CAE-57)
+        b.on_reloj_clic(|| sistema::abrir("ms-actioncenter:"));
+        b.on_apagar(sistema::cuadro_de_apagado);
+    }
+}
