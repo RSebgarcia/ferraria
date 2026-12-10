@@ -25,6 +25,11 @@ Abre Ferraria leyendo `ui\*.slint`. Cambiás un color, una medida o un texto, gu
 menos de un segundo, sin recompilar. Ese modo usa ~40 MB; la versión normal (`cargo run --release`)
 queda compilada y usa ~17 MB.
 
+## En otra PC que solo lo usa (CAE-85)
+
+`docs/otra-pc.md`: instalar, actualizar con `.\scripts\actualizar.ps1` y volver atrás. Está escrito para el
+agente de AI de esa PC.
+
 ## Correr
 
 ```powershell
