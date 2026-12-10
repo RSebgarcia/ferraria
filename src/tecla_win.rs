@@ -12,6 +12,7 @@ use crate::atajos;
 use crate::monitores::{self, Monitor};
 use crate::ui_lanzador;
 use std::cell::RefCell;
+use std::mem::size_of;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
@@ -19,6 +20,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, MOD_NOREPEAT, MOD_WIN, VK_LWIN, VK_RWIN,
 };
+use windows_sys::Win32::UI::Input::{RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_REMOVE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, SetWindowsHookExW, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL,
     WM_HOTKEY, WM_KEYDOWN, WM_SYSKEYDOWN,
@@ -63,12 +65,27 @@ thread_local! {
     };
 }
 
+/// La biblioteca de ventanas pide el teclado "en crudo" y no lo usamos. Con eso, Windows saltea nuestro gancho
+/// mientras una ventana de Ferraria esta al frente: Win no cerraba el lanzador y abria Inicio (CAE-60).
+fn soltar_el_teclado_crudo() {
+    unsafe {
+        let teclado = RAWINPUTDEVICE {
+            usUsagePage: 1,
+            usUsage: 6,
+            dwFlags: RIDEV_REMOVE,
+            hwndTarget: null_mut(),
+        };
+        RegisterRawInputDevices(&teclado, 1, size_of::<RAWINPUTDEVICE>() as u32);
+    }
+}
+
 /// El gancho se pone la primera vez que hace falta; despues, apagado, deja pasar la tecla.
 pub fn arrancar(mons: Vec<Monitor>) {
     static PUESTO: AtomicBool = AtomicBool::new(false);
     if PUESTO.swap(true, Ordering::Relaxed) {
         return;
     }
+    soltar_el_teclado_crudo();
     std::thread::spawn(move || unsafe {
         WIN.with_borrow_mut(|w| w.1 = mons);
         let nadie = null_mut();
