@@ -16,7 +16,7 @@ use crate::tema;
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_tablero;
 use crate::ventanas;
-use crate::{FilaLanzador, FondoLanzador, PanelLanzador};
+use crate::{ui_utilidades, FilaLanzador, FondoLanzador, PanelLanzador};
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -71,10 +71,12 @@ const VARIANTES: [(&str, &str); 9] = [
     ("monochrome", "Monochrome"),
 ];
 
-const LISTA_ATAJOS: [(&str, &str); 21] = [
+const LISTA_ATAJOS: [(&str, &str); 24] = [
     ("Win", "Open the launcher"),
     ("Alt + Space", "Open the launcher"),
     ("Win + Alt + A", "Dashboard"),
+    ("Win + Alt + U", "Utilities"),
+    ("Win + Alt + C", "Color picker"),
     ("Win + Alt + P", "Power menu"),
     ("Win + Alt + V", "Clipboard history"),
     ("Win + Alt + .", "Emojis"),
@@ -83,6 +85,7 @@ const LISTA_ATAJOS: [(&str, &str); 21] = [
     ("Hover the top edge", "Dashboard"),
     ("Hover the right edge", "Volume, microphone and brightness"),
     ("Top right corner", "Task view"),
+    ("Bottom right corner", "Utilities"),
     ("Hover the logo", "Tiling or floating windows"),
     ("Wheel on the workspaces", "Change workspace"),
     ("Alt + 1 … 0", "Go to a workspace"),
@@ -116,6 +119,10 @@ enum Accion {
     Escribir(&'static str),
     AlAzar,
     Claridad,
+    /// El modo juego (CAE-59)
+    Juego,
+    /// El selector de color (CAE-59)
+    Color,
     Variante(&'static str, &'static str),
     /// Sin id = los colores del fondo
     Esquema(String, String),
@@ -548,6 +555,11 @@ impl Lanzador {
         } else {
             ("\u{e51c}", "Dark mode")
         };
+        let juego = if ui_utilidades::juego() {
+            "Game mode: on"
+        } else {
+            "Game mode: off"
+        };
         let ocultas = self.recuerdo.borrow().ocultas.len();
         let cuantas = format!("{ocultas} hidden from the launcher");
         use Accion::*;
@@ -577,9 +589,16 @@ impl Lanzador {
                 "Find and paste an emoji (Win+Alt+.)",
                 Escribir(EMOJIS),
             ),
+            (
+                "\u{e3b8}",
+                "Color picker",
+                "Copy a color from the screen (Win+Alt+C)",
+                Color,
+            ),
             ("\u{e40a}", "Color scheme", &esquema, Escribir(ESQUEMA)),
             ("\u{e429}", "Dynamic variant", &variante, Escribir(VARIANTE)),
             (luz, claridad, "Switch the Material You theme", Claridad),
+            ("\u{e6ec}", juego, "Turns off the animations", Juego),
             ("\u{e8f4}", "Show hidden apps", &cuantas, MostrarOcultas),
             (
                 "\u{e8b8}",
@@ -859,6 +878,15 @@ impl Lanzador {
             Accion::AlAzar => {
                 self.al_azar();
                 self.cerrar(true);
+            }
+            Accion::Juego => {
+                ui_utilidades::alternar_juego();
+                self.pintar(false);
+            }
+            Accion::Color => {
+                self.cerrar(true);
+                // Cuando el lanzador ya se fue
+                slint::Timer::single_shot(Duration::from_millis(420), crate::ui_color::alternar);
             }
             Accion::Claridad => {
                 let nuevo = if tema::ajustes().oscuro() {

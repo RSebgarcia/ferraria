@@ -1,12 +1,13 @@
 //! Los bordes sensibles (CAE-56): llevar el mouse al centro del borde derecho abre el panel de volumen; al
-//! centro del de arriba, el tablero, y a la esquina de arriba a la derecha, la Vista de tareas. Con algo en pantalla completa no hacen nada.
+//! centro del de arriba, el tablero; a la esquina de arriba a la derecha, la Vista de tareas, y abajo a la
+//! derecha, las utilidades (CAE-59). Con algo en pantalla completa no hacen nada.
 //!
 //! Se mira donde esta el mouse cada 60 ms: cuesta menos que una ventana invisible en cada borde y no le saca
 //! clics a nadie. Hay que quedarse un instante, asi no salta al pasar de un monitor al otro.
 
 use crate::config::{Bordes, Medidas};
 use crate::monitores::{self, Monitor};
-use crate::{ui_osd, ui_tablero, ventanas};
+use crate::{ui_osd, ui_tablero, ui_utilidades, ventanas};
 use std::time::Duration;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 
@@ -19,6 +20,7 @@ enum Zona {
     Tablero,
     Osd,
     Tareas,
+    Utilidades,
 }
 
 impl Zona {
@@ -27,7 +29,7 @@ impl Zona {
         match self {
             Zona::Osd => 2,
             // Por arriba se pasa seguido, a la barra de titulo de las ventanas
-            Zona::Tablero => 3,
+            Zona::Tablero | Zona::Utilidades => 3,
             Zona::Tareas => 4,
         }
     }
@@ -39,11 +41,14 @@ fn zona(m: &Monitor, (x, y): (i32, i32), med: &Medidas) -> Option<Zona> {
     let k = m.escala;
     let de_derecha = (m.x + m.ancho - 1 - x) as f32 / k;
     let de_arriba = (y - m.y) as f32 / k;
+    let de_abajo = (m.y + m.alto - 1 - y) as f32 / k;
     let al_borde = de_derecha < borde;
     if (al_borde && de_arriba < ESQUINA) || (de_arriba < borde && de_derecha < ESQUINA) {
         Some(Zona::Tareas)
     } else if al_borde && (de_arriba - m.alto as f32 / k / 2.0).abs() <= MEDIO_ALTO + radio {
         Some(Zona::Osd)
+    } else if de_abajo < borde && de_derecha < borde + ui_utilidades::ANCHO + radio {
+        Some(Zona::Utilidades)
     } else if de_arriba < borde
         && (x as f32 - ui_tablero::centro(m, med.barra, borde)).abs()
             <= (ui_tablero::MEDIO_ANCHO + radio) * k
@@ -55,7 +60,7 @@ fn zona(m: &Monitor, (x, y): (i32, i32), med: &Medidas) -> Option<Zona> {
 }
 
 pub fn arrancar(mons: Vec<Monitor>, cfg: Bordes, med: Medidas) {
-    if !cfg.volumen && !cfg.tareas && !cfg.tablero {
+    if !cfg.volumen && !cfg.tareas && !cfg.tablero && !cfg.utilidades {
         return;
     }
     std::thread::spawn(move || {
@@ -86,6 +91,9 @@ pub fn arrancar(mons: Vec<Monitor>, cfg: Bordes, med: Medidas) {
                 Zona::Tablero if cfg.tablero => {
                     let _ = slint::invoke_from_event_loop(move || ui_tablero::asomar(i));
                 }
+                Zona::Utilidades if cfg.utilidades => {
+                    let _ = slint::invoke_from_event_loop(move || ui_utilidades::asomar(i));
+                }
                 Zona::Tareas if cfg.tareas => ventanas::vista_de_tareas(),
                 _ => {}
             }
@@ -98,7 +106,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zonas_del_borde_derecho() {
+    fn zonas_de_los_bordes() {
         let m = Monitor {
             x: -1920,
             y: 0,
@@ -122,6 +130,10 @@ mod tests {
         assert_eq!(z(-1, 540 + 155), Some(Zona::Osd));
         assert_eq!(z(-1, 540 + 156), None);
         assert_eq!(z(-9, 540), None);
+        assert_eq!(z(-1, 1079), Some(Zona::Utilidades));
+        assert_eq!(z(-433, 1072), Some(Zona::Utilidades));
+        assert_eq!(z(-434, 1079), None);
+        assert_eq!(z(-1, 1071), None);
         assert_eq!(z(-1, 0), Some(Zona::Tareas));
         assert_eq!(z(-14, 3), Some(Zona::Tareas));
         // La X de una ventana maximizada queda afuera: el marco mide 8

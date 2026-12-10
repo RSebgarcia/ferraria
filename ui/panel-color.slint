@@ -1,0 +1,74 @@
+// La lupa del selector de color (CAE-59): los pixeles de alrededor del mouse, agrandados, y el codigo del color.
+// Las medidas suman 211 x 258 (tambien en src/ui_color.rs).
+import { TintaMini } from "panel-mini.slint";
+import { Linea } from "panel-tablero.slint";
+
+export component PanelColor inherits Window {
+    in property <image> lupa;
+    in property <color> elegido;
+    in property <string> codigo: "#FFB80A";
+    in property <string> formato: "HEX";
+    // Como termino ("" = todavia se esta eligiendo)
+    in property <string> resultado;
+
+    title: "ferraria-color";
+    no-frame: true;
+    background: transparent;
+    default-font-family: "Google Sans Flex";
+    width: 211px;
+    height: 258px;
+
+    Rectangle {
+        border-radius: 24px;
+        background: TintaMini.superficie;
+        border-width: 1px;
+        border-color: TintaMini.realce;
+
+        Image {
+            x: 12px;
+            y: 12px;
+            width: 187px;
+            height: 187px;
+            source: lupa;
+            image-rendering: pixelated;
+        }
+        Rectangle {
+            x: 12px;
+            y: 210px;
+            width: 36px;
+            height: 36px;
+            border-radius: 12px;
+            background: elegido;
+            border-width: 1px;
+            border-color: TintaMini.contorno;
+        }
+        Linea {
+            x: 58px;
+            y: 209px;
+            width: 145px;
+            height: 20px;
+            text: codigo;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        if resultado == "": Linea {
+            x: 58px;
+            y: 230px;
+            width: 145px;
+            height: 16px;
+            text: formato + " · scroll to change";
+            font-size: 11.5px;
+            color: TintaMini.texto-suave;
+        }
+        if resultado != "": Linea {
+            x: 58px;
+            y: 230px;
+            width: 145px;
+            height: 16px;
+            text: resultado;
+            font-size: 11.5px;
+            font-weight: 600;
+            color: TintaMini.primario;
+        }
+    }
+}

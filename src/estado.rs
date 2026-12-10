@@ -17,6 +17,14 @@ pub struct Estado {
     pub avisos_descartados: Vec<i64>,
     #[serde(default)]
     pub no_molestar: bool,
+    /// El modo juego y el pomodoro (CAE-59).
+    #[serde(default)]
+    pub juego: bool,
+    #[serde(default)]
+    pub pomodoro: Option<crate::pomodoro::Pomodoro>,
+    /// En que formato copia el selector de color (CAE-59).
+    #[serde(default)]
+    pub color: usize,
     /// Los colores elegidos desde el lanzador (CAE-58).
     #[serde(default)]
     pub tema: Option<crate::tema::Elegido>,
