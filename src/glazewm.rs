@@ -26,10 +26,18 @@ pub struct GlazeWm {
 }
 
 impl GlazeWm {
-    /// Si la configuracion todavia no existe, la crea con la que trae Ferraria. Nunca pisa una que ya este.
+    /// Si la configuracion todavia no existe, la crea con la que trae Ferraria. Nunca pisa una que ya este;
+    /// solo le cambia los margenes si siguen siendo los de antes de reservar los bordes (CAE-36).
     pub fn preparar(&self) -> Result<(), String> {
         let ruta = Path::new(&self.config);
         if ruta.exists() {
+            let texto = std::fs::read_to_string(ruta).map_err(|e| e.to_string())?;
+            if let Some(nuevo) = sin_margenes_viejos(&texto) {
+                std::fs::write(ruta, nuevo).map_err(|e| e.to_string())?;
+                if abierto() {
+                    self.ordenar(&["wm-reload-config"]);
+                }
+            }
             return Ok(());
         }
         if let Some(d) = ruta.parent() {
@@ -218,6 +226,23 @@ fn abierto() -> bool {
     std::net::TcpStream::connect_timeout(&dir, std::time::Duration::from_millis(200)).is_ok()
 }
 
+/// Los margenes que traia la configuracion contaban la barra y el marco; ahora los reserva Ferraria y GlazeWM los
+/// sumaria dos veces. None = no estan, o se cambiaron a mano.
+fn sin_margenes_viejos(texto: &str) -> Option<String> {
+    let lados = |v: [&str; 4]| {
+        let [a, d, b, i] = v;
+        format!(
+            "  outer_gap:\n    top: '{a}'\n    right: '{d}'\n    bottom: '{b}'\n    left: '{i}'\n"
+        )
+    };
+    let fin = if texto.contains("\r\n") { "\r\n" } else { "\n" };
+    let viejos = lados(["20px", "20px", "20px", "60px"]).replace('\n', fin);
+    let nuevos = lados(["10px"; 4]).replace('\n', fin);
+    texto
+        .contains(&viejos)
+        .then(|| texto.replace(&viejos, &nuevos))
+}
+
 /// Donde esta el valor de `initial_state: 'tiling'` (sin las comillas) y cual es.
 fn buscar_modo(texto: &str) -> Option<(std::ops::Range<usize>, &str)> {
     let clave = "initial_state:";
@@ -321,6 +346,15 @@ mod pruebas {
         // Un espacio del monitor que se desconecto no desaparece
         assert_eq!(p(0, &["6", "1"]).espacios(&conf), ["6", "7", "1"]);
         assert_eq!(p(2, &["3"]).espacios(&conf), ["3"]);
+    }
+
+    #[test]
+    fn solo_cambia_los_margenes_de_fabrica() {
+        let viejo = "gaps:\r\n  outer_gap:\r\n    top: '20px'\r\n    right: '20px'\r\n    bottom: '20px'\r\n    left: '60px'\r\n";
+        let nuevo = super::sin_margenes_viejos(viejo).unwrap();
+        assert!(nuevo.contains("    left: '10px'\r\n") && !nuevo.contains("20px"));
+        assert!(super::sin_margenes_viejos(&viejo.replace("60px", "70px")).is_none());
+        assert!(super::sin_margenes_viejos(super::CONFIG).is_none());
     }
 
     #[test]

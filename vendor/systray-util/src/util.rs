@@ -15,8 +15,8 @@ use windows::Win32::{
     GetCursorPos, GetIconInfo, GetMessageW, GetShellWindow,
     GetWindowThreadProcessId, PostThreadMessageW,
     RegisterClassW, TranslateMessage, CS_HREDRAW, CS_VREDRAW,
-    CW_USEDEFAULT, HICON, ICONINFO, MSG, WM_QUIT, WNDCLASSW, WNDPROC,
-    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
+    HICON, ICONINFO, MSG, WM_QUIT, WNDCLASSW, WNDPROC,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
   },
 };
 use windows_core::{w, PCWSTR};
@@ -50,14 +50,16 @@ impl Util {
 
     let handle = unsafe {
       CreateWindowExW(
-        WS_EX_TOOLWINDOW | WS_EX_APPWINDOW | WS_EX_TOPMOST,
+        WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
         PCWSTR::from_raw(class_name.as_ptr()),
         PCWSTR::from_raw(class_name.as_ptr()),
-        WS_OVERLAPPEDWINDOW,
-        CW_USEDEFAULT,
-        CW_USEDEFAULT,
-        CW_USEDEFAULT,
-        CW_USEDEFAULT,
+        // CAE-36: no size, so nothing shows up if another program that
+        // looks for the taskbar calls `ShowWindow` on it.
+        WS_POPUP,
+        0,
+        0,
+        0,
+        0,
         None,
         None,
         class.hInstance,
