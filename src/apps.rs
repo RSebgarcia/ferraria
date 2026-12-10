@@ -82,6 +82,30 @@ pub fn de_ventana(hwnd: isize) -> Option<App> {
     Some(app)
 }
 
+/// El programa de un .exe, sin mirar ninguna ventana (CAE-54).
+pub fn de_ruta(ruta: &str) -> Option<App> {
+    if ruta.is_empty() {
+        return None;
+    }
+    let mut cache = CACHE.lock().ok()?;
+    let cache = cache.get_or_insert_with(HashMap::new);
+    if let Some(a) = cache.get(ruta) {
+        return Some(a.clone());
+    }
+    let exe = std::path::Path::new(ruta)
+        .file_stem()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let app = App {
+        clave: ruta.to_string(),
+        navegador: NAVEGADORES.contains(&exe.to_lowercase().as_str()),
+        nombre: descripcion(ruta).unwrap_or(exe),
+        icono: icono(ruta),
+    };
+    cache.insert(ruta.to_string(), app.clone());
+    Some(app)
+}
+
 /// La identidad de la app (AppUserModelID) que la ventana declara, si declara una.
 fn identidad(hwnd: isize) -> Option<String> {
     unsafe {
@@ -152,9 +176,15 @@ pub fn ruta_del_exe(hwnd: HWND) -> Option<String> {
     unsafe {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, &mut pid);
-        if pid == 0 {
-            return None;
-        }
+        ruta_del_proceso(pid)
+    }
+}
+
+pub fn ruta_del_proceso(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return None;
+    }
+    unsafe {
         let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if proc.is_null() {
             return None;

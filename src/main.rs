@@ -7,12 +7,17 @@ mod clima;
 mod config;
 mod estado;
 mod glazewm;
+mod miniatura;
 mod monitores;
 mod pestanas;
+mod red;
 mod sistema;
+mod sonido;
+mod teclado;
 mod tema;
 mod ui_bandeja;
 mod ui_estado;
+mod ui_mini;
 mod ui_tareas;
 mod ventanas;
 mod vertical;
@@ -215,6 +220,7 @@ fn main() -> Result<(), slint::PlatformError> {
     // Las ventanas que maneja GlazeWM, para traerlas al frente a traves de el
     let manejadas = Arc::new(Mutex::new(HashMap::<isize, glazewm::Manejada>::new()));
     let grupos = ui_tareas::Grupos::default();
+    let activas = ui_mini::Activas::default();
     let destinos: Vec<slint::Weak<Barra>> = barras.iter().map(|b| b.as_weak()).collect();
     // true = el aviso vino de GlazeWM (hay que volver a preguntarle); false = de Windows
     let (cambio, avisos) = std::sync::mpsc::channel::<bool>();
@@ -240,7 +246,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let (glaze, usando) = (glaze.clone(), usando_glaze.clone());
         let manejadas = manejadas.clone();
-        let grupos = grupos.clone();
+        let (grupos, activas) = (grupos.clone(), activas.clone());
         std::thread::spawn(move || {
             // Para preguntar la identidad de las apps web (CAE-71)
             unsafe {
@@ -282,7 +288,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                 }
                 let frente = ventanas::activa();
-                let mut nuevos = Vec::new();
+                let (mut nuevos, mut arribas) = (Vec::new(), Vec::new());
                 let por_monitor: Vec<_> = esquinas
                     .iter()
                     .zip(&escalas)
@@ -340,6 +346,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         nuevos.push(grupos_aca);
                         // La ventana activa del monitor: la de mas arriba que no este minimizada
                         let arriba = mias.iter().find(|t| !t.minimizada);
+                        arribas.push(arriba.map(|t| (t.hwnd, t.titulo.clone())));
                         // Si no entran todas, se ven las primeras: lo de abajo no se corre (como en Stellaria)
                         tareas.truncate(if con_tareas {
                             ((libre - 6.0) / 34.0).max(0.0) as usize
@@ -394,6 +401,9 @@ fn main() -> Result<(), slint::PlatformError> {
                     .collect();
                 if let Ok(mut g) = grupos.lock() {
                     *g = nuevos;
+                }
+                if let Ok(mut a) = activas.lock() {
+                    *a = arribas;
                 }
                 let destinos = destinos.clone();
                 let con_glaze = de_glaze.is_some();
@@ -512,8 +522,8 @@ fn main() -> Result<(), slint::PlatformError> {
         cfg.medidas.barra,
     )?;
 
-    // Reloj, clima, estado y apagado (CAE-53)
-    ui_estado::armar(&barras, &bandeja, &mons, &cfg);
+    // Reloj, clima, estado y apagado (CAE-53), con sus minipaneles (CAE-54)
+    let minis = ui_estado::armar(&barras, &bandeja, &mons, &cfg, &activas)?;
 
     // Colores Material You (CAE-49): un hilo mira cada 3 s si cambio el fondo o el tema y, si
     // cambio, calcula la paleta nueva y la aplica a todas las ventanas.
@@ -523,6 +533,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let paneles: Vec<_> = paneles.iter().map(|p| p.as_weak()).collect();
         let globos: Vec<_> = bandeja.iter().map(|g| g.as_weak()).collect();
         let listas: Vec<_> = listas.iter().map(|l| l.as_weak()).collect();
+        let minis: Vec<_> = minis.iter().map(|m| m.as_weak()).collect();
         let ajustes = cfg.tema.clone();
         std::thread::spawn(move || {
             let mut vista = None;
@@ -541,6 +552,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     let realce = p.de("secondaryContainer");
                     let (alerta, terciario) = (p.de("error"), p.de("tertiary"));
                     color_texto.store(empacar(suave), Ordering::Relaxed);
+                    let minis = minis.clone();
                     let (marcos, barras, paneles, globos, listas) = (
                         marcos.clone(),
                         barras.clone(),
@@ -564,15 +576,31 @@ fn main() -> Result<(), slint::PlatformError> {
                             b.set_alerta(alerta);
                             b.set_terciario(terciario);
                         }
-                        for p in paneles.iter().filter_map(|p| p.upgrade()) {
-                            p.set_superficie(sup);
-                            p.set_primario(pri);
-                            p.set_texto(txt);
+                        for q in paneles.iter().filter_map(|q| q.upgrade()) {
+                            q.set_superficie(sup);
+                            q.set_primario(pri);
+                            q.set_texto(txt);
                         }
                         for g in globos.iter().filter_map(|g| g.upgrade()) {
                             g.set_superficie(sup);
                             g.set_primario(pri);
                             g.set_texto(txt);
+                        }
+                        for m in minis.iter().filter_map(|m| m.upgrade()) {
+                            let t = m.global::<TintaMini>();
+                            t.set_superficie(sup);
+                            t.set_contenedor(con);
+                            t.set_contenedor_alto(p.de("surfaceContainerHigh"));
+                            t.set_primario(pri);
+                            t.set_sobre_primario(p.de("onPrimary"));
+                            t.set_secundario(sec);
+                            t.set_terciario(terciario);
+                            t.set_realce(realce);
+                            t.set_sobre_realce(p.de("onSecondaryContainer"));
+                            t.set_alerta(p.de("errorContainer"));
+                            t.set_sobre_alerta(p.de("onErrorContainer"));
+                            t.set_texto(txt);
+                            t.set_texto_suave(suave);
                         }
                         for l in listas.iter().filter_map(|l| l.upgrade()) {
                             l.set_superficie(sup);
@@ -602,6 +630,9 @@ fn main() -> Result<(), slint::PlatformError> {
             let lista = format!("ferraria-tareas-{i}");
             panel_ok &= monitores::ubicar(&lista, Capa::Arriba);
             monitores::mostrar(&lista, false);
+            let mini = ui_mini::titulo(i);
+            panel_ok &= monitores::ubicar(&mini, Capa::Arriba);
+            monitores::mostrar(&mini, false);
             if monitores::ubicar(&format!("ferraria-barra-{i}"), Capa::Arriba) && marco && panel_ok
             {
                 ok += 1;
