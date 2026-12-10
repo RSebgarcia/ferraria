@@ -26,6 +26,11 @@ fn main() -> Result<(), slint::PlatformError> {
     let (cfg, aviso) = config::cargar();
     let mons = monitores::lista();
 
+    // Las ventanas aparecen sin activarse: abrir Ferraria no le saca el teclado a tu programa (CAE-69)
+    slint::BackendSelector::new()
+        .with_winit_window_attributes_hook(|a| a.with_active(false))
+        .select()?;
+
     // Un marco por monitor (CAE-14), del tamano de la pantalla, detras de las ventanas.
     let mut marcos = Vec::new();
     for (i, m) in mons.iter().enumerate() {
