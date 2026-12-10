@@ -6,8 +6,10 @@
 
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use systray_util::{StableId, Systray, SystrayEvent, SystrayIcon, SystrayIconAction};
 use tokio::sync::mpsc;
+use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 
 #[derive(Clone)]
 pub struct Icono {
@@ -20,6 +22,25 @@ pub struct Icono {
     /// El texto de ayuda completo, como el que muestra Windows al pasar el mouse.
     pub texto: String,
     pub imagen: Option<SharedPixelBuffer<Rgba8Pixel>>,
+    /// La ventana que lo puso y su proceso, para saber si el programa sigue abierto.
+    dueno: Option<(isize, u32)>,
+}
+
+/// El proceso de una ventana (0 si ya no existe).
+fn proceso(ventana: isize) -> u32 {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(ventana as _, &mut pid) };
+    pid
+}
+
+impl Icono {
+    /// No todos avisan que sacan su icono (CAE-76): no lo hace uno que se cierra de golpe, ni Wallpaper
+    /// Engine, que con cada bandeja que arranca cambia de ventana y pone otro. Se compara tambien el
+    /// proceso porque Windows reusa los numeros de ventana.
+    fn vive(&self) -> bool {
+        self.dueno
+            .is_none_or(|(v, pid)| pid != 0 && proceso(v) == pid)
+    }
 }
 
 /// Lo mismo que la bandeja de Windows le manda a un icono.
@@ -40,15 +61,29 @@ pub fn arrancar(
 ) -> mpsc::UnboundedSender<Accion> {
     let (tx, mut rx) = mpsc::unbounded_channel::<Accion>();
     std::thread::spawn(move || {
-        let Ok(rt) = tokio::runtime::Builder::new_current_thread().build() else {
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+        else {
             return;
         };
         rt.block_on(async move {
             let Ok(mut bandeja) = Systray::new() else {
                 return;
             };
+            let mut repaso = tokio::time::interval(Duration::from_secs(2));
             loop {
                 tokio::select! {
+                    _ = repaso.tick() => {
+                        let Ok(mut lista) = iconos.lock() else { continue };
+                        let antes = lista.len();
+                        lista.retain(Icono::vive);
+                        let cambio = lista.len() != antes;
+                        drop(lista);
+                        if cambio {
+                            aviso();
+                        }
+                    }
                     ev = bandeja.events() => {
                         let Some(ev) = ev else { break };
                         if let Ok(mut lista) = iconos.lock() {
@@ -119,6 +154,7 @@ fn convertir(i: &SystrayIcon) -> Icono {
         format!("n:{}", nombre.to_lowercase())
     };
     Icono {
+        dueno: i.window_handle.map(|v| (v, proceso(v))),
         id: i.stable_id.to_string(),
         clave,
         texto: i.tooltip.trim().to_string(),
