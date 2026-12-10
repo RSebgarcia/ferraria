@@ -39,7 +39,8 @@ Ferraria es software libre bajo la **GPL-3.0** (archivo `LICENSE`).
 
 - **Diseño:** sigue de cerca a [Stellaria](https://github.com/SMIDR76/stellaria-windows) (GPL-3.0), que a
   su vez viene de [caelestia-dots](https://github.com/caelestia-dots/shell) (GPL-3.0).
-- **Bandeja del sistema:** [systray-util](https://github.com/glzr-io/systray-util) de glzr (MIT).
+- **Bandeja del sistema:** [systray-util](https://github.com/glzr-io/systray-util) de glzr (MIT),
+  con un arreglo propio en `vendor/systray-util` (CAE-68).
 - **Tipografías**, incluidas en `ui/fuentes/` como instancias fijas de las fuentes variables que trae
   Stellaria (generadas con fontTools):
   - Google Sans Flex, © 2015 Google LLC, SIL Open Font License 1.1 (`ui/fuentes/OFL.txt`).

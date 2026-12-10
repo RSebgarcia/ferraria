@@ -27,6 +27,10 @@ windows-sys = { version = "0.59", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
+# La copia de vendor/ arregla el choque con Zebar y Stellaria (CAE-68)
+[patch.crates-io]
+systray-util = { path = "vendor/systray-util" }
+
 [features]
 # Modo edicion (CAE-10): la interfaz se lee de ui/*.slint mientras corre y se recarga al guardar.
 # Se usa con .\scripts\editar.ps1; la version normal queda compilada (mas rapida y liviana).
