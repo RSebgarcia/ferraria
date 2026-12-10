@@ -4597,8 +4597,6 @@ dependencies = [
 [[package]]
 name = "systray-util"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "988063a25f37b77024a34a00047c4377a32d861626192c77c6fff0ae377b31a4"
 dependencies = [
  "image",
  "serde",
