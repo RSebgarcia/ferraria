@@ -33,6 +33,8 @@ pub struct Config {
     pub tablero: Tablero,
     #[serde(default)]
     pub lanzador: Lanzador,
+    #[serde(default)]
+    pub windows: DeWindows,
     /// Colores Material You (CAE-49). Si falta la seccion, valen los de Stellaria.
     #[serde(default)]
     pub tema: crate::tema::Ajustes,
@@ -53,6 +55,21 @@ pub struct Medidas {
 
 fn radio_cajones() -> f32 {
     25.0
+}
+
+/// La barra de tareas de Windows (CAE-61).
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct DeWindows {
+    pub esconder_barra: bool,
+}
+
+impl Default for DeWindows {
+    fn default() -> Self {
+        DeWindows {
+            esconder_barra: true,
+        }
+    }
 }
 
 #[derive(Deserialize)]

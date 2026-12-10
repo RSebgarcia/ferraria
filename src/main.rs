@@ -6,9 +6,11 @@ mod apps;
 mod atajos;
 mod avisos;
 mod bandeja;
+mod barra_windows;
 mod bordes;
 mod brillo;
 mod clima;
+mod completa;
 mod config;
 mod emojis;
 mod equipo;
@@ -61,6 +63,11 @@ use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
+    // Cuidar o devolver la barra de Windows (CAE-61)
+    if barra_windows::recado() {
+        return Ok(());
+    }
+    let pedido = barra_windows::presentarse();
     let inicio = Instant::now();
     // Si se reinicio desde los ajustes (CAE-60), la de antes tiene que soltar todo primero
     let pagina = ui_ajustes::esperar_a_la_anterior();
@@ -564,6 +571,8 @@ fn main() -> Result<(), slint::PlatformError> {
     // La ventana de ajustes (CAE-60)
     let ventana = ui_ajustes::armar(&mons, &cfg, a_sistema.clone(), &barras)?;
     bordes::arrancar(mons.clone(), cfg.medidas);
+    completa::arrancar(mons.clone());
+    barra_windows::arrancar(pedido);
     // El tablero (CAE-57)
     let tablero = ui_tablero::armar(&mons, &cfg)?;
     // El lanzador (CAE-58)

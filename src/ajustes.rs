@@ -29,12 +29,13 @@ pub enum Opcion {
     Letras,
     TeclaWin,
     Plegar,
+    BarraWindows,
 }
 
 use Opcion::*;
 
 /// Cada una con el nombre con que se guarda, en el orden del enum.
-const TODAS: [(Opcion, &str); 17] = [
+const TODAS: [(Opcion, &str); 18] = [
     (Animaciones, "animaciones"),
     (Isla, "isla"),
     (Esquina, "esquina"),
@@ -52,6 +53,7 @@ const TODAS: [(Opcion, &str); 17] = [
     (Letras, "letras"),
     (TeclaWin, "tecla_win"),
     (Plegar, "plegar"),
+    (BarraWindows, "barra_windows"),
 ];
 
 static VALORES: [AtomicBool; TODAS.len()] = [const { AtomicBool::new(true) }; TODAS.len()];
@@ -116,6 +118,7 @@ fn campo(c: &mut Config, o: Opcion) -> &mut bool {
         Letras => &mut c.tablero.letras,
         TeclaWin => &mut c.lanzador.tecla_win,
         Plegar => &mut c.barra.plegar,
+        BarraWindows => &mut c.windows.esconder_barra,
     }
 }
 
