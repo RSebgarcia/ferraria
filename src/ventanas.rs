@@ -23,16 +23,18 @@ use windows_sys::Win32::System::Registry::{
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
     VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_LWIN, VK_MENU, VK_RIGHT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW,
-    GetWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, PostMessageW, SetForegroundWindow, ShowWindow, GA_ROOT, GWL_EXSTYLE, GW_OWNER,
-    MSG, SW_RESTORE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WS_EX_APPWINDOW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
+    IsWindow, IsWindowVisible, IsZoomed, PostMessageW, SetForegroundWindow, ShowWindow, GA_ROOT,
+    GWL_EXSTYLE, GW_OWNER, MSG, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SW_RESTORE,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW,
 };
 
 const CLAVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
@@ -279,6 +281,38 @@ pub fn tareas() -> Vec<Tarea> {
 /// Si la ventana sigue abierta, aunque no se vea (por ejemplo, en otro escritorio).
 pub fn existe(hwnd: isize) -> bool {
     unsafe { IsWindow(hwnd as HWND) != 0 }
+}
+
+/// Si estaba maximizada y GlazeWM la recorto al empezar a manejarla (CAE-70): pasa cuando hay bordes
+/// reservados, porque para GlazeWM solo esta maximizada la que cubre el monitor entero. Se la reconoce
+/// por la esquina: una maximizada empieza afuera del area util, corrida el grosor de su borde.
+pub fn recortada(hwnd: isize) -> bool {
+    let h = hwnd as HWND;
+    unsafe {
+        if IsZoomed(h) != 0 || IsIconic(h) != 0 {
+            return false;
+        }
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        let mut r: RECT = zeroed();
+        if GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi) == 0
+            || GetWindowRect(h, &mut r) == 0
+        {
+            return false;
+        }
+        let ppp = GetDpiForWindow(h);
+        let borde = GetSystemMetricsForDpi(SM_CXSIZEFRAME, ppp)
+            + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, ppp);
+        borde > 0 && r.left == mi.rcWork.left - borde && r.top == mi.rcWork.top - borde
+    }
+}
+
+pub fn maximizada(hwnd: isize) -> bool {
+    unsafe { IsZoomed(hwnd as HWND) != 0 }
+}
+
+pub fn minimizada(hwnd: isize) -> bool {
+    unsafe { IsIconic(hwnd as HWND) != 0 }
 }
 
 /// La ventana que tiene el teclado.

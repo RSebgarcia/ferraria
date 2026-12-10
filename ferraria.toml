@@ -21,12 +21,16 @@ orden = ["logo", "espacios", "tareas", "app", "|", "bandeja"]
 [movimiento]
 animaciones = true
 
-# GlazeWM (CAE-18): de aca se lee y se cambia el modo Mosaico / Flotantes
+# GlazeWM: los espacios de cada monitor (CAE-70) y el modo Mosaico / Flotantes (CAE-18)
 [glazewm]
 cli    = 'C:\Program Files\glzr.io\GlazeWM\cli\glazewm.exe'
-config = '%USERPROFILE%\.glzr\glazewm\config.yaml'
-# Los espacios que se ven en la barra (CAE-19), con el nombre que tienen en GlazeWM
-espacios = ['1', '2', '3', '4', '5']
+config = '%USERPROFILE%\.glzr\glazewm\ferraria.yaml'  # si no existe, se crea con el glazewm.yaml de Ferraria
+abrir  = true   # abrir GlazeWM junto con Ferraria. false = escritorios de Windows, que cambian en todos los monitores
+# Los espacios que muestra la barra de cada monitor, de izquierda a derecha, con su nombre en GlazeWM
+espacios = [
+  ['6', '7', '8', '9', '10'],
+  ['1', '2', '3', '4', '5'],
+]
 
 # Colores Material You (CAE-49), como en Stellaria: salen del fondo de pantalla (con Wallpaper
 # Engine, de la vista previa del fondo que se ve) y cambian solos cuando cambia el fondo.
