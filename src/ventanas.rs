@@ -13,7 +13,9 @@ use std::ptr::null_mut;
 use std::sync::mpsc::Sender;
 use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT, TRUE};
-use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows_sys::Win32::Graphics::Dwm::{
+    DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+};
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
@@ -32,10 +34,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW,
     GetWindow, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextW,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW,
-    SetForegroundWindow, SetWindowPlacement, ShowWindow, GA_ROOT, GWL_EXSTYLE, GW_OWNER, MSG,
-    SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SW_RESTORE, SW_SHOWMINNOACTIVE, WINDOWPLACEMENT,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WPF_ASYNCWINDOWPLACEMENT,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindow, ShowWindowAsync, GA_ROOT,
+    GWL_EXSTYLE, GW_OWNER, MSG, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SWP_ASYNCWINDOWPOS,
+    SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE,
+    WINDOWPLACEMENT, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE,
+    WPF_ASYNCWINDOWPLACEMENT, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 const CLAVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
@@ -349,6 +352,76 @@ pub fn cerrar(hwnd: isize) {
     unsafe {
         PostMessageW(hwnd as HWND, WM_CLOSE, 0, 0);
     }
+}
+
+pub fn minimizar(hwnd: isize) {
+    // "Async": una ventana colgada no nos cuelga
+    unsafe {
+        ShowWindowAsync(hwnd as HWND, SW_MINIMIZE);
+    }
+}
+
+/// La maximiza o, si ya lo esta, la vuelve a su tamano.
+pub fn alternar_maximizada(hwnd: isize) {
+    let como = if maximizada(hwnd) {
+        SW_RESTORE
+    } else {
+        SW_MAXIMIZE
+    };
+    unsafe {
+        ShowWindowAsync(hwnd as HWND, como);
+    }
+}
+
+/// La manda a la mitad izquierda o derecha de su monitor (CAE-54).
+pub fn acoplar(hwnd: isize, izquierda: bool) {
+    std::thread::spawn(move || unsafe {
+        let h = hwnd as HWND;
+        if IsZoomed(h) != 0 {
+            ShowWindowAsync(h, SW_RESTORE);
+            for _ in 0..20 {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                if IsZoomed(h) == 0 {
+                    break;
+                }
+            }
+        }
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        let (mut r, mut v): (RECT, RECT) = (zeroed(), zeroed());
+        if GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi) == 0
+            || GetWindowRect(h, &mut r) == 0
+        {
+            return;
+        }
+        // Las ventanas tienen un borde invisible: se lo compensa para que lo visible llegue justo
+        let visible = DwmGetWindowAttribute(
+            h,
+            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+            (&mut v as *mut RECT).cast(),
+            size_of::<RECT>() as u32,
+        );
+        if visible != 0 {
+            v = r;
+        }
+        let t = mi.rcWork;
+        let medio = (t.left + t.right) / 2;
+        let (de, a) = if izquierda {
+            (t.left, medio)
+        } else {
+            (medio, t.right)
+        };
+        let (x, y) = (de - (v.left - r.left), t.top - (v.top - r.top));
+        SetWindowPos(
+            h,
+            null_mut(),
+            x,
+            y,
+            a + (r.right - v.right) - x,
+            t.bottom + (r.bottom - v.bottom) - y,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+        );
+    });
 }
 
 /// Si esta minimizada, cambia la pantalla donde va a reaparecer (CAE-75): Windows se acuerda de la

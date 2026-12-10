@@ -4,7 +4,7 @@
 use crate::config::Config;
 use crate::monitores::Monitor;
 use crate::sistema::{self, Item, Orden, Tono};
-use crate::{clima, ui_bandeja, Barra, IconoEstado, PanelBandeja};
+use crate::{clima, ui_bandeja, ui_mini, Barra, IconoEstado, PanelBandeja, PanelMini};
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 
 fn a_slint(i: &Item) -> IconoEstado {
@@ -41,12 +41,24 @@ fn pintar_items(b: &Barra, items: &[Item]) {
 }
 
 /// `globos` son los de la bandeja: el mismo tooltip sirve para todo lo de abajo.
-pub fn armar(barras: &[Barra], globos: &[PanelBandeja], mons: &[Monitor], cfg: &Config) {
+pub fn armar(
+    barras: &[Barra],
+    globos: &[PanelBandeja],
+    mons: &[Monitor],
+    cfg: &Config,
+    activas: &ui_mini::Activas,
+) -> Result<Vec<PanelMini>, slint::PlatformError> {
+    let minis = ui_mini::crear(mons, cfg)?;
     let todas: Vec<Weak<Barra>> = barras.iter().map(|b| b.as_weak()).collect();
 
     let t = todas.clone();
+    let paneles: Vec<Weak<PanelMini>> = minis.iter().map(|p| p.as_weak()).collect();
     let tx = sistema::arrancar(cfg.barra.estado.clone(), cfg.barra.segundos, move |v| {
         let t = t.clone();
+        let panel = v
+            .detalle
+            .as_ref()
+            .and_then(|(i, _)| paneles.get(*i).cloned());
         let _ = slint::invoke_from_event_loop(move || {
             for b in t.iter().filter_map(|b| b.upgrade()) {
                 b.set_horas(v.horas.as_str().into());
@@ -54,6 +66,9 @@ pub fn armar(barras: &[Barra], globos: &[PanelBandeja], mons: &[Monitor], cfg: &
                 b.set_segundos(v.segundos.as_str().into());
                 b.set_fecha(v.fecha.as_str().into());
                 pintar_items(&b, &v.items);
+            }
+            if let (Some(p), Some((_, d))) = (panel.and_then(|p| p.upgrade()), v.detalle) {
+                ui_mini::pintar(&p, d);
             }
         });
     });
@@ -108,4 +123,6 @@ pub fn armar(barras: &[Barra], globos: &[PanelBandeja], mons: &[Monitor], cfg: &
         b.on_reloj_clic(|| sistema::abrir("ms-actioncenter:"));
         b.on_apagar(sistema::cuadro_de_apagado);
     }
+    ui_mini::conectar(barras, &minis, mons, cfg, &tx, activas);
+    Ok(minis)
 }

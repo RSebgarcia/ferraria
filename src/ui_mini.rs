@@ -1,0 +1,441 @@
+//! Los minipaneles de la barra (CAE-54): al pasar el mouse por el volumen, la red, el teclado o la ventana
+//! activa, sale un cajon con sus datos y acciones. Los datos los lee `sistema`, y solo mientras se miran.
+
+use crate::config::Config;
+use crate::miniatura::Miniatura;
+use crate::monitores::{self, Monitor};
+use crate::sistema::{self, Detalle, Mirada, Orden};
+use crate::sonido::{Nivel, Opcion};
+use crate::ui_tareas::Lugar;
+use crate::{apps, red, ventanas, AppMini, Barra, DatoMini, OpcionMini, PanelMini};
+use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// La ventana activa de cada monitor, con su titulo.
+pub type Activas = Arc<Mutex<Vec<Option<(isize, String)>>>>;
+
+pub fn crear(mons: &[Monitor], cfg: &Config) -> Result<Vec<PanelMini>, slint::PlatformError> {
+    mons.iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let p = PanelMini::new()?;
+            p.set_nombre(titulo(i).into());
+            p.set_radio(cfg.medidas.cajones);
+            p.set_animar(cfg.movimiento.animaciones);
+            p.window()
+                .set_position(slint::PhysicalPosition::new(m.x, m.y));
+            p.show()?;
+            Ok(p)
+        })
+        .collect()
+}
+
+pub fn titulo(i: usize) -> String {
+    format!("ferraria-mini-{i}")
+}
+
+/// Cambia solo los renglones que cambiaron: rehacer la lista cortaria el arrastre de un deslizador.
+fn poner<T: Clone + PartialEq + 'static>(
+    ahora: ModelRc<T>,
+    nuevos: Vec<T>,
+    cambiar: impl FnOnce(ModelRc<T>),
+) {
+    if ahora.row_count() != nuevos.len() {
+        return cambiar(ModelRc::new(VecModel::from(nuevos)));
+    }
+    for (i, n) in nuevos.into_iter().enumerate() {
+        if ahora.row_data(i).as_ref() != Some(&n) {
+            ahora.set_row_data(i, n);
+        }
+    }
+}
+
+/// Pone en el panel lo que leyo `sistema` y le avisa que llego.
+pub fn pintar(p: &PanelMini, d: Detalle) {
+    let tipo = match d {
+        Detalle::Sonido(d) => {
+            let nada: Nivel = Default::default();
+            let s = d.salida.as_ref().unwrap_or(&nada);
+            p.set_volumen_icono(sistema::icono_volumen(s.1, s.2).into());
+            p.set_volumen(s.1);
+            p.set_mudo(s.2);
+            p.set_mic_mudo(d.entrada.is_some_and(|e| e.2));
+            p.set_volumen_texto(match (&d.salida, s.2) {
+                (None, _) => "—".into(),
+                (_, true) => "Muted".into(),
+                _ => format!("{} %", s.1).into(),
+            });
+            poner(p.get_salidas(), aparatos(d.salidas, false), |m| {
+                p.set_salidas(m)
+            });
+            poner(p.get_entradas(), aparatos(d.entradas, true), |m| {
+                p.set_entradas(m)
+            });
+            // Los iconos no cambian: si el programa ya estaba, queda el que tiene
+            let antes: Vec<AppMini> = p.get_apps().iter().collect();
+            let todas = d
+                .apps
+                .into_iter()
+                .map(|a| AppMini {
+                    icono: match antes.iter().find(|v| v.id == a.ruta.as_str()) {
+                        Some(v) => v.icono.clone(),
+                        None => apps::de_ruta(&a.ruta)
+                            .and_then(|x| x.icono)
+                            .map(Image::from_rgba8)
+                            .unwrap_or_default(),
+                    },
+                    id: a.ruta.into(),
+                    nombre: a.nombre.into(),
+                    volumen: a.volumen,
+                    mudo: a.mudo,
+                })
+                .collect();
+            poner(p.get_apps(), todas, |m| p.set_apps(m));
+            "volumen"
+        }
+        Detalle::Red(d) => {
+            p.set_red_icono(
+                match d.tipo {
+                    None => "\u{e1da}",
+                    Some(red::Tipo::Cable) => "\u{eb2f}",
+                    Some(red::Tipo::Vpn) => "\u{e62f}",
+                    Some(red::Tipo::Wifi(_)) => "\u{e63e}",
+                }
+                .into(),
+            );
+            let sin = d.tipo.is_none();
+            p.set_red_nombre(if sin {
+                "Offline".into()
+            } else {
+                d.nombre.into()
+            });
+            let datos = if sin {
+                vec![("Status".to_string(), "No connection".to_string())]
+            } else {
+                d.datos
+            };
+            let datos = datos
+                .into_iter()
+                .map(|(q, v)| DatoMini {
+                    que: q.into(),
+                    valor: v.into(),
+                })
+                .collect();
+            poner(p.get_red_datos(), datos, |m| p.set_red_datos(m));
+            let o = |s: String| if s.is_empty() { "—".to_string() } else { s };
+            p.set_red_baja(o(d.baja).into());
+            p.set_red_sube(o(d.sube).into());
+            "red"
+        }
+        Detalle::Teclado(d) => {
+            let todos = d
+                .into_iter()
+                .map(|t| OpcionMini {
+                    id: t.id.to_string().into(),
+                    icono: "\u{e312}".into(),
+                    titulo: t.nombre.into(),
+                    detalle: t.idioma.into(),
+                    elegida: t.elegida,
+                })
+                .collect();
+            poner(p.get_teclados(), todos, |m| p.set_teclados(m));
+            "teclado"
+        }
+    };
+    p.invoke_llego(tipo.into());
+}
+
+fn aparatos(lista: Vec<Opcion>, entrada: bool) -> Vec<OpcionMini> {
+    lista
+        .into_iter()
+        .map(|o| OpcionMini {
+            icono: if entrada {
+                "\u{e029}"
+            } else {
+                icono_salida(&o.nombre)
+            }
+            .into(),
+            id: o.id.into(),
+            titulo: o.nombre.into(),
+            detalle: Default::default(),
+            elegida: o.elegida,
+        })
+        .collect()
+}
+
+/// Por el nombre: auriculares, pantalla, salida digital o parlante.
+fn icono_salida(nombre: &str) -> &'static str {
+    let n = nombre.to_lowercase();
+    let tiene = |l: &[&str]| l.iter().any(|x| n.contains(x));
+    if tiene(&["headset", "headphone", "auricular", "casco"]) {
+        "\u{f01f}"
+    } else if tiene(&["hdmi", "nvidia", "display"]) {
+        "\u{e63b}"
+    } else if tiene(&["digital", "spdif", "optic", "óptic"]) {
+        "\u{e8c2}"
+    } else {
+        "\u{e32d}"
+    }
+}
+
+/// El minipanel de un monitor.
+struct Mini {
+    panel: Weak<PanelMini>,
+    indice: usize,
+    lugar: Lugar,
+    tx: Sender<Orden>,
+    activas: Activas,
+    /// El icono que tiene el mouse encima ("" ninguno), y si esta sobre el cajon.
+    icono: RefCell<String>,
+    en_cajon: Cell<bool>,
+    /// Lo que se pidio ("" = cerrado) y la altura de su icono.
+    tipo: RefCell<String>,
+    y: Cell<f32>,
+    /// La ventana que se mira y su vista previa.
+    ventana: Cell<isize>,
+    previa: RefCell<Option<Miniatura>>,
+    espera: slint::Timer,
+}
+
+impl Mini {
+    fn despues(self: &Rc<Self>, ms: u64, hacer: impl Fn(&Rc<Self>) + 'static) {
+        let yo = self.clone();
+        self.espera.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_millis(ms),
+            move || hacer(&yo),
+        );
+    }
+
+    fn adentro(&self) -> bool {
+        self.en_cajon.get() || !self.icono.borrow().is_empty()
+    }
+
+    fn sobre_icono(self: &Rc<Self>, clave: &str, sobre: bool, y: f32) {
+        if sobre {
+            *self.icono.borrow_mut() = clave.into();
+            let clave = clave.to_string();
+            // Un respiro: cruzar la barra con el mouse no abre todo a su paso
+            self.despues(120, move |yo| {
+                yo.y.set(y);
+                yo.pedir(&clave);
+            });
+        } else if *self.icono.borrow() == clave {
+            // Al pasar de un icono a otro, la salida del primero puede llegar despues
+            self.icono.borrow_mut().clear();
+            if !self.en_cajon.get() {
+                self.quizas_cerrar();
+            }
+        }
+    }
+
+    fn sobre_cajon(self: &Rc<Self>, v: bool) {
+        self.en_cajon.set(v);
+        // Si ya se esta cerrando, sigue
+        if self.tipo.borrow().is_empty() {
+            return;
+        }
+        if v {
+            self.espera.stop();
+        } else if !self.adentro() {
+            self.quizas_cerrar();
+        }
+    }
+
+    /// El mouse se fue: se cierra si no vuelve enseguida.
+    fn quizas_cerrar(self: &Rc<Self>) {
+        self.despues(250, |yo| {
+            if yo.panel.upgrade().is_some_and(|p| p.get_tirando()) {
+                yo.quizas_cerrar();
+            } else {
+                yo.cerrar();
+            }
+        });
+    }
+
+    fn pedir(self: &Rc<Self>, tipo: &str) {
+        *self.tipo.borrow_mut() = tipo.into();
+        let mirada = match tipo {
+            "volumen" => Mirada::Sonido,
+            "red" => Mirada::Red,
+            "teclado" => Mirada::Teclado,
+            _ => {
+                let _ = self.tx.send(Orden::Mirar(None));
+                return self.pedir_ventana();
+            }
+        };
+        let _ = self.tx.send(Orden::Mirar(Some((self.indice, mirada))));
+    }
+
+    fn pedir_ventana(self: &Rc<Self>) {
+        let activa = self
+            .activas
+            .lock()
+            .ok()
+            .and_then(|a| a.get(self.indice)?.clone());
+        let (Some(p), Some((hwnd, titulo_v))) = (self.panel.upgrade(), activa) else {
+            return self.cerrar();
+        };
+        let app = apps::de_ventana(hwnd);
+        self.ventana.set(hwnd);
+        p.set_ventana_titulo(titulo_v.into());
+        p.set_ventana_maximizada(ventanas::maximizada(hwnd));
+        let (nombre, icono) = app.map(|a| (a.nombre, a.icono)).unwrap_or_default();
+        p.set_ventana_programa(nombre.into());
+        p.set_ventana_icono(icono.map(Image::from_rgba8).unwrap_or_default());
+        *self.previa.borrow_mut() =
+            Miniatura::nueva(monitores::ventana(&titulo(self.indice)), hwnd);
+        self.llego("ventana");
+        self.mover_previa();
+    }
+
+    /// La vista previa acompana al cajon mientras sale.
+    fn mover_previa(&self) {
+        if let (Some(p), Some(m)) = (self.panel.upgrade(), &*self.previa.borrow()) {
+            let k = self.lugar.m.escala;
+            let (x, y) = (p.get_previa_x() * k, p.get_previa_y() * k);
+            // El recuadro mide 360 x 225; 8 px de aire para que se vean sus esquinas redondas
+            let a = 8.0 * k;
+            let caja = (x + a, y + a, 360.0 * k - 2.0 * a, 225.0 * k - 2.0 * a);
+            m.poner(caja, p.get_previa_opacidad());
+        }
+    }
+
+    /// Ya estan los datos: si el mouse sigue ahi, se muestra.
+    fn llego(self: &Rc<Self>, tipo: &str) {
+        let Some(p) = self.panel.upgrade() else {
+            return;
+        };
+        let ya = p.get_abierto() && p.get_tipo() == tipo;
+        if *self.tipo.borrow() != tipo || ya || !self.adentro() {
+            return;
+        }
+        if tipo != "ventana" {
+            self.previa.borrow_mut().take();
+        }
+        p.set_tipo(tipo.into());
+        // Un cuadro, para que Slint mida el contenido nuevo
+        self.despues(16, |yo| {
+            yo.acomodar();
+            monitores::mostrar(&titulo(yo.indice), true);
+            if let Some(p) = yo.panel.upgrade() {
+                p.set_abierto(true);
+            }
+        });
+    }
+
+    fn acomodar(&self) {
+        if let Some(p) = self.panel.upgrade() {
+            self.lugar
+                .poner(p.window(), p.get_ancho(), p.get_alto(), self.y.get());
+        }
+    }
+
+    fn cerrar(self: &Rc<Self>) {
+        self.tipo.borrow_mut().clear();
+        let _ = self.tx.send(Orden::Mirar(None));
+        if let Some(p) = self.panel.upgrade() {
+            p.set_abierto(false);
+        }
+        // El cajon tarda 350 ms en esconderse; recien ahi se va la ventana
+        self.despues(360, |yo| {
+            yo.previa.borrow_mut().take();
+            yo.en_cajon.set(false);
+            monitores::mostrar(&titulo(yo.indice), false);
+        });
+    }
+
+    fn en_ventana(self: &Rc<Self>, que: &str) {
+        let h = self.ventana.get();
+        match que {
+            "izq" => ventanas::acoplar(h, true),
+            "der" => ventanas::acoplar(h, false),
+            "min" => ventanas::minimizar(h),
+            "max" => ventanas::alternar_maximizada(h),
+            _ => {
+                ventanas::cerrar(h);
+                return self.cerrar();
+            }
+        }
+        // Cuando la ventana termina de cambiar, se muestra como quedo (o la que quedo arriba)
+        let yo = self.clone();
+        slint::Timer::single_shot(Duration::from_millis(500), move || {
+            if *yo.tipo.borrow() == "ventana" {
+                yo.pedir_ventana();
+            }
+        });
+    }
+}
+
+pub fn conectar(
+    barras: &[Barra],
+    paneles: &[PanelMini],
+    mons: &[Monitor],
+    cfg: &Config,
+    tx: &Sender<Orden>,
+    activas: &Activas,
+) {
+    for (i, (b, p)) in barras.iter().zip(paneles).enumerate() {
+        let mini = Rc::new(Mini {
+            panel: p.as_weak(),
+            indice: i,
+            lugar: Lugar::nuevo(mons[i], cfg),
+            tx: tx.clone(),
+            activas: activas.clone(),
+            icono: RefCell::default(),
+            en_cajon: Cell::new(false),
+            tipo: RefCell::default(),
+            y: Cell::new(0.0),
+            ventana: Cell::new(0),
+            previa: RefCell::default(),
+            espera: slint::Timer::default(),
+        });
+        let m = mini.clone();
+        b.on_mini_encima(move |clave, sobre, y| m.sobre_icono(&clave, sobre, y));
+        let m = mini.clone();
+        p.on_encima(move |v| m.sobre_cajon(v));
+        let m = mini.clone();
+        p.on_llego(move |tipo| m.llego(&tipo));
+        let m = mini.clone();
+        p.on_alto_cambio(move || {
+            if !m.tipo.borrow().is_empty() {
+                m.acomodar();
+            }
+        });
+        let m = mini.clone();
+        p.on_previa_movio(move || m.mover_previa());
+        let m = mini.clone();
+        p.on_ventana_hacer(move |que| m.en_ventana(&que));
+        let m = mini.clone();
+        p.on_ajustes(move || {
+            sistema::abrir(match m.tipo.borrow().as_str() {
+                "volumen" => "ms-settings:sound",
+                "red" => "ms-settings:network-status",
+                _ => "ms-settings:regionlanguage",
+            });
+            m.cerrar();
+        });
+
+        let t = tx.clone();
+        p.on_poner_volumen(move |v| drop(t.send(Orden::Poner(v))));
+        let t = tx.clone();
+        p.on_silenciar(move || drop(t.send(Orden::SilenciarSalida)));
+        let t = tx.clone();
+        p.on_silenciar_mic(move || drop(t.send(Orden::SilenciarMicrofono)));
+        let t = tx.clone();
+        p.on_elegir_aparato(move |id| drop(t.send(Orden::Elegir(id.into()))));
+        let t = tx.clone();
+        p.on_poner_app(move |id, v| drop(t.send(Orden::PonerApp(id.into(), v))));
+        let t = tx.clone();
+        p.on_silenciar_app(move |id| drop(t.send(Orden::SilenciarApp(id.into()))));
+        p.on_elegir_teclado(move |id| {
+            if let Ok(id) = id.parse() {
+                crate::teclado::elegir(id);
+            }
+        });
+    }
+}

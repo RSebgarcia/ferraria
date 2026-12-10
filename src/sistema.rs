@@ -2,22 +2,14 @@
 //! red y notificaciones. Un solo hilo lee todo, y solo lo que la barra muestra; avisa cuando algo cambio.
 //! El volumen no se consulta a cada rato: Windows avisa cada cambio.
 
+use crate::red::{self, Tipo};
+use crate::sonido::{self, Nivel, Sonido};
+use crate::teclado;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
-use windows::core::{implement, GUID, PCWSTR};
 use windows::Devices::Radios::{Radio, RadioKind, RadioState};
-use windows::Networking::Connectivity::NetworkInformation;
-use windows::Win32::Foundation::PROPERTYKEY;
-use windows::Win32::Media::Audio::Endpoints::{
-    IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
-};
-use windows::Win32::Media::Audio::{
-    eCapture, eMultimedia, eRender, EDataFlow, ERole, IMMDeviceEnumerator, IMMNotificationClient,
-    IMMNotificationClient_Impl, MMDeviceEnumerator, AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE,
-};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED,
-    STGM_READ,
 };
 use windows::Win32::UI::Shell::{IShellDispatch, Shell};
 use windows::UI::Notifications::Management::{
@@ -25,15 +17,11 @@ use windows::UI::Notifications::Management::{
 };
 use windows::UI::Notifications::NotificationKinds;
 use windows_sys::Win32::Foundation::SYSTEMTIME;
-use windows_sys::Win32::Globalization::LCIDToLocaleName;
-use windows_sys::Win32::NetworkManagement::IpHelper::{GetBestInterface, GetIfEntry2, MIB_IF_ROW2};
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, GetKeyboardLayout, VK_CAPITAL};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CAPITAL};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowThreadProcessId, SW_SHOWNORMAL,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 /// El color de un icono: como los de Stellaria.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -68,6 +56,23 @@ pub struct Vista {
     pub segundos: String,
     pub fecha: String,
     pub items: Vec<Item>,
+    /// Lo que se esta mirando en un minipanel (CAE-54), y en que monitor
+    pub detalle: Option<(usize, Detalle)>,
+}
+
+/// Que se mira en un minipanel.
+#[derive(Clone, Copy)]
+pub enum Mirada {
+    Sonido,
+    Red,
+    Teclado,
+}
+
+#[derive(Clone, PartialEq)]
+pub enum Detalle {
+    Sonido(sonido::Detalle),
+    Red(red::Detalle),
+    Teclado(Vec<teclado::Distribucion>),
 }
 
 pub enum Orden {
@@ -79,6 +84,15 @@ pub enum Orden {
     SilenciarMicrofono,
     /// Sumarle al volumen (puede ser negativo), en puntos de 0 a 100
     Subir(i32),
+    /// Poner el volumen en ese punto, de 0 a 100
+    Poner(i32),
+    /// Lo mismo con un programa, por la ruta de su .exe
+    PonerApp(String, i32),
+    SilenciarApp(String),
+    /// Usar esa salida o entrada, por su id
+    Elegir(String),
+    /// Se abrio un minipanel en ese monitor; None = se cerro
+    Mirar(Option<(usize, Mirada)>),
     /// Las notificaciones de hasta ahora ya se vieron
     AvisosVistos,
 }
@@ -98,7 +112,9 @@ pub fn arrancar(
         let tiene = |p: &str| partes.iter().any(|x| x == p);
         let mut sonido = (tiene("volumen") || tiene("microfono")).then(|| Sonido::nuevo(avisos));
         let mut vista = Vista::default();
-        let mut layout = String::new();
+        let mut layout = 0;
+        let mut mirando: Option<(usize, Mirada)> = None;
+        let mut medidor = red::Medidor::default();
         let (mut red, mut bateria, mut bluetooth, mut sin_ver) = (
             item("red", "\u{e1da}", "Offline".into()),
             None,
@@ -129,7 +145,7 @@ pub fn arrancar(
                 sin_ver = leer_avisos(vistos);
             }
             // Las consolas no informan su distribucion: queda la ultima conocida
-            if let Some(l) = distribucion() {
+            if let Some(l) = teclado::actual() {
                 layout = l;
             }
             let t = ahora();
@@ -146,7 +162,7 @@ pub fn arrancar(
                     .iter()
                     .filter_map(|p| {
                         Some(match p.as_str() {
-                            "teclado" => teclado(&layout),
+                            "teclado" => item_teclado(&teclado::idioma(layout)),
                             "mayus" => Item {
                                 visible: unsafe { GetKeyState(VK_CAPITAL as i32) } & 1 != 0,
                                 ..item("mayus", "\u{f7de}", "Caps Lock is on".into())
@@ -161,24 +177,45 @@ pub fn arrancar(
                         })
                     })
                     .collect(),
+                detalle: mirando.and_then(|(i, m)| {
+                    let d = match m {
+                        Mirada::Sonido => Detalle::Sonido(sonido.as_mut()?.detalle()),
+                        Mirada::Red => Detalle::Red(medidor.detalle()),
+                        Mirada::Teclado => Detalle::Teclado(teclado::lista(layout)),
+                    };
+                    Some((i, d))
+                }),
             };
             if nueva != vista {
                 vista = nueva.clone();
                 pintar(nueva);
             }
-            match rx.recv_timeout(Duration::from_millis(300)) {
-                Ok(Orden::AvisosVistos) => {
-                    vistos = ahora_universal();
-                    crate::estado::cambiar(|e| e.avisos_vistos = vistos);
-                    sin_ver = leer_avisos(vistos);
-                }
-                Ok(o) => {
-                    if let Some(s) = &mut sonido {
-                        s.hacer(o);
+            let mut orden = match rx.recv_timeout(Duration::from_millis(300)) {
+                Ok(o) => Some(o),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
+            // Todas las que haya juntas: al arrastrar un deslizador llegan muchas
+            while let Some(o) = orden {
+                match o {
+                    Orden::AvisosVistos => {
+                        vistos = ahora_universal();
+                        crate::estado::cambiar(|e| e.avisos_vistos = vistos);
+                        sin_ver = leer_avisos(vistos);
+                    }
+                    Orden::Mirar(m) => {
+                        mirando = m;
+                        medidor.soltar();
+                        // Que se avise aunque sea igual a lo de la ultima vez
+                        vista.detalle = None;
+                    }
+                    o => {
+                        if let Some(s) = &mut sonido {
+                            s.hacer(o);
+                        }
                     }
                 }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return,
+                orden = rx.try_recv().ok();
             }
         }
     });
@@ -248,21 +285,7 @@ fn fecha(t: &SYSTEMTIME) -> String {
     )
 }
 
-/// La distribucion de teclado de la ventana activa, como "es-AR".
-fn distribucion() -> Option<String> {
-    unsafe {
-        let hilo = GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut());
-        let idioma = GetKeyboardLayout(hilo) as usize as u32 & 0xffff;
-        if hilo == 0 || idioma == 0 {
-            return None;
-        }
-        let mut b = [0u16; 85];
-        let n = LCIDToLocaleName(idioma, b.as_mut_ptr(), b.len() as i32, 0);
-        (n > 1).then(|| String::from_utf16_lossy(&b[..n as usize - 1]))
-    }
-}
-
-fn teclado(layout: &str) -> Item {
+fn item_teclado(layout: &str) -> Item {
     // La region, como Stellaria; si es un numero (es-419, Latinoamerica), el idioma
     let corto = layout
         .rsplit('-')
@@ -282,159 +305,6 @@ fn teclado(layout: &str) -> Item {
 
 // --- Sonido ---
 
-#[implement(IAudioEndpointVolumeCallback)]
-struct AvisoVolumen(Sender<Orden>);
-
-impl IAudioEndpointVolumeCallback_Impl for AvisoVolumen_Impl {
-    fn OnNotify(&self, _: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> windows::core::Result<()> {
-        let _ = self.0.send(Orden::Volumen);
-        Ok(())
-    }
-}
-
-#[implement(IMMNotificationClient)]
-struct AvisoAparatos(Sender<Orden>);
-
-impl IMMNotificationClient_Impl for AvisoAparatos_Impl {
-    fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn OnDeviceAdded(&self, _: &PCWSTR) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn OnDeviceRemoved(&self, _: &PCWSTR) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn OnDefaultDeviceChanged(
-        &self,
-        _: EDataFlow,
-        rol: ERole,
-        _: &PCWSTR,
-    ) -> windows::core::Result<()> {
-        if rol == eMultimedia {
-            let _ = self.0.send(Orden::Aparatos);
-        }
-        Ok(())
-    }
-    fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &PROPERTYKEY) -> windows::core::Result<()> {
-        Ok(())
-    }
-}
-
-/// La salida o la entrada predeterminada.
-struct Aparato {
-    nombre: String,
-    control: IAudioEndpointVolume,
-    aviso: IAudioEndpointVolumeCallback,
-}
-
-impl Drop for Aparato {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = self.control.UnregisterControlChangeNotify(&self.aviso);
-        }
-    }
-}
-
-/// Nombre, volumen de 0 a 100 y si esta en silencio.
-type Nivel = (String, i32, bool);
-
-struct Sonido {
-    avisos: Sender<Orden>,
-    lista: Option<(IMMDeviceEnumerator, IMMNotificationClient)>,
-    salida: Option<Aparato>,
-    entrada: Option<Aparato>,
-}
-
-impl Sonido {
-    fn nuevo(avisos: Sender<Orden>) -> Sonido {
-        let lista = unsafe {
-            CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
-        }
-        .ok()
-        .map(|l| {
-            let aviso: IMMNotificationClient = AvisoAparatos(avisos.clone()).into();
-            unsafe {
-                let _ = l.RegisterEndpointNotificationCallback(&aviso);
-            }
-            (l, aviso)
-        });
-        let mut s = Sonido {
-            avisos,
-            lista,
-            salida: None,
-            entrada: None,
-        };
-        s.buscar();
-        s
-    }
-
-    fn buscar(&mut self) {
-        self.salida = self.predeterminado(eRender);
-        self.entrada = self.predeterminado(eCapture);
-    }
-
-    fn predeterminado(&self, flujo: EDataFlow) -> Option<Aparato> {
-        // PKEY_Device_FriendlyName
-        const NOMBRE: PROPERTYKEY = PROPERTYKEY {
-            fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
-            pid: 14,
-        };
-        unsafe {
-            let a = self
-                .lista
-                .as_ref()?
-                .0
-                .GetDefaultAudioEndpoint(flujo, eMultimedia)
-                .ok()?;
-            let nombre = a
-                .OpenPropertyStore(STGM_READ)
-                .and_then(|p| p.GetValue(&NOMBRE))
-                .map(|v| v.to_string())
-                .unwrap_or_default();
-            let control: IAudioEndpointVolume = a.Activate(CLSCTX_ALL, None).ok()?;
-            let aviso: IAudioEndpointVolumeCallback = AvisoVolumen(self.avisos.clone()).into();
-            let _ = control.RegisterControlChangeNotify(&aviso);
-            Some(Aparato {
-                nombre,
-                control,
-                aviso,
-            })
-        }
-    }
-
-    fn leer(&self, salida: bool) -> Option<Nivel> {
-        let a = if salida { &self.salida } else { &self.entrada }.as_ref()?;
-        unsafe {
-            let v = a.control.GetMasterVolumeLevelScalar().ok()?;
-            let mudo = a.control.GetMute().ok()?.as_bool();
-            Some((a.nombre.clone(), (v * 100.0).round() as i32, mudo))
-        }
-    }
-
-    fn hacer(&mut self, o: Orden) {
-        let cual = match o {
-            Orden::Aparatos => return self.buscar(),
-            Orden::SilenciarSalida | Orden::Subir(_) => true,
-            Orden::SilenciarMicrofono => false,
-            Orden::Volumen | Orden::AvisosVistos => return,
-        };
-        let a = if cual { &self.salida } else { &self.entrada };
-        let (Some(a), Some((_, v, mudo))) = (a, self.leer(cual)) else {
-            return;
-        };
-        unsafe {
-            let _ = match o {
-                Orden::Subir(d) => a.control.SetMasterVolumeLevelScalar(
-                    (v + d).clamp(0, 100) as f32 / 100.0,
-                    std::ptr::null(),
-                ),
-                _ => a.control.SetMute(!mudo, std::ptr::null()),
-            };
-        }
-    }
-}
-
 fn nivel(n: &Nivel) -> String {
     if n.2 {
         format!("{}: muted", n.0)
@@ -443,17 +313,21 @@ fn nivel(n: &Nivel) -> String {
     }
 }
 
-fn volumen(n: Option<Nivel>) -> Item {
-    let Some(n) = n else {
-        return item("volumen", "\u{e04f}", "No audio output".into());
-    };
-    let icono = match n.1 {
-        _ if n.2 => "\u{e04f}", // volume_off
+pub fn icono_volumen(volumen: i32, mudo: bool) -> &'static str {
+    match volumen {
+        _ if mudo => "\u{e04f}", // volume_off
         0 => "\u{e04f}",
         1..34 => "\u{e04e}",  // volume_mute
         34..67 => "\u{e04d}", // volume_down
         _ => "\u{e050}",      // volume_up
+    }
+}
+
+fn volumen(n: Option<Nivel>) -> Item {
+    let Some(n) = n else {
+        return item("volumen", "\u{e04f}", "No audio output".into());
     };
+    let icono = icono_volumen(n.1, n.2);
     Item {
         tono: if n.2 { Tono::Alerta } else { Tono::Normal },
         ..item("volumen", icono, nivel(&n))
@@ -474,30 +348,11 @@ fn microfono(n: Option<Nivel>) -> Item {
 // --- Red, Bluetooth y bateria ---
 
 fn leer_red() -> Item {
-    // Por donde saldria un paquete a internet (no manda nada)
-    let tipo = unsafe {
-        let mut f: MIB_IF_ROW2 = std::mem::zeroed();
-        let destino = u32::from_ne_bytes([8, 8, 8, 8]);
-        (GetBestInterface(destino, &mut f.InterfaceIndex) == 0 && GetIfEntry2(&mut f) == 0)
-            .then_some(f.Type)
-    };
-    match tipo {
+    match red::leer() {
         None => item("red", "\u{e1da}", "Offline".into()),
-        // PPP, adaptador virtual y tunel
-        Some(23 | 53 | 131) => item("red", "\u{e62f}", "VPN connected".into()),
-        Some(71) => {
-            let perfil = NetworkInformation::GetInternetConnectionProfile().ok();
-            let barras = perfil
-                .as_ref()
-                .and_then(|p| p.GetSignalBars().ok()?.Value().ok())
-                .unwrap_or(0);
-            let nombre = perfil
-                .and_then(|p| p.ProfileName().ok())
-                .map(|n| format!("Wi-Fi: {n}"))
-                .unwrap_or("Wi-Fi connected".into());
-            item("red", wifi(barras), nombre)
-        }
-        Some(_) => item("red", "\u{eb2f}", "Ethernet connected".into()),
+        Some((Tipo::Vpn, _)) => item("red", "\u{e62f}", "VPN connected".into()),
+        Some((Tipo::Cable, _)) => item("red", "\u{eb2f}", "Ethernet connected".into()),
+        Some((Tipo::Wifi(b), n)) => item("red", wifi(b), format!("Wi-Fi: {n}")),
     }
 }
 
@@ -683,8 +538,8 @@ mod tests {
 
     #[test]
     fn teclado_en_dos_letras() {
-        assert_eq!(teclado("es-AR").texto, "AR");
-        assert_eq!(teclado("es-419").texto, "ES");
-        assert_eq!(teclado("").texto, "--");
+        assert_eq!(item_teclado("es-AR").texto, "AR");
+        assert_eq!(item_teclado("es-419").texto, "ES");
+        assert_eq!(item_teclado("").texto, "--");
     }
 }

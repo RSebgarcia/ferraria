@@ -81,6 +81,9 @@ export component Barra inherits Window {
     callback volumen-rueda(bool);
     // Mostrar ese texto al lado de la barra, centrado a esa altura; "" = esconderlo
     callback ayuda(string, length);
+    // El mouse entro o salio de algo con minipanel (CAE-54): "volumen", "red", "teclado" o "ventana",
+    // centrado a esa altura
+    callback mini-encima(string, bool, length);
     // El alto de la pantalla
     in property <length> alto: 600px;
     // El alto que queda para las tareas y el titulo, sin contar lo que ocupan ahora
@@ -418,7 +421,14 @@ export component Barra inherits Window {
                 // La ventana activa (CAE-20, CAE-52): su icono (o el simbolo de ventana) y su titulo, que se
                 // lee de arriba hacia abajo. El titulo llega como imagen ya girada (ver src/vertical.rs).
                 // Sin ventanas en el monitor no se muestra, como en Stellaria.
-                if e == "app" && app-nombre-img.width > 0: VerticalLayout {
+                if e == "app" && app-nombre-img.width > 0: Rectangle {
+                  height: 28px + app-nombre-img.height * 1px / escala;
+                  TouchArea {
+                      changed has-hover => {
+                          root.mini-encima("ventana", self.has-hover, self.absolute-position.y + self.height / 2);
+                      }
+                  }
+                  VerticalLayout {
                     spacing: 8px;
                     Rectangle {
                         height: 20px;
@@ -448,6 +458,7 @@ export component Barra inherits Window {
                             source: app-nombre-img;
                         }
                     }
+                  }
                 }
 
                 // Bandeja del sistema (CAE-21, CAE-65: igual que la de Stellaria)
@@ -710,7 +721,14 @@ export component Barra inherits Window {
                                 }
                                 toque-e := TouchArea {
                                     // Si cambia mientras el mouse esta encima (la rueda), el texto acompaña
-                                    property <string> dice: self.has-hover && s.visible ? s.ayuda : "";
+                                    property <string> dice: self.has-hover && s.visible && !self.con-mini ? s.ayuda : "";
+                                    // Estos abren su minipanel en vez del texto
+                                    property <bool> con-mini: s.clave == "volumen" || s.clave == "red" || s.clave == "teclado";
+                                    changed has-hover => {
+                                        if self.con-mini {
+                                            root.mini-encima(s.clave, self.has-hover, self.absolute-position.y + 15px);
+                                        }
+                                    }
                                     enabled: s.visible;
                                     mouse-cursor: pointer;
                                     changed dice => {

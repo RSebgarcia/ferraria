@@ -44,6 +44,10 @@ export component Cajon inherits Rectangle {
     out property <length> panel-ancho: lado == 1 || lado == 3 ? (esquina ? self.width - radio : self.width - 2 * radio) : self.width;
     out property <length> panel-alto: lado == 0 || lado == 2 ? self.height - 2 * radio : (esquina ? self.height - radio : self.height);
 
+    // Cuanto esta corrido ahora y cuanto se ve el contenido, para lo que se dibuja por afuera (CAE-54)
+    out property <length> corrido: mover.x;
+    out property <float> aparecido: contenido.opacity;
+
     // Cuanto se corre todo para quedar escondido detras del borde (5 px de mas, como en Stellaria)
     property <length> escondido-x: lado == 0 ? -(self.width + 5px) : lado == 2 ? self.width + 5px : 0px;
     property <length> escondido-y: lado == 1 ? -(self.height + 5px) : lado == 3 ? self.height + 5px : 0px;
