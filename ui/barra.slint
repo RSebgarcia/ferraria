@@ -122,6 +122,10 @@ export component Barra inherits Window {
         }
         return max(0, min(espacios.length - 1, floor((y - espacios-y - 5px) / 28px)));
     }
+    // Todos los del monitor; en `espacios` van solo los que se dibujan (CAE-77)
+    in-out property <[Pastilla]> espacios-todos;
+    // Tambien los vacios: mientras se arrastra una tarea, para poder soltarla ahi
+    in-out property <bool> con-vacios;
     in property <[Pastilla]> espacios: [
         { nombre: "1", estado: 1 },
         { nombre: "2", estado: 2 },

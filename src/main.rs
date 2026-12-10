@@ -455,10 +455,8 @@ fn main() -> Result<(), slint::PlatformError> {
                                 estado,
                             })
                             .collect();
-                        let foco = lista.iter().position(|p| p.estado >= 2);
-                        b.set_foco_tenue(foco.is_some_and(|i| lista[i].estado == 3));
-                        b.set_foco(foco.map_or(-1, |i| i as i32));
-                        b.set_espacios(slint::ModelRc::new(slint::VecModel::from(lista)));
+                        b.set_espacios_todos(slint::ModelRc::new(slint::VecModel::from(lista)));
+                        ui_tareas::poner_espacios(&b);
                     }
                 });
             }
@@ -480,7 +478,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 ventanas::al_lado(siguiente);
                 return;
             }
-            // Al espacio de al lado dentro de los de este monitor; en las puntas no hace nada
+            // Al espacio de al lado de los que se ven en esta barra; en las puntas no hace nada
             let Some(b) = yo.upgrade() else { return };
             let destino = b.get_foco() + if siguiente { 1 } else { -1 };
             if let Some(p) = usize::try_from(destino)
