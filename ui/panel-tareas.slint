@@ -1,5 +1,6 @@
 // La lista de un programa (CAE-71): sus ventanas o, si es un navegador, sus pestanas. Sale de la barra
 // como un cajon (CAE-51), a la altura del icono. Las medidas estan tambien en src/ui_tareas.rs.
+// Arriba, la vista previa de cada ventana, con maximizar y cerrar (CAE-84).
 import { Cajon } from "cajon.slint";
 
 export struct FilaTarea {
@@ -8,6 +9,37 @@ export struct FilaTarea {
     activa: bool,
     // empieza otra ventana: va una linea arriba
     corte: bool,
+}
+
+// Una ventana del programa: la vista previa la dibuja Windows encima de su recuadro (CAE-84)
+export struct VistaTarea {
+    titulo: string,
+    maximizada: bool,
+}
+
+component BotonVista inherits Rectangle {
+    in property <string> icono;
+    in property <color> tinta;
+    callback clic();
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    background: tinta.transparentize(t.pressed ? 0.76 : t.has-hover ? 0.86 : 1);
+    animate background { duration: 150ms; }
+    Text {
+        text: icono;
+        font-family: "Material Symbols Rounded";
+        font-size: 18px;
+        color: tinta;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clic();
+        }
+    }
 }
 
 export component PanelTareas inherits Window {
@@ -32,6 +64,22 @@ export component PanelTareas inherits Window {
     callback encima(bool);
     callback elegir(int);
     callback cerrar-fila(int);
+    in property <[VistaTarea]> vistas;
+    callback vista-elegir(int);
+    callback vista-maximizar(int);
+    callback vista-cerrar(int);
+    // Donde dibuja Windows la primera vista previa; cada una va `vista` mas abajo. Mide 288 x 162.
+    out property <length> vista: 212px;
+    out property <length> previa-x: cajon.corrido + 16px;
+    out property <length> previa-y: radio + 44px + 8px;
+    out property <float> previa-opacidad: cajon.aparecido;
+    callback previa-movio();
+    changed previa-x => {
+        root.previa-movio();
+    }
+    changed previa-opacidad => {
+        root.previa-movio();
+    }
 
     title: nombre;
     no-frame: true;
@@ -44,7 +92,7 @@ export component PanelTareas inherits Window {
             root.encima(self.has-hover);
         }
 
-        Cajon {
+        cajon := Cajon {
             lado: 0;
             abierto: root.abierto;
             animar: root.animar;
@@ -73,11 +121,66 @@ export component PanelTareas inherits Window {
                 vertical-alignment: center;
             }
 
+            for v[i] in vistas: Rectangle {
+                x: 8px;
+                y: 44px + i * vista;
+                width: parent.width - 16px;
+                height: vista - 6px;
+                border-radius: 16px;
+                background: texto.transparentize(tarjeta.pressed ? 0.88 : tarjeta.has-hover ? 0.93 : 0.96);
+                animate background { duration: 200ms; }
+
+                tarjeta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.vista-elegir(i);
+                    }
+                }
+                // Lo que se ve si Windows no tiene la vista previa (una ventana minimizada)
+                Rectangle {
+                    x: 8px;
+                    y: 8px;
+                    width: parent.width - 16px;
+                    height: 162px;
+                    border-radius: 12px;
+                    background: superficie.transparentize(0.4);
+                }
+                Text {
+                    x: 14px;
+                    y: 170px;
+                    width: parent.width - 14px - 72px;
+                    height: 36px;
+                    text: v.titulo;
+                    font-size: 13px;
+                    color: texto;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                BotonVista {
+                    x: parent.width - 68px;
+                    y: 174px;
+                    icono: v.maximizada ? "\u{e5d1}" : "\u{e5d0}";  // fullscreen_exit / fullscreen
+                    tinta: texto-suave;
+                    clic => {
+                        root.vista-maximizar(i);
+                    }
+                }
+                BotonVista {
+                    x: parent.width - 36px;
+                    y: 174px;
+                    icono: "\u{e5cd}";  // close
+                    tinta: texto-suave;
+                    clic => {
+                        root.vista-cerrar(i);
+                    }
+                }
+            }
+
             Flickable {
                 x: 8px;
-                y: 44px;
+                y: 44px + vistas.length * vista;
                 width: parent.width - 16px;
-                height: parent.height - 54px;
+                height: max(0px, parent.height - 54px - vistas.length * vista);
                 content-width: self.width;
                 content-height: filas.length * 34px;
 

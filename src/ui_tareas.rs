@@ -1,11 +1,13 @@
 //! Las tareas agrupadas (CAE-71): al pasar el mouse por un programa con varias ventanas, o por un
 //! navegador, sale de la barra un cajon con la lista de ventanas o pestanas para elegir.
+//! Arriba va la vista previa de cada ventana, con maximizar y cerrar; sale tambien con una sola (CAE-84).
 
 use crate::config::{self, Config};
+use crate::miniatura::Miniatura;
 use crate::monitores::{self, Monitor};
 use crate::pestanas::{Fila, Pestanas, Ventana};
 use crate::ui_arrastre::Flotante;
-use crate::{ventanas, Barra, FilaTarea, PanelTareas};
+use crate::{ventanas, Barra, FilaTarea, PanelTareas, VistaTarea};
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -29,6 +31,11 @@ const ANCHO: f32 = 320.0;
 const CABECERA: f32 = 44.0;
 const FILA: f32 = 34.0;
 const PIE: f32 = 10.0;
+/// Lo que ocupa cada vista previa con su titulo, y cuantas como mucho (CAE-84).
+const VISTA: f32 = 212.0;
+const VISTAS: usize = 3;
+/// El recuadro donde Windows dibuja la vista previa.
+const PREVIA: (f32, f32) = (288.0, 162.0);
 
 /// Donde va el cajon de un monitor.
 #[derive(Clone, Copy)]
@@ -49,8 +56,8 @@ impl Lugar {
         }
     }
 
-    fn ubicar(&self, p: &PanelTareas, filas: usize, y: f32) {
-        let alto = CABECERA + filas as f32 * FILA + PIE;
+    fn ubicar(&self, p: &PanelTareas, vistas: usize, filas: usize, y: f32) {
+        let alto = CABECERA + vistas as f32 * VISTA + filas as f32 * FILA + PIE;
         self.poner(p.window(), ANCHO, alto, y);
     }
 
@@ -85,6 +92,9 @@ struct Lista {
     clave: RefCell<String>,
     y: Cell<f32>,
     espera: slint::Timer,
+    /// Las ventanas que tienen vista previa, y sus vistas
+    vistas: RefCell<Vec<isize>>,
+    previas: RefCell<Vec<Miniatura>>,
 }
 
 impl Lista {
@@ -113,12 +123,33 @@ impl Lista {
             self.titulo.clone(),
         );
         let (nombre, navegador) = (g.nombre, g.navegador);
+        // Las vistas previas nacen invisibles; se ven cuando el cajon sale
+        let con_vistas: Vec<_> = g.ventanas.iter().take(VISTAS).cloned().collect();
+        let mia = monitores::ventana(&self.titulo);
+        *self.previas.borrow_mut() = con_vistas
+            .iter()
+            .filter_map(|v| Miniatura::nueva(mia, v.hwnd))
+            .collect();
+        *self.vistas.borrow_mut() = con_vistas.iter().map(|v| v.hwnd).collect();
+        let vistas: Vec<VistaTarea> = con_vistas
+            .iter()
+            .map(|v| VistaTarea {
+                titulo: v.titulo.clone().into(),
+                maximizada: ventanas::maximizada(v.hwnd),
+            })
+            .collect();
+        // Las ventanas ya estan en las vistas: la lista queda para las pestanas o si son demasiadas
+        let lista = navegador || g.ventanas.len() > VISTAS;
+        let cuantas = g.ventanas.len();
         self.pestanas.leer(serie, g.ventanas, navegador, move |f| {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(p) = pw.upgrade().filter(|p| p.get_pedida() == serie) {
+                    let n = if navegador { f.len() } else { cuantas };
+                    let f = if lista { f } else { Vec::new() };
                     p.set_programa(nombre.into());
-                    p.set_detalle(detalle(f.len(), navegador).into());
-                    lugar.ubicar(&p, f.len(), y);
+                    p.set_detalle(detalle(n, navegador).into());
+                    lugar.ubicar(&p, vistas.len(), f.len(), y);
+                    p.set_vistas(ModelRc::new(VecModel::from(vistas)));
                     p.set_filas(ModelRc::new(VecModel::from(a_slint(f))));
                     p.set_serie(serie);
                     monitores::mostrar(&titulo, true);
@@ -141,6 +172,7 @@ impl Lista {
             Duration::from_millis(360),
             move || {
                 monitores::mostrar(&yo.titulo, false);
+                yo.previas.borrow_mut().clear();
                 yo.encima.set((yo.encima.get().0, false));
                 yo.pestanas.soltar(p.get_serie());
             },
@@ -157,11 +189,42 @@ impl Lista {
         );
     }
 
+    /// Las vistas previas acompanan al cajon mientras sale.
+    fn mover_previas(&self) {
+        let Some(p) = self.panel.upgrade() else {
+            return;
+        };
+        let k = self.lugar.m.escala;
+        let (x, y, paso) = (p.get_previa_x(), p.get_previa_y(), p.get_vista());
+        for (i, m) in self.previas.borrow().iter().enumerate() {
+            let arriba = y + i as f32 * paso;
+            let caja = (x * k, arriba * k, PREVIA.0 * k, PREVIA.1 * k);
+            m.poner(caja, p.get_previa_opacidad());
+        }
+    }
+
+    fn vista(&self, i: i32) -> Option<isize> {
+        self.vistas.borrow().get(usize::try_from(i).ok()?).copied()
+    }
+
+    /// Cuando el programa ya la cerro, se vuelve a leer; si era la ultima, se va el cajon.
+    fn releer(self: &Rc<Self>) {
+        let l = self.clone();
+        slint::Timer::single_shot(Duration::from_millis(450), move || {
+            if !l.abierto() {
+                return;
+            }
+            if l.grupo(&l.clave.borrow()).is_some() {
+                l.leer();
+            } else {
+                l.cerrar();
+            }
+        });
+    }
+
     /// El mouse esta sobre el icono de `clave` ("" = salio de los iconos).
     fn sobre_icono(self: &Rc<Self>, clave: &str, y: f32) {
-        let con_lista = self
-            .grupo(clave)
-            .is_some_and(|g| g.navegador || g.ventanas.len() > 1);
+        let con_lista = self.grupo(clave).is_some();
         let en_cajon = self.encima.get().1;
         self.encima.set((con_lista, en_cajon));
         if !con_lista {
@@ -292,7 +355,7 @@ pub fn armar(
         p.set_radio(cfg.medidas.cajones);
         p.set_animar(cfg.movimiento.animaciones);
         let lugar = Lugar::nuevo(*m, cfg);
-        lugar.ubicar(&p, 1, 0.0);
+        lugar.ubicar(&p, 0, 1, 0.0);
         p.show()?;
 
         let lista = Rc::new(Lista {
@@ -307,6 +370,8 @@ pub fn armar(
             clave: RefCell::default(),
             y: Cell::new(0.0),
             espera: slint::Timer::default(),
+            vistas: RefCell::default(),
+            previas: RefCell::default(),
         });
 
         let l = lista.clone();
@@ -412,19 +477,37 @@ pub fn armar(
         p.on_cerrar_fila(move |fila| {
             let Some(p) = l.panel.upgrade() else { return };
             l.pestanas.cerrar(p.get_serie(), fila.max(0) as usize);
-            // Se vuelve a leer cuando el programa ya la cerro; si era la ultima, se va el cajon
-            let l = l.clone();
-            slint::Timer::single_shot(Duration::from_millis(450), move || {
-                if !l.abierto() {
-                    return;
-                }
-                let queda = l.grupo(&l.clave.borrow()).is_some();
-                if queda {
-                    l.leer();
-                } else {
-                    l.cerrar();
-                }
-            });
+            l.releer();
+        });
+
+        // Las vistas previas (CAE-84)
+        let l = lista.clone();
+        p.on_previa_movio(move || l.mover_previas());
+        let (l, t) = (lista.clone(), traer.clone());
+        p.on_vista_elegir(move |i| {
+            if let Some(h) = l.vista(i) {
+                let t = t.clone();
+                std::thread::spawn(move || t(h));
+                l.cerrar();
+            }
+        });
+        let (l, t) = (lista.clone(), traer.clone());
+        p.on_vista_maximizar(move |i| {
+            if let Some(h) = l.vista(i) {
+                let t = t.clone();
+                std::thread::spawn(move || {
+                    ventanas::alternar_maximizada(h);
+                    t(h);
+                });
+                l.cerrar();
+            }
+        });
+        let l = lista.clone();
+        p.on_vista_cerrar(move |i| {
+            if let Some(h) = l.vista(i) {
+                ventanas::cerrar(h);
+                l.releer();
+            }
         });
         paneles.push(p);
     }
