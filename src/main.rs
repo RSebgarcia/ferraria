@@ -7,8 +7,10 @@ mod config;
 mod estado;
 mod glazewm;
 mod monitores;
+mod pestanas;
 mod tema;
 mod ui_bandeja;
+mod ui_tareas;
 mod ventanas;
 mod vertical;
 
@@ -20,6 +22,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
 slint::include_modules!();
 
@@ -208,6 +211,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let nombres = cfg.glazewm.espacios.clone();
     // Las ventanas que maneja GlazeWM, para traerlas al frente a traves de el
     let manejadas = Arc::new(Mutex::new(HashMap::<isize, glazewm::Manejada>::new()));
+    let grupos = ui_tareas::Grupos::default();
     let destinos: Vec<slint::Weak<Barra>> = barras.iter().map(|b| b.as_weak()).collect();
     // true = el aviso vino de GlazeWM (hay que volver a preguntarle); false = de Windows
     let (cambio, avisos) = std::sync::mpsc::channel::<bool>();
@@ -225,7 +229,12 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let (glaze, usando) = (glaze.clone(), usando_glaze.clone());
         let manejadas = manejadas.clone();
+        let grupos = grupos.clone();
         std::thread::spawn(move || {
+            // Para preguntar la identidad de las apps web (CAE-71)
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            }
             let mut de_glaze: Option<glazewm::Escritorios> = None;
             // El orden en que aparecio cada ventana: los botones no saltan de lugar al usarlas
             let mut llegada: Vec<isize> = Vec::new();
@@ -262,27 +271,60 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                 }
                 let frente = ventanas::activa();
+                let mut nuevos = Vec::new();
                 let por_monitor: Vec<_> = esquinas
                     .iter()
                     .zip(&escalas)
                     .map(|(esq, &k)| {
                         let mias: Vec<&ventanas::Tarea> =
                             todas.iter().filter(|t| &t.monitor == esq).collect();
-                        let mut en_orden = mias.clone();
-                        en_orden.sort_by_key(|t| llegada.iter().position(|&h| h == t.hwnd));
-                        let tareas: Vec<_> = en_orden
-                            .iter()
-                            .map(|t| {
-                                let icono = apps::de_ventana(t.hwnd).and_then(|a| a.icono);
-                                (
-                                    t.hwnd,
-                                    t.titulo.clone(),
-                                    icono,
-                                    t.hwnd == frente,
-                                    t.minimizada,
-                                )
-                            })
-                            .collect();
+                        // Un boton por programa (CAE-71), con sus ventanas de la ultima usada a la mas
+                        // vieja; los programas, en el orden en que se abrieron
+                        let mut juntas: Vec<(apps::App, Vec<&ventanas::Tarea>)> = Vec::new();
+                        for &t in &mias {
+                            let app = apps::de_ventana(t.hwnd).unwrap_or_else(|| apps::App {
+                                clave: t.hwnd.to_string(),
+                                nombre: String::new(),
+                                icono: None,
+                                navegador: false,
+                            });
+                            match juntas.iter_mut().find(|(a, _)| a.clave == app.clave) {
+                                Some((_, v)) => v.push(t),
+                                None => juntas.push((app, vec![t])),
+                            }
+                        }
+                        juntas.sort_by_key(|(_, v)| {
+                            llegada.iter().position(|&h| v.iter().any(|t| t.hwnd == h))
+                        });
+                        let mut grupos_aca = HashMap::new();
+                        let mut tareas = Vec::new();
+                        for (a, v) in juntas {
+                            let nombre = if a.nombre.is_empty() {
+                                v[0].titulo.clone()
+                            } else {
+                                a.nombre
+                            };
+                            let grupo = ui_tareas::Grupo {
+                                nombre,
+                                navegador: a.navegador,
+                                ventanas: v
+                                    .iter()
+                                    .map(|t| pestanas::Ventana {
+                                        hwnd: t.hwnd,
+                                        titulo: t.titulo.clone(),
+                                    })
+                                    .collect(),
+                            };
+                            grupos_aca.insert(a.clave.clone(), grupo);
+                            tareas.push((
+                                a.clave,
+                                v.len() as i32,
+                                a.icono,
+                                v.iter().any(|t| t.hwnd == frente),
+                                v.iter().all(|t| t.minimizada),
+                            ));
+                        }
+                        nuevos.push(grupos_aca);
                         // La ventana activa del monitor: la de mas arriba que no este minimizada
                         let arriba = mias.iter().find(|t| !t.minimizada);
                         let libre = alto_nombre - tareas.len() as f32 * 34.0 - 20.0;
@@ -330,6 +372,9 @@ fn main() -> Result<(), slint::PlatformError> {
                         (tareas, icono, titulo, espacios)
                     })
                     .collect();
+                if let Ok(mut g) = grupos.lock() {
+                    *g = nuevos;
+                }
                 let destinos = destinos.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     for (b, (tareas, icono, titulo, espacios)) in destinos.iter().zip(por_monitor) {
@@ -340,9 +385,9 @@ fn main() -> Result<(), slint::PlatformError> {
                         );
                         let tareas: Vec<Tarea> = tareas
                             .into_iter()
-                            .map(|(hwnd, titulo, icono, activa, minimizada)| Tarea {
-                                id: hwnd as i32,
-                                titulo: titulo.into(),
+                            .map(|(clave, cuantas, icono, activa, minimizada)| Tarea {
+                                clave: clave.into(),
+                                cuantas,
                                 icono: icono.map(slint::Image::from_rgba8).unwrap_or_default(),
                                 activa,
                                 minimizada,
@@ -392,25 +437,26 @@ fn main() -> Result<(), slint::PlatformError> {
                 std::thread::spawn(move || g.ordenar(&["focus", "--workspace", &p.nombre]));
             }
         });
-        let (g, manejadas) = (glaze.clone(), manejadas.clone());
-        b.on_tarea_clic(move |id| {
-            let hwnd = id as isize;
-            let en_glaze = manejadas.lock().ok().and_then(|m| m.get(&hwnd).cloned());
-            let g = g.clone();
-            std::thread::spawn(move || {
-                // Si la maneja GlazeWM se la pide a el: si no, a veces le devuelve el foco a la anterior
-                if let Some(v) = en_glaze.filter(|_| !ventanas::minimizada(hwnd)) {
-                    g.ordenar(&["focus", "--container-id", &v.id]);
-                    std::thread::sleep(Duration::from_millis(60));
-                    if ventanas::activa() == hwnd {
-                        return;
-                    }
-                }
-                ventanas::activar(hwnd);
-            });
-        });
-        b.on_tarea_cerrar(|id| ventanas::cerrar(id as isize));
     }
+
+    // Traer una ventana al frente. Tarda: se llama desde un hilo aparte
+    let traer = {
+        let glaze = glaze.clone();
+        Arc::new(move |hwnd: isize| {
+            let en_glaze = manejadas.lock().ok().and_then(|m| m.get(&hwnd).cloned());
+            // Si la maneja GlazeWM se la pide a el: si no, a veces le devuelve el foco a la anterior
+            if let Some(v) = en_glaze.filter(|_| !ventanas::minimizada(hwnd)) {
+                glaze.ordenar(&["focus", "--container-id", &v.id]);
+                std::thread::sleep(Duration::from_millis(60));
+                if ventanas::activa() == hwnd {
+                    return;
+                }
+            }
+            ventanas::activar(hwnd);
+        })
+    };
+    // Las tareas agrupadas y el cajon con su lista (CAE-71)
+    let listas = ui_tareas::armar(&barras, &mons, &cfg, grupos, traer)?;
 
     // Bandeja del sistema (CAE-21), con su panel por monitor
     let bandeja = ui_bandeja::armar(
@@ -431,6 +477,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let barras: Vec<_> = barras.iter().map(|b| b.as_weak()).collect();
         let paneles: Vec<_> = paneles.iter().map(|p| p.as_weak()).collect();
         let globos: Vec<_> = bandeja.iter().map(|g| g.as_weak()).collect();
+        let listas: Vec<_> = listas.iter().map(|l| l.as_weak()).collect();
         let ajustes = cfg.tema.clone();
         std::thread::spawn(move || {
             let mut vista = None;
@@ -448,11 +495,12 @@ fn main() -> Result<(), slint::PlatformError> {
                     );
                     let realce = p.de("secondaryContainer");
                     color_texto.store(empacar(suave), Ordering::Relaxed);
-                    let (marcos, barras, paneles, globos) = (
+                    let (marcos, barras, paneles, globos, listas) = (
                         marcos.clone(),
                         barras.clone(),
                         paneles.clone(),
                         globos.clone(),
+                        listas.clone(),
                     );
                     let _ = slint::invoke_from_event_loop(move || {
                         for m in marcos.iter().filter_map(|m| m.upgrade()) {
@@ -478,6 +526,12 @@ fn main() -> Result<(), slint::PlatformError> {
                             g.set_primario(pri);
                             g.set_texto(txt);
                         }
+                        for l in listas.iter().filter_map(|l| l.upgrade()) {
+                            l.set_superficie(sup);
+                            l.set_texto(txt);
+                            l.set_texto_suave(suave);
+                            l.set_realce(realce);
+                        }
                     });
                 }
                 std::thread::sleep(Duration::from_secs(3));
@@ -497,6 +551,9 @@ fn main() -> Result<(), slint::PlatformError> {
             let bandeja = format!("ferraria-bandeja-{i}");
             panel_ok &= monitores::ubicar(&bandeja, Capa::Arriba);
             monitores::mostrar(&bandeja, false);
+            let lista = format!("ferraria-tareas-{i}");
+            panel_ok &= monitores::ubicar(&lista, Capa::Arriba);
+            monitores::mostrar(&lista, false);
             if monitores::ubicar(&format!("ferraria-barra-{i}"), Capa::Arriba) && marco && panel_ok
             {
                 ok += 1;

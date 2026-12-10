@@ -1,0 +1,294 @@
+//! Las tareas agrupadas (CAE-71): al pasar el mouse por un programa con varias ventanas, o por un
+//! navegador, sale de la barra un cajon con la lista de ventanas o pestanas para elegir.
+
+use crate::config::{self, Config};
+use crate::monitores::{self, Monitor};
+use crate::pestanas::{Fila, Pestanas, Ventana};
+use crate::{ventanas, Barra, FilaTarea, PanelTareas};
+use slint::{ComponentHandle, ModelRc, VecModel, Weak};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// Las ventanas de un programa en un monitor, de la ultima usada a la mas vieja.
+#[derive(Clone)]
+pub struct Grupo {
+    pub nombre: String,
+    pub navegador: bool,
+    pub ventanas: Vec<Ventana>,
+}
+
+/// Los grupos de cada monitor, por la clave del programa.
+pub type Grupos = Arc<Mutex<Vec<HashMap<String, Grupo>>>>;
+
+/// Medidas del cajon, en px logicos; las mismas que ui/panel-tareas.slint.
+const ANCHO: f32 = 320.0;
+const CABECERA: f32 = 44.0;
+const FILA: f32 = 34.0;
+const PIE: f32 = 10.0;
+
+/// Donde va el cajon de un monitor.
+#[derive(Clone, Copy)]
+struct Lugar {
+    m: Monitor,
+    barra: f32,
+    borde: f32,
+    radio: f32,
+}
+
+impl Lugar {
+    /// Al lado de la barra y centrado con el icono (`y`), sin salirse de la pantalla.
+    fn ubicar(&self, p: &PanelTareas, filas: usize, y: f32) {
+        let k = self.m.escala;
+        let pantalla = self.m.alto as f32 / k;
+        let (desde, hasta) = (self.borde + self.radio, pantalla - self.borde - self.radio);
+        let alto = (CABECERA + filas as f32 * FILA + PIE).min(hasta - desde);
+        let arriba = (y - alto / 2.0).min(hasta - alto).max(desde) - self.radio;
+        p.window()
+            .set_size(slint::LogicalSize::new(ANCHO, alto + 2.0 * self.radio));
+        p.window().set_position(slint::PhysicalPosition::new(
+            self.m.x + ((self.barra + 2.0) * k).round() as i32,
+            self.m.y + (arriba * k).round() as i32,
+        ));
+    }
+}
+
+/// El cajon de un monitor.
+struct Lista {
+    panel: Weak<PanelTareas>,
+    titulo: String,
+    indice: usize,
+    lugar: Lugar,
+    grupos: Grupos,
+    pestanas: Rc<Pestanas>,
+    /// El numero de la ultima lista pedida, unico entre todos los monitores.
+    series: Rc<Cell<i32>>,
+    /// Si el mouse esta sobre el icono y sobre el cajon.
+    encima: Cell<(bool, bool)>,
+    /// El programa que se muestra y la altura de su icono.
+    clave: RefCell<String>,
+    y: Cell<f32>,
+    espera: slint::Timer,
+}
+
+impl Lista {
+    fn grupo(&self, clave: &str) -> Option<Grupo> {
+        let g = self.grupos.lock().ok()?;
+        g.get(self.indice)?.get(clave).cloned()
+    }
+
+    fn abierto(&self) -> bool {
+        self.panel.upgrade().is_some_and(|p| p.get_abierto())
+    }
+
+    /// Pide la lista del programa y, cuando llega, la muestra.
+    fn leer(&self) {
+        let (Some(p), Some(g)) = (self.panel.upgrade(), self.grupo(&self.clave.borrow())) else {
+            return;
+        };
+        // Cada lista lleva su numero: si al llegar ya se pidio otra, esta se descarta
+        let serie = self.series.get() + 1;
+        self.series.set(serie);
+        p.set_pedida(serie);
+        let (pw, lugar, y, titulo) = (
+            self.panel.clone(),
+            self.lugar,
+            self.y.get(),
+            self.titulo.clone(),
+        );
+        let (nombre, navegador) = (g.nombre, g.navegador);
+        self.pestanas.leer(serie, g.ventanas, navegador, move |f| {
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(p) = pw.upgrade().filter(|p| p.get_pedida() == serie) {
+                    p.set_programa(nombre.into());
+                    p.set_detalle(detalle(f.len(), navegador).into());
+                    lugar.ubicar(&p, f.len(), y);
+                    p.set_filas(ModelRc::new(VecModel::from(a_slint(f))));
+                    p.set_serie(serie);
+                    monitores::mostrar(&titulo, true);
+                    p.set_abierto(true);
+                }
+            });
+        });
+    }
+
+    fn cerrar(self: &Rc<Self>) {
+        let Some(p) = self.panel.upgrade() else {
+            return;
+        };
+        p.set_pedida(0);
+        p.set_abierto(false);
+        let yo = self.clone();
+        // El cajon tarda 350 ms en esconderse; recien ahi se va la ventana
+        self.espera.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_millis(360),
+            move || {
+                monitores::mostrar(&yo.titulo, false);
+                yo.encima.set((yo.encima.get().0, false));
+                yo.pestanas.soltar(p.get_serie());
+            },
+        );
+    }
+
+    /// El mouse se fue: se cierra si no vuelve enseguida (hay que poder cruzar del icono al cajon).
+    fn quizas_cerrar(self: &Rc<Self>) {
+        let yo = self.clone();
+        self.espera.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_millis(250),
+            move || yo.cerrar(),
+        );
+    }
+
+    /// El mouse esta sobre el icono de `clave` ("" = salio de los iconos).
+    fn sobre_icono(self: &Rc<Self>, clave: &str, y: f32) {
+        let con_lista = self
+            .grupo(clave)
+            .is_some_and(|g| g.navegador || g.ventanas.len() > 1);
+        let en_cajon = self.encima.get().1;
+        self.encima.set((con_lista, en_cajon));
+        if !con_lista {
+            if !en_cajon {
+                self.quizas_cerrar();
+            }
+            return;
+        }
+        *self.clave.borrow_mut() = clave.to_string();
+        self.y.set(y);
+        // Un respiro: cruzar la barra con el mouse no abre todo a su paso
+        let yo = self.clone();
+        self.espera.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_millis(120),
+            move || yo.leer(),
+        );
+    }
+
+    fn sobre_cajon(self: &Rc<Self>, v: bool) {
+        let en_icono = self.encima.get().0;
+        self.encima.set((en_icono, v));
+        // Si ya se esta cerrando, sigue
+        if !self.abierto() {
+            return;
+        }
+        if v {
+            self.espera.stop();
+        } else if !en_icono {
+            self.quizas_cerrar();
+        }
+    }
+}
+
+fn detalle(n: usize, navegador: bool) -> String {
+    let que = if navegador { "tab" } else { "window" };
+    format!("{n} {que}{}", if n == 1 { "" } else { "s" })
+}
+
+fn a_slint(filas: Vec<Fila>) -> Vec<FilaTarea> {
+    filas
+        .into_iter()
+        .map(|f| FilaTarea {
+            titulo: f.titulo.into(),
+            activa: f.activa,
+            corte: f.corte,
+        })
+        .collect()
+}
+
+/// Arma el cajon de cada monitor y conecta los clics de las tareas. `traer` trae una ventana al frente.
+pub fn armar(
+    barras: &[Barra],
+    mons: &[Monitor],
+    cfg: &Config,
+    grupos: Grupos,
+    traer: Arc<dyn Fn(isize) + Send + Sync>,
+) -> Result<Vec<PanelTareas>, slint::PlatformError> {
+    let pestanas = Rc::new(Pestanas::arrancar(traer.clone()));
+    let series = Rc::new(Cell::new(0));
+    let mut paneles = Vec::new();
+    for (i, (b, m)) in barras.iter().zip(mons).enumerate() {
+        let p = PanelTareas::new()?;
+        let titulo = format!("ferraria-tareas-{i}");
+        p.set_nombre(titulo.clone().into());
+        p.set_superficie(config::color(&cfg.colores.superficie));
+        p.set_texto(config::color(&cfg.colores.texto));
+        p.set_radio(cfg.medidas.cajones);
+        p.set_animar(cfg.movimiento.animaciones);
+        let lugar = Lugar {
+            m: *m,
+            barra: cfg.medidas.barra,
+            borde: cfg.medidas.borde,
+            radio: cfg.medidas.cajones,
+        };
+        lugar.ubicar(&p, 1, 0.0);
+        p.show()?;
+
+        let lista = Rc::new(Lista {
+            panel: p.as_weak(),
+            titulo,
+            indice: i,
+            lugar,
+            grupos: grupos.clone(),
+            pestanas: pestanas.clone(),
+            series: series.clone(),
+            encima: Cell::new((false, false)),
+            clave: RefCell::default(),
+            y: Cell::new(0.0),
+            espera: slint::Timer::default(),
+        });
+
+        let l = lista.clone();
+        b.on_tarea_encima(move |clave, y| l.sobre_icono(&clave, y));
+        let l = lista.clone();
+        p.on_encima(move |v| l.sobre_cajon(v));
+
+        // Clic en el icono: la ultima ventana usada del programa
+        let (l, t) = (lista.clone(), traer.clone());
+        b.on_tarea_clic(move |clave| {
+            if let Some(v) = l.grupo(&clave).and_then(|g| g.ventanas.first().cloned()) {
+                let t = t.clone();
+                std::thread::spawn(move || t(v.hwnd));
+            }
+        });
+        // Clic del medio: la cierra si es la unica; con varias, se elige en la lista
+        let l = lista.clone();
+        b.on_tarea_cerrar(move |clave| {
+            if let Some(g) = l.grupo(&clave) {
+                if let [v] = g.ventanas.as_slice() {
+                    ventanas::cerrar(v.hwnd);
+                }
+            }
+        });
+
+        let l = lista.clone();
+        p.on_elegir(move |fila| {
+            if let Some(p) = l.panel.upgrade() {
+                l.pestanas.elegir(p.get_serie(), fila.max(0) as usize);
+                l.cerrar();
+            }
+        });
+        let l = lista.clone();
+        p.on_cerrar_fila(move |fila| {
+            let Some(p) = l.panel.upgrade() else { return };
+            l.pestanas.cerrar(p.get_serie(), fila.max(0) as usize);
+            // Se vuelve a leer cuando el programa ya la cerro; si era la ultima, se va el cajon
+            let l = l.clone();
+            slint::Timer::single_shot(Duration::from_millis(450), move || {
+                if !l.abierto() {
+                    return;
+                }
+                let queda = l.grupo(&l.clave.borrow()).is_some();
+                if queda {
+                    l.leer();
+                } else {
+                    l.cerrar();
+                }
+            });
+        });
+        paneles.push(p);
+    }
+    Ok(paneles)
+}
