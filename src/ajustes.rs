@@ -1,0 +1,243 @@
+//! Lo que se cambia desde la ventana de ajustes (CAE-60). Arranca con lo que dice ferraria.toml; lo elegido en la
+//! ventana se guarda en ferraria-estado.toml y vale mas que el archivo.
+//!
+//! Los si o no se leen de cualquier hilo en el momento de usarlos: asi el cambio se nota enseguida.
+
+use crate::config::{Config, Medidas};
+use crate::estado;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Opcion {
+    Animaciones,
+    Isla,
+    Esquina,
+    Segundos,
+    GlazeWm,
+    Tablero,
+    Volumen,
+    Utilidades,
+    Minipaneles,
+    AlCambiarVolumen,
+    Confirmaciones,
+    Sistema,
+    Bateria,
+    Clima,
+    Letras,
+    TeclaWin,
+    Plegar,
+}
+
+use Opcion::*;
+
+/// Cada una con el nombre con que se guarda, en el orden del enum.
+const TODAS: [(Opcion, &str); 17] = [
+    (Animaciones, "animaciones"),
+    (Isla, "isla"),
+    (Esquina, "esquina"),
+    (Segundos, "segundos"),
+    (GlazeWm, "glazewm"),
+    (Tablero, "tablero"),
+    (Volumen, "volumen"),
+    (Utilidades, "utilidades"),
+    (Minipaneles, "minipaneles"),
+    (AlCambiarVolumen, "al_cambiar_volumen"),
+    (Confirmaciones, "confirmaciones"),
+    (Sistema, "sistema"),
+    (Bateria, "bateria"),
+    (Clima, "clima"),
+    (Letras, "letras"),
+    (TeclaWin, "tecla_win"),
+    (Plegar, "plegar"),
+];
+
+static VALORES: [AtomicBool; TODAS.len()] = [const { AtomicBool::new(true) }; TODAS.len()];
+
+/// Lo elegido en la ventana; lo que no esta, sale de ferraria.toml.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Guardados {
+    orden: Option<Vec<String>>,
+    estado: Option<Vec<String>>,
+    fondos: Option<String>,
+    ciudad: Option<Ciudad>,
+    medidas: Option<Medidas>,
+    si: BTreeMap<String, bool>,
+}
+
+/// Para el clima. Sin lugar = la ciudad aproximada, por la conexion a internet.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Ciudad {
+    pub nombre: String,
+    /// [latitud, longitud]
+    pub lugar: Vec<f64>,
+}
+
+/// Los que no son si o no.
+#[derive(Clone)]
+pub struct Otros {
+    /// Las partes de la barra y los iconos de estado, en orden
+    pub orden: Vec<String>,
+    pub estado: Vec<String>,
+    /// La carpeta de los fondos
+    pub fondos: String,
+    pub ciudad: Ciudad,
+}
+
+static OTROS: Mutex<Otros> = Mutex::new(Otros {
+    orden: Vec::new(),
+    estado: Vec::new(),
+    fondos: String::new(),
+    ciudad: Ciudad {
+        nombre: String::new(),
+        lugar: Vec::new(),
+    },
+});
+
+fn campo(c: &mut Config, o: Opcion) -> &mut bool {
+    match o {
+        Animaciones => &mut c.movimiento.animaciones,
+        Isla => &mut c.avisos.isla,
+        Esquina => &mut c.bordes.tareas,
+        Segundos => &mut c.barra.segundos,
+        GlazeWm => &mut c.glazewm.abrir,
+        Tablero => &mut c.bordes.tablero,
+        Volumen => &mut c.bordes.volumen,
+        Utilidades => &mut c.bordes.utilidades,
+        Minipaneles => &mut c.barra.minipaneles,
+        AlCambiarVolumen => &mut c.bordes.al_cambiar_volumen,
+        Confirmaciones => &mut c.avisos.confirmaciones,
+        Sistema => &mut c.avisos.sistema,
+        Bateria => &mut c.avisos.bateria,
+        Clima => &mut c.clima.activo,
+        Letras => &mut c.tablero.letras,
+        TeclaWin => &mut c.lanzador.tecla_win,
+        Plegar => &mut c.barra.plegar,
+    }
+}
+
+/// Le pone a la configuracion lo elegido en la ventana y lo deja listo para leer.
+pub fn arrancar(c: &mut Config) {
+    mezclar(c, estado::leer().ajustes);
+    for (o, _) in TODAS {
+        VALORES[o as usize].store(*campo(c, o), Ordering::Relaxed);
+    }
+    con(|g| {
+        *g = Otros {
+            orden: c.barra.orden.clone(),
+            estado: c.barra.estado.clone(),
+            fondos: c.lanzador.fondos.clone(),
+            ciudad: Ciudad {
+                nombre: c.clima.ciudad.clone(),
+                lugar: c.clima.lugar.clone(),
+            },
+        }
+    });
+}
+
+fn mezclar(c: &mut Config, g: Guardados) {
+    for (o, nombre) in TODAS {
+        if let Some(v) = g.si.get(nombre) {
+            *campo(c, o) = *v;
+        }
+    }
+    if let Some(v) = g.orden {
+        c.barra.orden = v;
+    }
+    if let Some(v) = g.estado {
+        c.barra.estado = v;
+    }
+    if let Some(v) = g.fondos {
+        c.lanzador.fondos = v;
+    }
+    if let Some(v) = g.ciudad {
+        (c.clima.ciudad, c.clima.lugar) = (v.nombre, v.lugar);
+    }
+    if let Some(v) = g.medidas {
+        c.medidas = v;
+    }
+}
+
+pub fn si(o: Opcion) -> bool {
+    VALORES[o as usize].load(Ordering::Relaxed)
+}
+
+pub fn poner(o: Opcion, v: bool) {
+    VALORES[o as usize].store(v, Ordering::Relaxed);
+    let nombre = TODAS[o as usize].1;
+    estado::cambiar(|e| {
+        e.ajustes.si.insert(nombre.into(), v);
+    });
+}
+
+pub fn por_nombre(n: &str) -> Option<Opcion> {
+    TODAS.iter().find(|t| t.1 == n).map(|t| t.0)
+}
+
+fn con<T>(f: impl FnOnce(&mut Otros) -> T) -> T {
+    f(&mut OTROS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+pub fn otros() -> Otros {
+    con(|o| o.clone())
+}
+
+pub fn en_barra(parte: &str) -> bool {
+    con(|o| o.orden.iter().any(|p| p == parte))
+}
+
+pub fn poner_orden(v: Vec<String>) {
+    con(|o| o.orden = v.clone());
+    estado::cambiar(|e| e.ajustes.orden = Some(v));
+}
+
+pub fn poner_estado(v: Vec<String>) {
+    con(|o| o.estado = v.clone());
+    estado::cambiar(|e| e.ajustes.estado = Some(v));
+}
+
+pub fn poner_fondos(v: String) {
+    con(|o| o.fondos = v.clone());
+    estado::cambiar(|e| e.ajustes.fondos = Some(v));
+}
+
+pub fn poner_ciudad(v: Ciudad) {
+    con(|o| o.ciudad = v.clone());
+    estado::cambiar(|e| e.ajustes.ciudad = Some(v));
+}
+
+/// Valen al volver a abrir Ferraria.
+pub fn poner_medidas(v: Medidas) {
+    estado::cambiar(|e| e.ajustes.medidas = Some(v));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lo_elegido_vale_mas_que_el_archivo() {
+        let mut c = crate::config::interna();
+        let g: Guardados = toml::from_str(
+            "orden = ['reloj']\n[si]\nletras = false\nno_existe = true\n[medidas]\nbarra = 60\nborde = 4\nradio = 12",
+        )
+        .unwrap();
+        mezclar(&mut c, g);
+        assert_eq!(c.barra.orden, ["reloj"]);
+        assert_eq!((c.medidas.barra, c.medidas.cajones), (60.0, 25.0));
+        assert!(!c.tablero.letras);
+        // Lo que no se toco queda como en el archivo
+        assert!(c.avisos.isla && !c.barra.estado.is_empty());
+    }
+
+    #[test]
+    fn el_orden_de_la_lista_es_el_del_enum() {
+        for (i, (o, nombre)) in TODAS.into_iter().enumerate() {
+            assert_eq!(o as usize, i);
+            assert_eq!(por_nombre(nombre), Some(o));
+        }
+    }
+}

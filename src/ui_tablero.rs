@@ -1,6 +1,7 @@
 //! El tablero (CAE-57), el "dashboard" de Stellaria: inicio, multimedia, rendimiento y tiempo. Abre con un clic
 //! en el reloj o el clima, con Win+Alt+A o llevando el mouse al centro del borde de arriba. Cerrado no mide nada.
 
+use crate::ajustes::{si, Opcion};
 use crate::clima::Clima;
 use crate::config::Config;
 use crate::equipo::{self, Disco, Ficha, Lectura};
@@ -74,8 +75,6 @@ struct Tablero {
     barra: f32,
     borde: f32,
     radio: f32,
-    segundos: bool,
-    con_letra: bool,
     donde: Cell<usize>,
     con_mouse: Cell<bool>,
     adentro: Cell<Instant>,
@@ -288,9 +287,12 @@ impl Tablero {
         let t = ahora_local();
         p.set_horas(format!("{:02}", t.wHour).into());
         p.set_minutos(format!("{:02}", t.wMinute).into());
-        if self.segundos {
-            p.set_segundos(format!("{:02}", t.wSecond).into());
-        }
+        let segundos = if si(Opcion::Segundos) {
+            format!("{:02}", t.wSecond)
+        } else {
+            String::new()
+        };
+        p.set_segundos(segundos.into());
         p.set_fecha(fecha().into());
     }
 
@@ -458,7 +460,7 @@ impl Tablero {
     fn buscar_letra(self: &Rc<Self>) {
         let p = &self.panel;
         let mostrando = self.abierto.borrow().is_some() && p.get_pestana() == MULTIMEDIA;
-        if !self.con_letra || !mostrando {
+        if !si(Opcion::Letras) || !mostrando {
             return;
         }
         let mut m = self.musica.borrow_mut();
@@ -507,6 +509,13 @@ impl Tablero {
 }
 
 /// Llego el clima (None = esta apagado).
+/// Se prendio o se apago la letra de las canciones.
+pub fn con_letra(v: bool) {
+    if let Some(t) = tablero() {
+        t.panel.set_con_letra(v);
+    }
+}
+
 pub fn clima(c: Option<&Clima>) {
     let Some(t) = tablero() else { return };
     let p = &t.panel;
@@ -566,8 +575,6 @@ pub fn armar(
         barra: cfg.medidas.barra,
         borde: cfg.medidas.borde,
         radio: cfg.medidas.cajones,
-        segundos: cfg.barra.segundos,
-        con_letra: cfg.tablero.letras,
         donde: Cell::new(0),
         con_mouse: Cell::new(false),
         adentro: Cell::new(Instant::now()),
@@ -606,9 +613,6 @@ pub fn armar(
         yo.pedir(Pedido::Elegir(id.to_string()));
     });
     EL_TABLERO.set(Some(t));
-    if !cfg.clima.activo {
-        clima(None);
-    }
     Ok(debil)
 }
 

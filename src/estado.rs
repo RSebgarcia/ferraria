@@ -30,6 +30,11 @@ pub struct Estado {
     pub tema: Option<crate::tema::Elegido>,
     #[serde(default)]
     pub lanzador: Lanzador,
+    /// Lo elegido en la ventana de ajustes (CAE-60), y si ya se mostro la bienvenida.
+    #[serde(default)]
+    pub ajustes: crate::ajustes::Guardados,
+    #[serde(default)]
+    pub bienvenida: bool,
 }
 
 /// Las apps del lanzador (CAE-58), por su identidad de Windows.

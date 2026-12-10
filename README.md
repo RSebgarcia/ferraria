@@ -12,7 +12,8 @@ Reemplaza a la versión web propia (Zebar + ayudante en C#, en `%USERPROFILE%\.g
 - **Backlog:** proyecto CAE en https://in-sait.atlassian.net/jira/software/projects/CAE/boards/3
   (una historia = una rama).
 - **La interfaz** vive en `ui/*.slint`: se edita como HTML/CSS y se recarga sin recompilar (CAE-10).
-- **Colores y medidas** van en `ferraria.toml` (CAE-11).
+- **Ajustes:** Win+Alt+S abre la ventana (CAE-60). Lo que se elige ahí queda en `ferraria-estado.toml` y vale
+  más que `ferraria.toml`, que trae los valores de fábrica y lo avanzado (nombres de los espacios, rutas de GlazeWM).
 
 ## Editar la interfaz en vivo (CAE-10)
 

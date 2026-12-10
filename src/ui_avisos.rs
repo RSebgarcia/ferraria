@@ -2,6 +2,7 @@
 //! nueva; los avisos salen abajo a la derecha para confirmar algo. Hay una ventana de cada una, que va al
 //! monitor donde esta el mouse. Con No molestar, o un juego en pantalla completa, no salen.
 
+use crate::ajustes::{si, Opcion};
 use crate::avisos::{self, Aviso};
 use crate::config::Config;
 use crate::medios::{self, Cancion, Pedido};
@@ -41,7 +42,8 @@ thread_local! {
 
 /// Muestra un aviso. Se puede llamar desde cualquier hilo.
 pub fn avisar(icono: &'static str, titulo: &str, mensaje: &str, tipo: Tipo) {
-    if avisos::no_molestar() && !matches!(tipo, Tipo::Urgente | Tipo::Pedido) {
+    let calla = avisos::no_molestar() || !si(Opcion::Confirmaciones);
+    if calla && !matches!(tipo, Tipo::Urgente | Tipo::Pedido) {
         return;
     }
     let (titulo, mensaje) = (titulo.to_string(), mensaje.to_string());
@@ -198,7 +200,7 @@ impl Isla {
         p.set_puede_repetir(c.repetir.is_some());
         p.set_repite(c.repetir.unwrap_or(0));
         p.set_tapa(c.tapa.map(Image::from_rgba8).unwrap_or_default());
-        if nueva && !avisos::no_molestar() {
+        if nueva && si(Opcion::Isla) && !avisos::no_molestar() {
             self.abrir("cancion", ALTO_CANCION);
         }
     }
@@ -236,48 +238,43 @@ pub fn armar(
     panel.set_tostadas(modelo.clone().into());
     panel.set_animar(cfg.movimiento.animaciones);
     let de_avisos = panel.as_weak();
-    if cfg.avisos.confirmaciones {
-        panel.show()?;
-        PILA.set(Some(Rc::new(Pila {
-            panel,
-            modelo,
-            mons: mons.to_vec(),
-            borde: cfg.medidas.borde,
-            numero: Cell::new(0),
-        })));
-    }
+    panel.show()?;
+    PILA.set(Some(Rc::new(Pila {
+        panel,
+        modelo,
+        mons: mons.to_vec(),
+        borde: cfg.medidas.borde,
+        numero: Cell::new(0),
+    })));
 
     let panel = PanelIsla::new()?;
     panel.set_radio(cfg.medidas.cajones);
     panel.set_animar(cfg.movimiento.animaciones);
     let de_isla = panel.as_weak();
-    let con_isla = cfg.avisos.isla;
-    if con_isla {
-        panel.show()?;
-        let tx = medios::arrancar(|c, nueva| {
-            if let Some(c) = c {
-                con_la_isla(move |i| i.cancion(c, nueva));
-            }
-        });
-        panel.on_control(move |que| {
-            let _ = tx.send(Pedido::de_boton(&que));
-        });
-        let isla = Rc::new(Isla {
-            panel,
-            mons: mons.to_vec(),
-            borde: cfg.medidas.borde,
-            barra: cfg.medidas.barra,
-            radio: cfg.medidas.cajones,
-            espera: slint::Timer::default(),
-        });
-        let i = isla.clone();
-        isla.panel.on_encima(move |v| i.encima(v));
-        LA_ISLA.set(Some(isla));
-    }
+    panel.show()?;
+    let tx = medios::arrancar(|c, nueva| {
+        if let Some(c) = c {
+            con_la_isla(move |i| i.cancion(c, nueva));
+        }
+    });
+    panel.on_control(move |que| {
+        let _ = tx.send(Pedido::de_boton(&que));
+    });
+    let isla = Rc::new(Isla {
+        panel,
+        mons: mons.to_vec(),
+        borde: cfg.medidas.borde,
+        barra: cfg.medidas.barra,
+        radio: cfg.medidas.cajones,
+        espera: slint::Timer::default(),
+    });
+    let i = isla.clone();
+    isla.panel.on_encima(move |v| i.encima(v));
+    LA_ISLA.set(Some(isla));
 
     avisos::arrancar(
         |a| {
-            if !avisos::no_molestar() {
+            if si(Opcion::Isla) && !avisos::no_molestar() {
                 con_la_isla(move |i| i.aviso(a));
             }
         },

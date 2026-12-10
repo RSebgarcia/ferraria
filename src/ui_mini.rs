@@ -1,6 +1,7 @@
 //! Los minipaneles de la barra (CAE-54): al pasar el mouse por el volumen, la red, el teclado o la ventana
 //! activa, sale un cajon con sus datos y acciones. Los datos los lee `sistema`, y solo mientras se miran.
 
+use crate::ajustes;
 use crate::config::Config;
 use crate::miniatura::Miniatura;
 use crate::monitores::{self, Monitor};
@@ -265,6 +266,9 @@ impl Mini {
 
     fn sobre_icono(self: &Rc<Self>, clave: &str, sobre: bool, y: f32) {
         if sobre {
+            if !ajustes::si(ajustes::Opcion::Minipaneles) {
+                return;
+            }
             *self.icono.borrow_mut() = clave.into();
             let clave = clave.to_string();
             // Un respiro: cruzar la barra con el mouse no abre todo a su paso

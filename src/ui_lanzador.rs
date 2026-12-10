@@ -16,7 +16,7 @@ use crate::tema;
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_tablero;
 use crate::ventanas;
-use crate::{ui_utilidades, FilaLanzador, FondoLanzador, PanelLanzador};
+use crate::{ajustes, ui_ajustes, ui_utilidades, FilaLanzador, FondoLanzador, PanelLanzador};
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -59,7 +59,7 @@ const PREFIJOS: [&str; 8] = [
     PORTAPAPELES,
 ];
 
-const VARIANTES: [(&str, &str); 9] = [
+pub const VARIANTES: [(&str, &str); 9] = [
     ("tonalspot", "Tonal Spot"),
     ("vibrant", "Vibrant"),
     ("expressive", "Expressive"),
@@ -71,13 +71,14 @@ const VARIANTES: [(&str, &str); 9] = [
     ("monochrome", "Monochrome"),
 ];
 
-const LISTA_ATAJOS: [(&str, &str); 24] = [
+pub const LISTA_ATAJOS: [(&str, &str); 25] = [
     ("Win", "Open the launcher"),
     ("Alt + Space", "Open the launcher"),
     ("Win + Alt + A", "Dashboard"),
     ("Win + Alt + U", "Utilities"),
     ("Win + Alt + C", "Color picker"),
     ("Win + Alt + P", "Power menu"),
+    ("Win + Alt + S", "Ferraria settings"),
     ("Win + Alt + V", "Clipboard history"),
     ("Win + Alt + .", "Emojis"),
     ("Win + Alt + K", "This cheat sheet"),
@@ -128,6 +129,8 @@ enum Accion {
     Esquema(String, String),
     MostrarOcultas,
     Configuracion,
+    /// Los de Ferraria (CAE-60)
+    Ajustes,
     Energia(Energia),
 }
 
@@ -155,7 +158,6 @@ struct Lanzador {
     barra: f32,
     borde: f32,
     radio: f32,
-    carpeta: String,
     traer: Traer,
     escala: f32,
     /// La ventana que tenia el teclado, para devolverselo
@@ -231,6 +233,13 @@ pub fn alternar(i: Option<usize>, escrito: &'static str) {
     }
     let i = i.or_else(|| monitores::cual(&l.mons, monitores::mouse()));
     l.abrir(l.mons[i.unwrap_or(0)], escrito);
+}
+
+/// Pone un fondo cualquiera de la carpeta o de Wallpaper Engine.
+pub fn fondo_al_azar() {
+    if let Some(l) = el_lanzador() {
+        l.al_azar();
+    }
 }
 
 impl Lanzador {
@@ -368,7 +377,7 @@ impl Lanzador {
         if self.leyendo_fondos.replace(true) {
             return;
         }
-        let carpeta = self.carpeta.clone();
+        let carpeta = ajustes::otros().fondos;
         std::thread::spawn(move || {
             let (v, actual) = (fondos::lista(&carpeta), fondos::actual());
             con_el_lanzador(move |l| {
@@ -601,6 +610,12 @@ impl Lanzador {
             ("\u{e6ec}", juego, "Turns off the animations", Juego),
             ("\u{e8f4}", "Show hidden apps", &cuantas, MostrarOcultas),
             (
+                "\u{e429}",
+                "Ferraria settings",
+                "Colors, bar, panels and shortcuts (Win+Alt+S)",
+                Ajustes,
+            ),
+            (
                 "\u{e8b8}",
                 "Windows Settings",
                 "Open the settings",
@@ -821,7 +836,7 @@ impl Lanzador {
     }
 
     fn al_azar(&self) {
-        let (carpeta, monitores) = (self.carpeta.clone(), self.mons.len());
+        let (carpeta, monitores) = (ajustes::otros().fondos, self.mons.len());
         std::thread::spawn(move || {
             let (mut v, actual) = (fondos::lista(&carpeta), fondos::actual());
             v.retain(|f| !actual.as_ref().is_some_and(|a| f.es(a)));
@@ -913,6 +928,10 @@ impl Lanzador {
             Accion::MostrarOcultas => {
                 self.recordar(|r| r.ocultas.clear());
                 self.escribir("");
+            }
+            Accion::Ajustes => {
+                self.cerrar(false);
+                ui_ajustes::abrir(None);
             }
             Accion::Configuracion => {
                 sistema::abrir("ms-settings:");
@@ -1058,7 +1077,6 @@ pub fn armar(
         barra: cfg.medidas.barra,
         borde: cfg.medidas.borde,
         radio: cfg.medidas.cajones,
-        carpeta: cfg.lanzador.fondos.clone(),
         traer,
         // ponytail: un solo tamano de imagenes, el del monitor con mas escala
         escala: mons.iter().map(|m| m.escala).fold(1.0, f32::max),

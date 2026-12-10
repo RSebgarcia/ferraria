@@ -1,3 +1,6 @@
+# Casi todo esto se cambia desde la ventana de ajustes (CAE-60, Win+Alt+S). Lo que se elige ahi queda en
+# ferraria-estado.toml y vale mas que este archivo.
+
 # Medidas en px a 96 ppp (CAE-11)
 [medidas]
 barra = 48     # ancho de la barra izquierda (el de Stellaria)
@@ -20,7 +23,9 @@ orden = ["logo", "espacios", "tareas", "app", "|", "bandeja", "clima", "reloj", 
 # Los iconos de estado (CAE-53), tambien en el orden que quieras. Los que Stellaria trae apagados son
 # "microfono" y "bluetooth": se agregan a la lista. mayus y bateria aparecen solo cuando corresponde.
 estado = ["teclado", "mayus", "volumen", "bateria", "red", "avisos"]
-segundos = false   # mostrar los segundos en el reloj
+segundos = false     # mostrar los segundos en el reloj
+minipaneles = true   # pasar el mouse por un icono abre su minipanel (CAE-54)
+plegar = true        # con mas de 4 iconos en la bandeja, el resto queda detras de una flecha
 
 # El clima (CAE-53): Open-Meteo, cada 15 minutos. Si no se pone el lugar, la ciudad aproximada sale de la
 # conexion a internet (ipinfo.io). false = no se conecta a ningun lado.
@@ -76,6 +81,7 @@ espacios = [
 [tema]
 modo     = "oscuro"     # oscuro, claro o auto (sigue el modo de las apps de Windows)
 variante = "tonalspot"  # tonalspot, vibrant, expressive, fidelity, content, fruitsalad, rainbow, neutral, monochrome
+inteligente = true      # un fondo en blanco y negro da una paleta sin color
 esquema  = ""           # vacio = del fondo; o uno fijo: caelestia, catppuccin/mocha, catppuccin/latte,
                         # darkgreen, dracula, everblush, everforest, gruvbox, nord, oldworld, onedark,
                         # rosepine/main, rosepine/dawn, shadotheme, solarized, tokyonight

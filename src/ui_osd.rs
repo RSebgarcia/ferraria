@@ -1,6 +1,7 @@
 //! El panel de volumen, microfono y brillo (CAE-56), el "OSD" de Stellaria: sale del borde derecho al llevar
 //! el mouse ahi o al cambiar el volumen, y se va solo. Hay uno, que va al monitor donde hace falta.
 
+use crate::ajustes::{si, Opcion};
 use crate::brillo::{self, Pedido};
 use crate::config::Config;
 use crate::monitores::{self, Monitor};
@@ -25,7 +26,6 @@ struct Osd {
     mons: Vec<Monitor>,
     borde: f32,
     radio: f32,
-    al_cambiar: bool,
     /// En que monitor esta
     donde: Cell<usize>,
     brillos: RefCell<Vec<Option<i32>>>,
@@ -73,7 +73,7 @@ pub fn niveles(n: &Niveles) {
     let firma = |n: &Niveles| (n.salida.clone(), n.entrada.map(|e| e.1));
     let antes = o.niveles.replace(Some(n.clone()));
     let otro = antes.is_some_and(|a| a.salida.is_some() && firma(&a) != firma(n));
-    if otro && n.salida.is_some() && o.al_cambiar {
+    if otro && n.salida.is_some() && si(Opcion::AlCambiarVolumen) {
         if let Some(i) = monitores::cual(&o.mons, monitores::mouse()) {
             if !monitores::tapado(&o.mons[i]) {
                 o.abrir(i, false);
@@ -201,7 +201,6 @@ pub fn armar(
         mons: mons.to_vec(),
         borde: cfg.medidas.borde,
         radio: cfg.medidas.cajones,
-        al_cambiar: cfg.bordes.al_cambiar_volumen,
         donde: Cell::new(0),
         brillos: RefCell::new(vec![None; mons.len()]),
         a_brillo: RefCell::default(),

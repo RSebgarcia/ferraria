@@ -4,7 +4,7 @@
 //! del repo). Si no esta o tiene un error, se usa la copia del repo que va adentro del programa,
 //! y el problema queda anotado en ferraria.log.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Copia del ferraria.toml del repo, metida en el ejecutable: el valor por defecto de todo.
@@ -38,7 +38,7 @@ pub struct Config {
     pub tema: crate::tema::Ajustes,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 pub struct Medidas {
     /// Ancho de la barra izquierda, en px a 96 ppp.
     pub barra: f32,
@@ -77,6 +77,10 @@ pub struct BarraOrden {
     pub estado: Vec<String>,
     /// Segundos en el reloj.
     pub segundos: bool,
+    /// Pasar el mouse por un icono abre su minipanel.
+    pub minipaneles: bool,
+    /// Dejar a la vista 4 iconos de la bandeja.
+    pub plegar: bool,
 }
 
 impl Default for BarraOrden {
@@ -92,6 +96,8 @@ impl Default for BarraOrden {
                 .map(String::from)
                 .to_vec(),
             segundos: false,
+            minipaneles: true,
+            plegar: true,
         }
     }
 }
@@ -233,7 +239,7 @@ pub fn cargar() -> (Config, Option<String>) {
     }
 }
 
-fn interna() -> Config {
+pub fn interna() -> Config {
     toml::from_str(POR_DEFECTO).expect("el ferraria.toml del repo tiene que ser valido")
 }
 
