@@ -5,6 +5,9 @@
 //! Windows entiende que fue una combinacion y no abre Inicio. Esa combinacion es ademas un atajo nuestro: al
 //! recibirlo, Windows deja que el lanzador tome el teclado.
 //!
+//! Win+Alt+K (la lista de atajos) tambien pasa por aca: Windows 11 se la guarda para silenciar el microfono en
+//! las llamadas, y no deja que otro programa la registre (CAE-80).
+//!
 //! El gancho corre en su propio hilo y no hace nada lento (AGENTS.md): si tarda, se traba el teclado entero.
 
 use crate::ajustes::{si, Opcion};
@@ -18,7 +21,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, MOD_NOREPEAT, MOD_WIN, VK_LWIN, VK_RWIN,
+    GetAsyncKeyState, RegisterHotKey, MOD_ALT, MOD_NOREPEAT, MOD_WIN, VIRTUAL_KEY, VK_CONTROL,
+    VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::Input::{RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_REMOVE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -28,6 +32,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 /// Un codigo que ningun teclado tiene. No es el 0xE8 que usan otros: no hay que confundirse con ellos.
 const NADIE: u16 = 0x9F;
+const K: u16 = b'K' as u16;
+
+/// Se trago la K de Win+Alt+K: su repeticion y su soltar tampoco pasan.
+static TRAGADA: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 struct Win {
@@ -79,7 +87,7 @@ fn soltar_el_teclado_crudo() {
     }
 }
 
-/// El gancho se pone la primera vez que hace falta; despues, apagado, deja pasar la tecla.
+/// Va siempre: sin la opcion, Win deja pasar la tecla, pero Win+Alt+K sigue siendo de Ferraria.
 pub fn arrancar(mons: Vec<Monitor>) {
     static PUESTO: AtomicBool = AtomicBool::new(false);
     if PUESTO.swap(true, Ordering::Relaxed) {
@@ -93,6 +101,7 @@ pub fn arrancar(mons: Vec<Monitor>) {
         if RegisterHotKey(nadie, 1, MOD_WIN | MOD_NOREPEAT, NADIE as u32) == 0 {
             return;
         }
+        RegisterHotKey(nadie, 2, MOD_WIN | MOD_ALT | MOD_NOREPEAT, NADIE as u32);
         SetWindowsHookExW(
             WH_KEYBOARD_LL,
             Some(gancho),
@@ -102,7 +111,12 @@ pub fn arrancar(mons: Vec<Monitor>) {
         let mut m: MSG = std::mem::zeroed();
         while GetMessageW(&mut m, nadie, 0, 0) > 0 {
             if m.message == WM_HOTKEY {
-                let _ = slint::invoke_from_event_loop(|| ui_lanzador::alternar(None, ""));
+                let modo = if m.wParam == 2 {
+                    ui_lanzador::ATAJOS
+                } else {
+                    ""
+                };
+                let _ = slint::invoke_from_event_loop(move || ui_lanzador::alternar(None, modo));
             }
         }
     });
@@ -124,8 +138,28 @@ unsafe extern "system" fn gancho(codigo: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         if abrir {
             crate::ventanas::apretar(&[NADIE]);
         }
+        if vk == K && atajos::es_mio() {
+            if !baja {
+                if TRAGADA.swap(false, Ordering::Relaxed) {
+                    return 1;
+                }
+            } else if TRAGADA.load(Ordering::Relaxed) {
+                return 1;
+            } else if win_alt() {
+                TRAGADA.store(true, Ordering::Relaxed);
+                // Como con Win sola: la tecla que no existe es un atajo nuestro, y Windows deja pasar al frente
+                crate::ventanas::apretar(&[NADIE]);
+                return 1;
+            }
+        }
     }
     CallNextHookEx(null_mut(), codigo, w, l)
+}
+
+/// Win y Alt apretadas, y nada mas: Ctrl o Shift hacen otro atajo.
+fn win_alt() -> bool {
+    let abajo = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k as i32) } < 0;
+    (abajo(VK_LWIN) || abajo(VK_RWIN)) && abajo(VK_MENU) && !abajo(VK_CONTROL) && !abajo(VK_SHIFT)
 }
 
 #[cfg(test)]

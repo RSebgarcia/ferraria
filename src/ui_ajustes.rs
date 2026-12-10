@@ -11,8 +11,8 @@ use crate::sistema::{self, Orden};
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_lanzador::{self, LISTA_ATAJOS, VARIANTES};
 use crate::{
-    avisos, clima, estado, fondos, inicio, tecla_win, tema, ui_bandeja, ui_tablero, ui_utilidades,
-    ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
+    avisos, clima, estado, fondos, inicio, tema, ui_bandeja, ui_tablero, ui_utilidades, ventanas,
+    Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -971,7 +971,6 @@ impl Ventana {
                     Opcion::Clima => clima::despertar(),
                     Opcion::Letras => ui_tablero::con_letra(v),
                     Opcion::Plegar => ui_bandeja::repintar(),
-                    Opcion::TeclaWin if v => tecla_win::arrancar(self.mons.clone()),
                     _ => {}
                 }
             }

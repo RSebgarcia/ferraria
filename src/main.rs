@@ -582,9 +582,7 @@ fn main() -> Result<(), slint::PlatformError> {
     tema::arrancar(&cfg.tema);
     let lanzador = ui_lanzador::armar(&mons, &cfg, traer)?;
     atajos::arrancar();
-    if cfg.lanzador.tecla_win {
-        tecla_win::arrancar(mons.clone());
-    }
+    tecla_win::arrancar(mons.clone());
 
     // Isla y avisos (CAE-55); el historial es otro minipanel
     let con_avisos: Vec<_> = minis.iter().map(|m| m.as_weak()).collect();
