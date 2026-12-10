@@ -1,0 +1,199 @@
+// La isla (CAE-55), como la de Stellaria: sale de arriba, al centro, con la cancion que empieza a sonar y
+// sus controles, o con la notificacion que acaba de llegar. Se va sola.
+import { Cajon } from "cajon.slint";
+import { TintaMini } from "panel-mini.slint";
+
+component Boton inherits Rectangle {
+    in property <string> icono;
+    in property <bool> principal;
+    in property <bool> activo;
+    in property <bool> puede: true;
+    callback clic();
+    property <color> tinta: principal ? TintaMini.sobre-primario : activo ? TintaMini.primario : TintaMini.texto-suave;
+    width: principal ? 46px : 36px;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: principal ? TintaMini.primario : transparent;
+    opacity: puede ? 1 : 0.38;
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: tinta.transparentize(!puede ? 1 : toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
+        animate background { duration: 200ms; }
+    }
+    Text {
+        text: icono;
+        font-family: "Material Symbols Rounded";
+        font-size: 22px;
+        color: tinta;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    toque := TouchArea {
+        enabled: puede;
+        mouse-cursor: puede ? pointer : default;
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+component Textos inherits VerticalLayout {
+    in property <string> etiqueta;
+    in property <string> titulo;
+    in property <string> detalle;
+    in property <length> alto-detalle: 16px;
+    alignment: center;
+    spacing: 2px;
+    Text {
+        text: etiqueta;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.4px;
+        color: TintaMini.primario;
+        overflow: elide;
+    }
+    Text {
+        text: titulo;
+        font-size: 14px;
+        font-weight: 600;
+        color: TintaMini.texto;
+        overflow: elide;
+    }
+    if detalle != "": Text {
+        text: detalle;
+        font-size: 12px;
+        color: TintaMini.texto-suave;
+        wrap: word-wrap;
+        overflow: elide;
+        max-height: alto-detalle;
+    }
+}
+
+export component PanelIsla inherits Window {
+    in property <bool> abierto;
+    in property <bool> animar: true;
+    in property <length> radio: 25px;
+    // "cancion" o "aviso"
+    in property <string> modo: "cancion";
+    callback encima(bool);
+
+    in property <string> titulo-cancion;
+    in property <string> artista;
+    in property <image> tapa;
+    in property <bool> suena;
+    in property <bool> puede-mezclar;
+    in property <bool> mezcla;
+    in property <bool> puede-repetir;
+    in property <int> repite;
+    // "mezclar", "anterior", "pausa", "siguiente" o "repetir"
+    callback control(string);
+
+    in property <string> app;
+    in property <image> app-icono;
+    in property <string> titulo-aviso;
+    in property <string> cuerpo;
+
+    title: "ferraria-isla";
+    no-frame: true;
+    background: transparent;
+    default-font-family: "Google Sans Flex";
+
+    TouchArea {
+        changed has-hover => {
+            root.encima(self.has-hover);
+        }
+
+        Cajon {
+            lado: 1;
+            abierto: root.abierto;
+            animar: root.animar;
+            radio: root.radio;
+            superficie: TintaMini.superficie;
+
+            if modo == "cancion": Rectangle {
+                Rectangle {
+                    x: 16px;
+                    y: 12px;
+                    width: 64px;
+                    height: 64px;
+                    border-radius: 16px;
+                    background: tapa.width > 0 ? transparent : TintaMini.contenedor-alto;
+                    Image {
+                        width: 64px;
+                        height: 64px;
+                        source: tapa;
+                    }
+                    if tapa.width == 0: Text {
+                        text: "\u{e405}";  // music_note
+                        font-family: "Material Symbols Rounded";
+                        font-size: 30px;
+                        color: TintaMini.texto-suave;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                Textos {
+                    x: 94px;
+                    y: 12px;
+                    width: parent.width - 110px;
+                    height: 64px;
+                    etiqueta: suena ? "NOW PLAYING" : "PAUSED";
+                    titulo: titulo-cancion;
+                    detalle: artista;
+                }
+                HorizontalLayout {
+                    y: 90px;
+                    height: 46px;
+                    alignment: center;
+                    spacing: 6px;
+                    for b in [
+                        { que: "mezclar", icono: "\u{e043}" },
+                        { que: "anterior", icono: "\u{e045}" },
+                        { que: "pausa", icono: suena ? "\u{e034}" : "\u{e037}" },
+                        { que: "siguiente", icono: "\u{e044}" },
+                        { que: "repetir", icono: repite == 2 ? "\u{e041}" : "\u{e040}" },
+                    ]: Rectangle {
+                        width: b.que == "pausa" ? 46px : 36px;
+                        Boton {
+                            icono: b.icono;
+                            principal: b.que == "pausa";
+                            activo: (b.que == "mezclar" && mezcla) || (b.que == "repetir" && repite > 0);
+                            puede: b.que == "mezclar" ? puede-mezclar : b.que == "repetir" ? puede-repetir : true;
+                            clic => {
+                                root.control(b.que);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if modo == "aviso": Rectangle {
+                Image {
+                    x: 16px;
+                    width: 40px;
+                    height: 40px;
+                    source: app-icono;
+                }
+                if app-icono.width == 0: Text {
+                    x: 16px;
+                    width: 40px;
+                    text: "\u{e7f4}";  // notifications
+                    font-family: "Material Symbols Rounded";
+                    font-size: 32px;
+                    color: TintaMini.primario;
+                    horizontal-alignment: center;
+                }
+                Textos {
+                    x: 70px;
+                    y: 6px;
+                    width: parent.width - 86px;
+                    height: parent.height - 14px;
+                    etiqueta: app;
+                    titulo: titulo-aviso;
+                    detalle: cuerpo;
+                    alto-detalle: 32px;
+                }
+            }
+        }
+    }
+}

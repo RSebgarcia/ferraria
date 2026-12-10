@@ -200,6 +200,12 @@ impl Sonido {
         }
     }
 
+    /// El id y el nombre de la salida (o la entrada) predeterminada.
+    pub fn cual(&self, salida: bool) -> Option<(String, String)> {
+        let a = if salida { &self.salida } else { &self.entrada }.as_ref()?;
+        Some((a.id.clone(), a.nombre.clone()))
+    }
+
     /// Todo lo del minipanel. Los aparatos y los programas se vuelven a buscar una vez por segundo.
     pub fn detalle(&mut self) -> Detalle {
         if self

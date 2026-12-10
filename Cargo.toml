@@ -19,7 +19,13 @@ toml = "1.2.3"
 # Las interfaces COM que windows-sys no trae: pestanas del navegador e identidad de las apps (CAE-71)
 # y lo que muestran los iconos de estado (CAE-53)
 windows = { version = "0.62", features = [
+  "ApplicationModel",
   "Devices_Radios",
+  "Foundation_Collections",
+  "Media_Control",
+  "Storage_Streams",
+  "UI_Notifications",
+  "Win32_Graphics_Gdi",
   "Networking_Connectivity",
   "UI_Notifications_Management",
   "Win32_Media_Audio_Endpoints",

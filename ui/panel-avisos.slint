@@ -1,0 +1,90 @@
+// Los avisos de abajo a la derecha (CAE-55), los "toasts" de Stellaria: confirman algo y se van solos. Los
+// clics los atraviesan.
+import { TintaMini } from "panel-mini.slint";
+
+export struct Tostada {
+    id: int,
+    icono: string,
+    titulo: string,
+    mensaje: string,
+    alerta: bool,
+    sale: bool,
+}
+
+export component PanelAvisos inherits Window {
+    in property <[Tostada]> tostadas;
+    in property <bool> animar: true;
+
+    title: "ferraria-avisos";
+    no-frame: true;
+    background: transparent;
+    default-font-family: "Google Sans Flex";
+    width: 392px;
+    height: 300px;
+
+    VerticalLayout {
+        alignment: end;
+        spacing: 8px;
+        padding-bottom: 20px;
+        for t in tostadas: Rectangle {
+            height: 60px;
+            property <bool> entro;
+            property <bool> se-ve: entro && !t.sale;
+            init => {
+                self.entro = true;
+            }
+            Rectangle {
+                width: max(240px, min(360px, 80px + max(titulo.preferred-width, mensaje.preferred-width)));
+                x: se-ve ? parent.width - self.width - 16px : parent.width + 8px;
+                opacity: se-ve ? 1 : 0;
+                border-radius: 28px;
+                background: TintaMini.contenedor;
+                border-width: 1px;
+                border-color: TintaMini.contenedor-alto;
+                animate x {
+                    duration: !animar ? 0ms : t.sale ? 350ms : 500ms;
+                    easing: cubic-bezier(0.38, 1.21, 0.22, 1);
+                }
+                animate opacity { duration: animar ? 200ms : 0ms; }
+                Rectangle {
+                    x: 10px;
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: t.alerta ? TintaMini.alerta : TintaMini.contenedor-primario;
+                    Text {
+                        text: t.icono;
+                        font-family: "Material Symbols Rounded";
+                        font-size: 22px;
+                        color: t.alerta ? TintaMini.sobre-alerta : TintaMini.sobre-contenedor-primario;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                titulo := Text {
+                    x: 62px;
+                    y: t.mensaje != "" ? 11px : 0px;
+                    width: parent.width - 80px;
+                    height: t.mensaje != "" ? 19px : parent.height;
+                    text: t.titulo;
+                    font-size: 14px;
+                    font-weight: 500;
+                    color: TintaMini.texto;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                mensaje := Text {
+                    x: 62px;
+                    y: 31px;
+                    width: parent.width - 80px;
+                    height: 17px;
+                    text: t.mensaje;
+                    font-size: 12.5px;
+                    color: TintaMini.texto-suave;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

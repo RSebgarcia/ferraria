@@ -1,0 +1,293 @@
+//! La isla y los avisos (CAE-55). La isla sale de arriba al centro con cada notificacion y cada cancion
+//! nueva; los avisos salen abajo a la derecha para confirmar algo. Hay una ventana de cada una, que va al
+//! monitor donde esta el mouse. Con No molestar, o un juego en pantalla completa, no salen.
+
+use crate::avisos::{self, Aviso};
+use crate::config::Config;
+use crate::medios::{self, Cancion, Pedido};
+use crate::monitores::{self, Monitor};
+use crate::{PanelAvisos, PanelIsla, Tostada};
+use slint::{ComponentHandle, Image, Model, VecModel};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
+
+pub const ISLA: &str = "ferraria-isla";
+pub const AVISOS: &str = "ferraria-avisos";
+
+/// Cuantos avisos se ven a la vez.
+const MAXIMO: usize = 4;
+/// Medidas de la isla en px logicos; el alto, con una cancion y con una notificacion.
+const ANCHO_ISLA: f32 = 412.0;
+const ALTO_CANCION: f32 = 152.0;
+const ALTO_AVISO: f32 = 92.0;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tipo {
+    Comun,
+    Alerta,
+    /// Sale aunque este No molestar
+    Urgente,
+}
+
+thread_local! {
+    static PILA: RefCell<Option<Rc<Pila>>> = const { RefCell::new(None) };
+    static LA_ISLA: RefCell<Option<Rc<Isla>>> = const { RefCell::new(None) };
+    static CAMBIO: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+/// Muestra un aviso. Se puede llamar desde cualquier hilo.
+pub fn avisar(icono: &'static str, titulo: &str, mensaje: &str, tipo: Tipo) {
+    if avisos::no_molestar() && tipo != Tipo::Urgente {
+        return;
+    }
+    let (titulo, mensaje) = (titulo.to_string(), mensaje.to_string());
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(p) = PILA.with_borrow(|p| p.clone()) {
+            p.mostrar(icono, titulo, mensaje, tipo);
+        }
+    });
+}
+
+/// El monitor del mouse, si no hay un juego o un video tapandolo entero.
+fn monitor_libre(mons: &[Monitor]) -> Option<Monitor> {
+    let (x, y) = monitores::mouse();
+    let m = mons
+        .iter()
+        .find(|m| (m.x..m.x + m.ancho).contains(&x) && (m.y..m.y + m.alto).contains(&y))?;
+    (!monitores::tapado(m)).then_some(*m)
+}
+
+struct Pila {
+    panel: PanelAvisos,
+    modelo: Rc<VecModel<Tostada>>,
+    mons: Vec<Monitor>,
+    borde: f32,
+    numero: Cell<i32>,
+}
+
+impl Pila {
+    fn mostrar(self: &Rc<Self>, icono: &'static str, titulo: String, mensaje: String, tipo: Tipo) {
+        let Some(m) = monitor_libre(&self.mons) else {
+            return;
+        };
+        if self.modelo.row_count() == 0 {
+            let w = self.panel.window();
+            let t = w.size();
+            let b = (self.borde * m.escala) as i32;
+            w.set_position(slint::PhysicalPosition::new(
+                m.x + m.ancho - b - t.width as i32,
+                m.y + m.alto - b - t.height as i32,
+            ));
+            monitores::mostrar(AVISOS, true);
+        }
+        let id = self.numero.get() + 1;
+        self.numero.set(id);
+        self.modelo.push(Tostada {
+            id,
+            icono: icono.into(),
+            titulo: titulo.into(),
+            mensaje: mensaje.into(),
+            alerta: tipo != Tipo::Comun,
+            sale: false,
+        });
+        let quedan = self.modelo.iter().filter(|t| !t.sale);
+        let quedan: Vec<i32> = quedan.map(|t| t.id).collect();
+        for &viejo in &quedan[..quedan.len().saturating_sub(MAXIMO)] {
+            self.sacar(viejo);
+        }
+        let yo = self.clone();
+        let ms = if tipo == Tipo::Comun { 3200 } else { 6000 };
+        slint::Timer::single_shot(Duration::from_millis(ms), move || yo.sacar(id));
+    }
+
+    fn fila(&self, id: i32) -> Option<(usize, Tostada)> {
+        self.modelo.iter().enumerate().find(|(_, t)| t.id == id)
+    }
+
+    fn sacar(self: &Rc<Self>, id: i32) {
+        let Some((i, t)) = self.fila(id).filter(|(_, t)| !t.sale) else {
+            return;
+        };
+        self.modelo.set_row_data(i, Tostada { sale: true, ..t });
+        let yo = self.clone();
+        // Lo que tarda en irse
+        slint::Timer::single_shot(Duration::from_millis(380), move || {
+            if let Some((i, _)) = yo.fila(id) {
+                yo.modelo.remove(i);
+            }
+            if yo.modelo.row_count() == 0 {
+                monitores::mostrar(AVISOS, false);
+            }
+        });
+    }
+}
+
+struct Isla {
+    panel: PanelIsla,
+    mons: Vec<Monitor>,
+    borde: f32,
+    barra: f32,
+    radio: f32,
+    espera: slint::Timer,
+}
+
+impl Isla {
+    /// `modo` es "cancion" o "aviso"; lo que muestra ya esta puesto.
+    fn abrir(self: &Rc<Self>, modo: &str, alto: f32) {
+        let Some(m) = monitor_libre(&self.mons) else {
+            return;
+        };
+        let (p, k) = (&self.panel, m.escala);
+        p.set_modo(modo.into());
+        let ancho = ANCHO_ISLA + 2.0 * self.radio;
+        let w = p.window();
+        w.set_size(slint::LogicalSize::new(ancho, alto));
+        // Al centro del hueco, que empieza despues de la barra
+        let hueco = m.ancho as f32 / k - self.barra - self.borde;
+        w.set_position(slint::PhysicalPosition::new(
+            m.x + ((self.barra + (hueco - ancho) / 2.0) * k) as i32,
+            m.y + (self.borde * k) as i32,
+        ));
+        monitores::mostrar(ISLA, true);
+        p.set_abierto(true);
+        self.cerrar_en(4000);
+    }
+
+    fn cerrar_en(self: &Rc<Self>, ms: u64) {
+        let yo = self.clone();
+        let hacer = move || yo.cerrar();
+        let ms = Duration::from_millis(ms);
+        self.espera.start(slint::TimerMode::SingleShot, ms, hacer);
+    }
+
+    fn cerrar(self: &Rc<Self>) {
+        self.panel.set_abierto(false);
+        // El cajon tarda 350 ms en esconderse; recien ahi se va la ventana
+        let ms = Duration::from_millis(380);
+        self.espera.start(slint::TimerMode::SingleShot, ms, || {
+            monitores::mostrar(ISLA, false)
+        });
+    }
+
+    /// Con el mouse encima no se va.
+    fn encima(self: &Rc<Self>, v: bool) {
+        if !self.panel.get_abierto() {
+            return;
+        }
+        if v {
+            self.espera.stop();
+        } else {
+            self.cerrar_en(250);
+        }
+    }
+
+    fn cancion(self: &Rc<Self>, c: Cancion, nueva: bool) {
+        let p = &self.panel;
+        p.set_titulo_cancion(c.titulo.into());
+        p.set_artista(c.artista.into());
+        p.set_suena(c.suena);
+        p.set_puede_mezclar(c.mezclar.is_some());
+        p.set_mezcla(c.mezclar.unwrap_or(false));
+        p.set_puede_repetir(c.repetir.is_some());
+        p.set_repite(c.repetir.unwrap_or(0));
+        p.set_tapa(c.tapa.map(Image::from_rgba8).unwrap_or_default());
+        if nueva && !avisos::no_molestar() {
+            self.abrir("cancion", ALTO_CANCION);
+        }
+    }
+
+    fn aviso(self: &Rc<Self>, a: Aviso) {
+        let p = &self.panel;
+        p.set_app(a.app.nombre.to_uppercase().into());
+        p.set_app_icono(a.app.icono.map(Image::from_rgba8).unwrap_or_default());
+        p.set_titulo_aviso(a.titulo.into());
+        p.set_cuerpo(a.cuerpo.into());
+        self.abrir("aviso", ALTO_AVISO);
+    }
+}
+
+/// Hace algo con la isla, desde cualquier hilo.
+fn con_la_isla(f: impl FnOnce(Rc<Isla>) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(i) = LA_ISLA.with_borrow(|i| i.clone()) {
+            f(i);
+        }
+    });
+}
+
+/// Crea las dos ventanas y arranca lo que las llena. `cambio` avisa, en el hilo de las ventanas, que las
+/// notificaciones son otras.
+pub fn armar(
+    mons: &[Monitor],
+    cfg: &Config,
+    cambio: impl Fn() + 'static,
+) -> Result<(slint::Weak<PanelIsla>, slint::Weak<PanelAvisos>), slint::PlatformError> {
+    CAMBIO.set(Some(Rc::new(cambio)));
+
+    let panel = PanelAvisos::new()?;
+    let modelo = Rc::new(VecModel::default());
+    panel.set_tostadas(modelo.clone().into());
+    panel.set_animar(cfg.movimiento.animaciones);
+    let de_avisos = panel.as_weak();
+    if cfg.avisos.confirmaciones {
+        panel.show()?;
+        PILA.set(Some(Rc::new(Pila {
+            panel,
+            modelo,
+            mons: mons.to_vec(),
+            borde: cfg.medidas.borde,
+            numero: Cell::new(0),
+        })));
+    }
+
+    let panel = PanelIsla::new()?;
+    panel.set_radio(cfg.medidas.cajones);
+    panel.set_animar(cfg.movimiento.animaciones);
+    let de_isla = panel.as_weak();
+    let con_isla = cfg.avisos.isla;
+    if con_isla {
+        panel.show()?;
+        let tx = medios::arrancar(|c, nueva| {
+            if let Some(c) = c {
+                con_la_isla(move |i| i.cancion(c, nueva));
+            }
+        });
+        panel.on_control(move |que| {
+            let _ = tx.send(match que.as_str() {
+                "mezclar" => Pedido::Mezclar,
+                "anterior" => Pedido::Anterior,
+                "siguiente" => Pedido::Siguiente,
+                "repetir" => Pedido::Repetir,
+                _ => Pedido::Pausa,
+            });
+        });
+        let isla = Rc::new(Isla {
+            panel,
+            mons: mons.to_vec(),
+            borde: cfg.medidas.borde,
+            barra: cfg.medidas.barra,
+            radio: cfg.medidas.cajones,
+            espera: slint::Timer::default(),
+        });
+        let i = isla.clone();
+        isla.panel.on_encima(move |v| i.encima(v));
+        LA_ISLA.set(Some(isla));
+    }
+
+    avisos::arrancar(
+        |a| {
+            if !avisos::no_molestar() {
+                con_la_isla(move |i| i.aviso(a));
+            }
+        },
+        || {
+            let _ = slint::invoke_from_event_loop(|| {
+                if let Some(c) = CAMBIO.with_borrow(|c| c.clone()) {
+                    c();
+                }
+            });
+        },
+    );
+    Ok((de_isla, de_avisos))
+}

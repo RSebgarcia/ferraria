@@ -23,6 +23,9 @@ pub struct Config {
     pub barra: BarraOrden,
     #[serde(default)]
     pub clima: crate::clima::Ajustes,
+    /// Isla y avisos (CAE-55).
+    #[serde(default)]
+    pub avisos: Avisos,
     /// Colores Material You (CAE-49). Si falta la seccion, valen los de Stellaria.
     #[serde(default)]
     pub tema: crate::tema::Ajustes,
@@ -82,6 +85,27 @@ impl Default for BarraOrden {
                 .map(String::from)
                 .to_vec(),
             segundos: false,
+        }
+    }
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(default)]
+pub struct Avisos {
+    pub isla: bool,
+    pub confirmaciones: bool,
+    /// Avisar los cambios de audio, teclado y cargador.
+    pub sistema: bool,
+    pub bateria: bool,
+}
+
+impl Default for Avisos {
+    fn default() -> Self {
+        Avisos {
+            isla: true,
+            confirmaciones: true,
+            sistema: true,
+            bateria: true,
         }
     }
 }
