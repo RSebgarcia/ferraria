@@ -164,6 +164,7 @@ export component Barra inherits Window {
     callback rueda(bool);
     // El mouse entra o sale del logo: el programa abre o cierra el panel del modo
     callback logo-encima(bool);
+    callback logo-clic();
 
     // El indicador del espacio activo, como en Stellaria: al moverse, el borde de adelante llega
     // rapido y el de atras tarda, asi se estira. Cada lugar mide 22 px y van separados 6.
@@ -229,6 +230,9 @@ export component Barra inherits Window {
                     area := TouchArea {
                         changed has-hover => {
                             root.logo-encima(self.has-hover);
+                        }
+                        clicked => {
+                            root.logo-clic();
                         }
                     }
                 }

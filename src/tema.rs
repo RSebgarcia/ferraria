@@ -10,6 +10,7 @@ use material_colors::hct::Hct;
 use material_colors::image::extract_color;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::SystemTime;
 
 /// Los esquemas fijos de Stellaria (GPL-3.0): familia -> sabor -> "dark"/"light" -> rol -> "#rrggbb".
@@ -133,7 +134,7 @@ fn fija(esquema: &str, oscuro: bool) -> Option<Paleta> {
 }
 
 /// Lo que eligio el usuario en `[tema]` de ferraria.toml.
-#[derive(Clone, PartialEq, serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Ajustes {
     /// "oscuro", "claro" o "auto" (sigue el modo de las apps de Windows).
@@ -155,12 +156,130 @@ impl Default for Ajustes {
 }
 
 impl Ajustes {
-    fn oscuro(&self) -> bool {
+    pub fn oscuro(&self) -> bool {
         match self.modo.as_str() {
             "claro" => false,
             "auto" => !windows_en_claro(),
             _ => true,
         }
+    }
+}
+
+/// Lo elegido desde el lanzador (CAE-58) y lo que decia ferraria.toml en ese momento: si el archivo cambia
+/// despues, vuelve a mandar el archivo.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Elegido {
+    del_archivo: Ajustes,
+    ahora: Ajustes,
+}
+
+static ELEGIDO: Mutex<Option<Elegido>> = Mutex::new(None);
+/// Para no esperar los 3 s cuando algo cambio.
+static DESPERTADOR: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+pub fn arrancar(del_archivo: &Ajustes) {
+    let e = crate::estado::leer()
+        .tema
+        .filter(|e| e.del_archivo == *del_archivo)
+        .unwrap_or_else(|| Elegido {
+            del_archivo: del_archivo.clone(),
+            ahora: del_archivo.clone(),
+        });
+    if let Ok(mut g) = ELEGIDO.lock() {
+        *g = Some(e);
+    }
+}
+
+/// Los que valen ahora.
+pub fn ajustes() -> Ajustes {
+    let g = ELEGIDO.lock();
+    g.ok()
+        .and_then(|g| g.as_ref().map(|e| e.ahora.clone()))
+        .unwrap_or_default()
+}
+
+/// Los cambia, los guarda y los aplica enseguida.
+pub fn elegir(f: impl FnOnce(&mut Ajustes)) {
+    let nuevo = ELEGIDO.lock().ok().and_then(|mut g| {
+        f(&mut g.as_mut()?.ahora);
+        g.clone()
+    });
+    crate::estado::cambiar(|e| e.tema = nuevo);
+    despertar();
+}
+
+pub fn despertar() {
+    if let Ok(mut d) = DESPERTADOR.0.lock() {
+        *d = true;
+    }
+    DESPERTADOR.1.notify_all();
+}
+
+/// Espera hasta la proxima mirada: 3 s, o menos si algo cambio.
+pub fn esperar() {
+    if let Ok(d) = DESPERTADOR.0.lock() {
+        let espera = std::time::Duration::from_secs(3);
+        if let Ok((mut d, _)) = DESPERTADOR.1.wait_timeout_while(d, espera, |d| !*d) {
+            *d = false;
+        }
+    }
+}
+
+/// Un esquema fijo, para elegirlo.
+pub struct Esquema {
+    pub id: String,
+    pub nombre: String,
+    /// En que modos viene
+    pub modos: &'static str,
+    /// primary, secondary, tertiary y surface
+    pub colores: [slint::Color; 4],
+}
+
+/// Todos los esquemas fijos, por orden alfabetico.
+pub fn esquemas() -> &'static [Esquema] {
+    static TODOS: OnceLock<Vec<Esquema>> = OnceLock::new();
+    TODOS.get_or_init(|| {
+        let todos: serde_json::Value = serde_json::from_str(ESQUEMAS).unwrap_or_default();
+        let mut v = Vec::new();
+        for (familia, sabores) in todos.as_object().into_iter().flatten() {
+            for (sabor, modos) in sabores.as_object().into_iter().flatten() {
+                let (oscuro, claro) = (modos.get("dark"), modos.get("light"));
+                let Some(roles) = oscuro.or(claro) else {
+                    continue;
+                };
+                let color = |r: &str| crate::config::color(roles[r].as_str().unwrap_or(""));
+                v.push(Esquema {
+                    id: format!("{familia}/{sabor}"),
+                    nombre: nombre(familia, sabor),
+                    modos: match (oscuro, claro) {
+                        (Some(_), Some(_)) => "Dark and light",
+                        (Some(_), None) => "Dark",
+                        _ => "Light",
+                    },
+                    colores: ["primary", "secondary", "tertiary", "surface"].map(color),
+                });
+            }
+        }
+        v
+    })
+}
+
+fn nombre(familia: &str, sabor: &str) -> String {
+    let mayuscula = |t: &str| {
+        let mut c = t.chars();
+        let primera = c.next().map(|c| c.to_ascii_uppercase());
+        primera.into_iter().chain(c).collect::<String>()
+    };
+    let familia = match familia {
+        "darkgreen" => "Dark Green".into(),
+        "onedark" => "One Dark".into(),
+        "rosepine" => "Rosé Pine".into(),
+        "tokyonight" => "Tokyo Night".into(),
+        f => mayuscula(f),
+    };
+    match sabor {
+        "default" | "medium" => familia,
+        s => format!("{familia} {}", mayuscula(s)),
     }
 }
 
@@ -230,12 +349,17 @@ fn analizar(ruta: &Path) -> Option<(Rgb, bool)> {
 
 /// La imagen que mejor representa el fondo de ahora: la vista previa de Wallpaper Engine si esta
 /// corriendo, si no el fondo de Windows.
-fn imagen_del_fondo() -> Option<PathBuf> {
+pub fn imagen_del_fondo() -> Option<PathBuf> {
     wallpaper_engine().or_else(fondo_de_windows)
 }
 
+/// El Wallpaper Engine que esta corriendo.
+pub fn programa_de_fondos() -> Option<PathBuf> {
+    ruta_de_proceso(&["wallpaper64.exe", "wallpaper32.exe"])
+}
+
 fn wallpaper_engine() -> Option<PathBuf> {
-    let exe = ruta_de_proceso(&["wallpaper64.exe", "wallpaper32.exe"])?;
+    let exe = programa_de_fondos()?;
     let texto = std::fs::read_to_string(exe.parent()?.join("config.json")).ok()?;
     let cfg: serde_json::Value = serde_json::from_str(&texto).ok()?;
     let elegidos = cfg
@@ -275,7 +399,7 @@ fn wallpaper_engine() -> Option<PathBuf> {
         .or_else(|| es_imagen(archivo).then(|| archivo.clone()))
 }
 
-fn es_imagen(p: &Path) -> bool {
+pub fn es_imagen(p: &Path) -> bool {
     matches!(
         p.extension()
             .and_then(|e| e.to_str())

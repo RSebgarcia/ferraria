@@ -152,7 +152,8 @@ fn tecla(vk: VIRTUAL_KEY, soltar: bool) -> INPUT {
     }
 }
 
-fn apretar(teclas: &[VIRTUAL_KEY]) {
+/// Las aprieta en orden y las suelta al reves.
+pub fn apretar(teclas: &[VIRTUAL_KEY]) {
     let mut v: Vec<INPUT> = teclas.iter().map(|&k| tecla(k, false)).collect();
     v.extend(teclas.iter().rev().map(|&k| tecla(k, true)));
     mandar(&v);
@@ -162,6 +163,11 @@ fn mandar(v: &[INPUT]) {
     unsafe {
         SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32);
     }
+}
+
+/// Ctrl+V en la ventana que tiene el teclado.
+pub fn pegar() {
+    apretar(&[VK_CONTROL, b'V' as VIRTUAL_KEY]);
 }
 
 /// La Vista de tareas, con Win+Tab: el acceso "shell:::{3080F90E...}" ya no anda en Windows 11.
