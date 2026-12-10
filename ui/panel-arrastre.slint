@@ -1,0 +1,72 @@
+// La miniatura que sigue al mouse mientras se arrastra una tarea (CAE-75): la ventana en vivo, que es y a
+// que espacio va a ir. Es una sola para todos los monitores.
+import { TintaMini } from "panel-mini.slint";
+
+export component PanelArrastre inherits Window {
+    in property <string> titulo;
+    in property <image> icono;
+    // Adonde va si se suelta ahora ("" = a ningun lado)
+    in property <string> destino;
+    // Windows dibuja la vista previa encima del recuadro; sin ella (minimizada) va el icono grande
+    in property <bool> con-previa: true;
+
+    title: "ferraria-arrastre";
+    no-frame: true;
+    background: transparent;
+    default-font-family: "Google Sans Flex";
+    width: 260px;
+    height: 214px;
+
+    Rectangle {
+        border-radius: 20px;
+        background: TintaMini.superficie;
+        border-width: 2px;
+        border-color: destino != "" ? TintaMini.primario : TintaMini.contenedor-alto;
+        animate border-color { duration: 200ms; }
+
+        Rectangle {
+            x: 10px;
+            y: 10px;
+            width: 240px;
+            height: 150px;
+            border-radius: 12px;
+            background: TintaMini.contenedor;
+            if !con-previa: Image {
+                width: 48px;
+                height: 48px;
+                source: icono;
+            }
+        }
+        Image {
+            x: 16px;
+            y: 173px;
+            width: 24px;
+            height: 24px;
+            source: icono;
+        }
+        Text {
+            x: 50px;
+            y: 166px;
+            width: 196px;
+            height: 20px;
+            text: titulo;
+            font-size: 13px;
+            font-weight: 500;
+            color: TintaMini.texto;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 50px;
+            y: 185px;
+            width: 196px;
+            height: 16px;
+            text: destino != "" ? "Move to space " + destino : "Drop it on the other screen";
+            font-size: 11.5px;
+            font-weight: destino != "" ? 600 : 400;
+            color: destino != "" ? TintaMini.primario : TintaMini.texto-suave;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+}

@@ -4,6 +4,7 @@
 use crate::config::{self, Config};
 use crate::monitores::{self, Monitor};
 use crate::pestanas::{Fila, Pestanas, Ventana};
+use crate::ui_arrastre::Flotante;
 use crate::{ventanas, Barra, FilaTarea, PanelTareas};
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::cell::{Cell, RefCell};
@@ -250,6 +251,7 @@ pub fn armar(
     grupos: Grupos,
     traer: Arc<dyn Fn(isize) + Send + Sync>,
     mover: Arc<dyn Fn(Vec<isize>, String) + Send + Sync>,
+    flotante: Rc<Flotante>,
 ) -> Result<Vec<PanelTareas>, slint::PlatformError> {
     let pestanas = Rc::new(Pestanas::arrancar(traer.clone()));
     let series = Rc::new(Cell::new(0));
@@ -298,7 +300,7 @@ pub fn armar(
         // Arrastrarla hasta un espacio, de esta barra o de la otra, lleva ahi sus ventanas (CAE-74).
         // En cualquier otra parte de la otra pantalla, al espacio que se ve ahi (CAE-75)
         let (l, todas1, lugares) = (lista.clone(), todas.clone(), lugares.clone());
-        let (mover, traer1) = (mover.clone(), traer.clone());
+        let (mover, traer1, flota) = (mover.clone(), traer.clone(), flotante.clone());
         let ancho = cfg.medidas.barra;
         b.on_tarea_arrastre(move |clave, soltar| {
             if l.abierto() {
@@ -312,14 +314,24 @@ pub fn armar(
                     Some((i, visible(i)?))
                 })
                 .filter(|&(i, e)| i != l.indice || visible(i) != Some(e));
-            if !soltar {
-                resaltar(&todas1, destino);
-                return;
-            }
-            resaltar(&todas1, None);
             let espacio = destino
                 .and_then(|(i, e)| todas1[i].upgrade()?.get_espacios().row_data(e))
                 .map(|p| p.nombre.to_string());
+            if !soltar {
+                resaltar(&todas1, destino);
+                // Adentro de su barra ya se ve el icono en la mano; afuera lo sigue la miniatura
+                let en_su_barra = {
+                    let (m, x) = (&lugares[l.indice], monitores::mouse().0);
+                    (m.x..m.x + (ancho * m.escala) as i32).contains(&x)
+                };
+                match (pantalla_bajo_el_mouse(&lugares), l.grupo(&clave)) {
+                    (Some(i), Some(g)) if !en_su_barra => flota.seguir(&g, &lugares[i], espacio),
+                    _ => flota.esconder(),
+                }
+                return;
+            }
+            resaltar(&todas1, None);
+            flota.esconder();
             if let (Some(n), Some(g)) = (espacio, l.grupo(&clave)) {
                 let (mover, traer) = (mover.clone(), traer1.clone());
                 let v: Vec<isize> = g.ventanas.iter().map(|v| v.hwnd).collect();
@@ -343,8 +355,11 @@ pub fn armar(
                 });
             }
         });
-        let todas2 = todas.clone();
-        b.on_tarea_arrastre_cortado(move || resaltar(&todas2, None));
+        let (todas2, flota) = (todas.clone(), flotante.clone());
+        b.on_tarea_arrastre_cortado(move || {
+            resaltar(&todas2, None);
+            flota.esconder();
+        });
         // Clic del medio: la cierra si es la unica; con varias, se elige en la lista
         let l = lista.clone();
         b.on_tarea_cerrar(move |clave| {
