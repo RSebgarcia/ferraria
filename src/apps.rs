@@ -135,7 +135,7 @@ pub fn de_identidad(id: &str) -> App {
                 CoTaskMemFree(Some(n.0 as *const _));
             }
         }
-        app.icono = imagen(&i);
+        app.icono = imagen(&i, LADO_APP);
     }
     if let Ok(mut c) = CACHE.lock() {
         c.get_or_insert_with(HashMap::new)
@@ -145,9 +145,9 @@ pub fn de_identidad(id: &str) -> App {
 }
 
 /// La imagen que el Explorador muestra para eso.
-fn imagen(i: &IShellItem) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+pub fn imagen(i: &IShellItem, medida: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     unsafe {
-        let lado = LADO_APP as i32;
+        let lado = medida as i32;
         let f: IShellItemImageFactory = i.cast().ok()?;
         let t = windows::Win32::Foundation::SIZE { cx: lado, cy: lado };
         let bmp = f.GetImage(t, SIIGBF_ICONONLY).ok()?;
@@ -157,20 +157,20 @@ fn imagen(i: &IShellItem) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
         info.bmiHeader.biHeight = -lado; // de arriba hacia abajo
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 32;
-        let mut px = vec![0u8; (LADO_APP * LADO_APP * 4) as usize];
+        let mut px = vec![0u8; (medida * medida * 4) as usize];
         let dc = CreateCompatibleDC(null_mut());
         let filas = GetDIBits(
             dc,
             bmp.0 as _,
             0,
-            LADO_APP,
+            medida,
             px.as_mut_ptr().cast(),
             &mut info,
             DIB_RGB_COLORS,
         );
         DeleteDC(dc);
         DeleteObject(bmp.0 as _);
-        (filas == lado).then(|| a_rgba(&px, LADO_APP))
+        (filas == lado).then(|| a_rgba(&px, medida))
     }
 }
 
@@ -320,7 +320,7 @@ fn dibujar(icono: HICON) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
 }
 
 /// Windows guarda BGRA premultiplicado; Slint quiere RGBA comun.
-fn a_rgba(px: &[u8], lado: u32) -> SharedPixelBuffer<Rgba8Pixel> {
+pub fn a_rgba(px: &[u8], lado: u32) -> SharedPixelBuffer<Rgba8Pixel> {
     // Los iconos viejos no traen transparencia: lo dibujado pasa a opaco
     let sin_alfa = px.chunks(4).all(|c| c[3] == 0);
     let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(lado, lado);

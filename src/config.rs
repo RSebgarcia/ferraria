@@ -31,6 +31,8 @@ pub struct Config {
     pub bordes: Bordes,
     #[serde(default)]
     pub tablero: Tablero,
+    #[serde(default)]
+    pub lanzador: Lanzador,
     /// Colores Material You (CAE-49). Si falta la seccion, valen los de Stellaria.
     #[serde(default)]
     pub tema: crate::tema::Ajustes,
@@ -131,6 +133,25 @@ impl Default for Bordes {
             volumen: true,
             tareas: true,
             al_cambiar_volumen: true,
+        }
+    }
+}
+
+/// El lanzador (CAE-58).
+#[derive(Deserialize, Clone)]
+#[serde(default)]
+pub struct Lanzador {
+    /// La tecla Win sola lo abre en vez del menu Inicio.
+    pub tecla_win: bool,
+    /// De donde salen los fondos si Wallpaper Engine no esta abierto.
+    pub fondos: String,
+}
+
+impl Default for Lanzador {
+    fn default() -> Self {
+        Lanzador {
+            tecla_win: true,
+            fondos: r"%USERPROFILE%\Pictures".into(),
         }
     }
 }

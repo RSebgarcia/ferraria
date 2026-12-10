@@ -1,0 +1,1112 @@
+//! El lanzador (CAE-58): busca y abre apps, hace cuentas y tiene las acciones, los fondos, los colores, los
+//! atajos, los emojis y el portapapeles. Se abre con la tecla Win, Alt+Espacio o el logo.
+
+use crate::apps;
+use crate::avisos;
+use crate::config::Config;
+use crate::emojis;
+use crate::estado;
+use crate::fondos::{self, Fondo};
+use crate::inicio;
+use crate::lanzador::{self, entender, normal, puntaje, Modo};
+use crate::monitores::{self, Monitor};
+use crate::portapapeles::{self, Clase, Copiado};
+use crate::sistema::{self, Energia};
+use crate::tema;
+use crate::ui_avisos::{avisar, Tipo};
+use crate::ui_tablero;
+use crate::ventanas;
+use crate::{FilaLanzador, FondoLanzador, PanelLanzador};
+use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
+
+pub const TITULO: &str = "ferraria-lanzador";
+/// Medidas en px logicos (como en ui/panel-lanzador.slint).
+const ANCHO: f32 = 640.0;
+const ALTO: f32 = 574.0;
+/// Cuantos resultados entran en la lista.
+const MAXIMO: usize = 40;
+/// Cada cuanto se vuelve a leer el menu Inicio y la lista de fondos.
+const FRESCO: Duration = Duration::from_secs(600);
+/// Cuantas miniaturas se preparan a cada lado de la elegida.
+const ALREDEDOR: usize = 6;
+
+pub const FONDOS: &str = ">wallpaper ";
+pub const ATAJOS: &str = ">shortcuts ";
+pub const EMOJIS: &str = ":";
+pub const PORTAPAPELES: &str = ">clip ";
+const VARIANTE: &str = ">variant ";
+const ESQUEMA: &str = ">scheme ";
+
+/// Lo que se escribe para ir a cada modo, en el orden de `Modo`.
+const PREFIJOS: [&str; 8] = [
+    "",
+    ">",
+    FONDOS,
+    VARIANTE,
+    ESQUEMA,
+    ATAJOS,
+    EMOJIS,
+    PORTAPAPELES,
+];
+
+const VARIANTES: [(&str, &str); 9] = [
+    ("tonalspot", "Tonal Spot"),
+    ("vibrant", "Vibrant"),
+    ("expressive", "Expressive"),
+    ("fidelity", "Fidelity"),
+    ("content", "Content"),
+    ("fruitsalad", "Fruit Salad"),
+    ("rainbow", "Rainbow"),
+    ("neutral", "Neutral"),
+    ("monochrome", "Monochrome"),
+];
+
+const LISTA_ATAJOS: [(&str, &str); 21] = [
+    ("Win", "Open the launcher"),
+    ("Alt + Space", "Open the launcher"),
+    ("Win + Alt + A", "Dashboard"),
+    ("Win + Alt + P", "Power menu"),
+    ("Win + Alt + V", "Clipboard history"),
+    ("Win + Alt + .", "Emojis"),
+    ("Win + Alt + K", "This cheat sheet"),
+    ("Alt + E", "Wallpapers"),
+    ("Hover the top edge", "Dashboard"),
+    ("Hover the right edge", "Volume, microphone and brightness"),
+    ("Top right corner", "Task view"),
+    ("Hover the logo", "Tiling or floating windows"),
+    ("Wheel on the workspaces", "Change workspace"),
+    ("Alt + 1 … 0", "Go to a workspace"),
+    ("Alt + Shift + 1 … 0", "Move the window to a workspace"),
+    ("Win + ← → ↑ ↓", "Snap, maximize or minimize the window"),
+    ("Win + Z", "Snap layouts"),
+    ("Win + Shift + S", "Capture an area"),
+    ("Win + Alt + R", "Record the screen (Xbox Game Bar)"),
+    (
+        "> in the launcher",
+        "Actions, wallpapers, colors and clipboard",
+    ),
+    (": in the launcher", "Find an emoji"),
+];
+
+type Pixeles = SharedPixelBuffer<Rgba8Pixel>;
+type Filas = Vec<(FilaLanzador, Accion)>;
+
+/// Lo que hace una fila al elegirla.
+#[derive(Clone)]
+enum Accion {
+    Nada,
+    App(String),
+    Ventana(isize),
+    /// Copia el resultado de una cuenta
+    Copiar(String),
+    /// Copia y pega en la ventana de antes
+    Pegar(&'static str),
+    Copiado(Copiado),
+    /// Va a otro modo
+    Escribir(&'static str),
+    AlAzar,
+    Claridad,
+    Variante(&'static str, &'static str),
+    /// Sin id = los colores del fondo
+    Esquema(String, String),
+    MostrarOcultas,
+    Configuracion,
+    Energia(Energia),
+}
+
+struct Abierta {
+    hwnd: isize,
+    titulo: String,
+    programa: String,
+    icono: Option<Pixeles>,
+}
+
+/// Lo que dice el portapapeles de Windows.
+enum Historial {
+    Leyendo,
+    Apagado,
+    Fallo,
+    Hay(Vec<Copiado>),
+}
+
+/// Trae una ventana al frente.
+pub type Traer = Arc<dyn Fn(isize) + Send + Sync>;
+
+struct Lanzador {
+    panel: PanelLanzador,
+    mons: Vec<Monitor>,
+    barra: f32,
+    borde: f32,
+    radio: f32,
+    carpeta: String,
+    traer: Traer,
+    escala: f32,
+    /// La ventana que tenia el teclado, para devolverselo
+    antes: Cell<isize>,
+    tuvo: Cell<bool>,
+    cerrado: Cell<Option<Instant>>,
+    vigia: slint::Timer,
+    cierre: slint::Timer,
+
+    modo: Cell<Modo>,
+    filas: Rc<VecModel<FilaLanzador>>,
+    acciones: RefCell<Vec<Accion>>,
+    recuerdo: RefCell<estado::Lanzador>,
+    apps: RefCell<Vec<(inicio::App, Image)>>,
+    apps_leidas: Cell<Option<Instant>>,
+    abiertas: RefCell<Vec<Abierta>>,
+    copiado: RefCell<Historial>,
+    /// Cuantas veces Windows no contesto
+    intentos: Cell<u32>,
+    dibujos: RefCell<HashMap<&'static str, Image>>,
+
+    tira: Rc<VecModel<FondoLanzador>>,
+    fondos: RefCell<Vec<Fondo>>,
+    leyendo_fondos: Cell<bool>,
+    actual: RefCell<Option<PathBuf>>,
+    /// Los fondos que coinciden con lo escrito, en el orden de la tira
+    vistos: RefCell<Vec<Fondo>>,
+    minis: RefCell<HashMap<PathBuf, (Image, Image)>>,
+    /// Cambia con cada pedido de miniaturas: el hilo del pedido anterior se corta
+    pedido: Arc<AtomicU32>,
+}
+
+thread_local! {
+    static EL_LANZADOR: RefCell<Option<Rc<Lanzador>>> = const { RefCell::new(None) };
+}
+
+fn el_lanzador() -> Option<Rc<Lanzador>> {
+    EL_LANZADOR.with_borrow(|l| l.clone())
+}
+
+/// Desde otro hilo.
+fn con_el_lanzador(f: impl FnOnce(Rc<Lanzador>) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(l) = el_lanzador() {
+            f(l);
+        }
+    });
+}
+
+/// Un hilo que puede hablar con Windows (COM).
+fn aparte(f: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(move || {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        f()
+    });
+}
+
+/// Lo abre en ese monitor (None = donde esta el mouse) con eso escrito. Si ya estaba abierto en lo mismo,
+/// lo cierra.
+pub fn alternar(i: Option<usize>, escrito: &'static str) {
+    let Some(l) = el_lanzador() else { return };
+    if l.panel.get_abierto() {
+        if escrito.is_empty() || entender(escrito).0 == l.modo.get() {
+            return l.cerrar(true);
+        }
+        return l.escribir(escrito);
+    }
+    // El clic que lo cerro por perder el teclado no lo vuelve a abrir
+    if (l.cerrado.get()).is_some_and(|c| c.elapsed() < Duration::from_millis(300)) {
+        return;
+    }
+    let i = i.or_else(|| monitores::cual(&l.mons, monitores::mouse()));
+    l.abrir(l.mons[i.unwrap_or(0)], escrito);
+}
+
+impl Lanzador {
+    fn abrir(self: &Rc<Self>, m: Monitor, escrito: &str) {
+        let (p, k) = (&self.panel, m.escala);
+        let ancho = ANCHO + 2.0 * self.radio;
+        let w = p.window();
+        w.set_size(slint::LogicalSize::new(ancho, ALTO));
+        w.set_position(slint::PhysicalPosition::new(
+            (ui_tablero::centro(&m, self.barra, self.borde) - ancho * k / 2.0) as i32,
+            m.y + m.alto - ((self.borde + ALTO) * k).round() as i32,
+        ));
+        self.cierre.stop();
+        self.tuvo.set(false);
+        self.intentos.set(0);
+        *self.recuerdo.borrow_mut() = estado::leer().lanzador;
+        self.abiertas.borrow_mut().clear();
+        // Que el modo cuente como nuevo: vuelve a leer lo que haga falta
+        self.modo.set(Modo::Apps);
+        self.escribir(escrito);
+
+        monitores::mostrar(TITULO, true);
+        unsafe {
+            self.antes.set(GetForegroundWindow() as isize);
+            SetForegroundWindow(monitores::ventana(TITULO) as HWND);
+        }
+        p.invoke_enfocar();
+        p.set_abierto(true);
+        let yo = self.clone();
+        let ms = Duration::from_millis(80);
+        self.vigia
+            .start(slint::TimerMode::Repeated, ms, move || yo.vigilar());
+
+        self.leer_apps();
+        aparte(|| {
+            let v: Vec<Abierta> = ventanas::tareas()
+                .into_iter()
+                .map(|t| {
+                    let a = apps::de_ventana(t.hwnd);
+                    let (programa, icono) = a.map(|a| (a.nombre, a.icono)).unwrap_or_default();
+                    Abierta {
+                        hwnd: t.hwnd,
+                        titulo: t.titulo,
+                        programa,
+                        icono,
+                    }
+                })
+                .collect();
+            con_el_lanzador(move |l| {
+                *l.abiertas.borrow_mut() = v;
+                l.repintar(Modo::Apps);
+            });
+        });
+    }
+
+    /// Mientras esta abierto: si otra ventana toma el teclado, se cierra.
+    fn vigilar(self: &Rc<Self>) {
+        let mia = monitores::ventana(TITULO);
+        if ventanas::activa() == mia {
+            self.tuvo.set(true);
+        } else if self.tuvo.get() {
+            self.cerrar(false);
+        } else {
+            // Windows no se lo dio: se insiste, que sin teclado no sirve
+            unsafe { SetForegroundWindow(mia as HWND) };
+        }
+    }
+
+    /// `devolver`: el teclado vuelve a la ventana de antes.
+    fn cerrar(self: &Rc<Self>, devolver: bool) {
+        if !self.panel.get_abierto() {
+            return;
+        }
+        self.vigia.stop();
+        self.panel.set_abierto(false);
+        self.cerrado.set(Some(Instant::now()));
+        if devolver && ventanas::activa() == monitores::ventana(TITULO) {
+            unsafe { SetForegroundWindow(self.antes.get() as HWND) };
+        }
+        self.pedido.fetch_add(1, Ordering::Relaxed);
+        let yo = self.clone();
+        let ms = Duration::from_millis(380);
+        self.cierre
+            .start(slint::TimerMode::SingleShot, ms, move || {
+                monitores::mostrar(TITULO, false);
+                // Cerrado no ocupa memoria de mas ni se queda con lo copiado
+                yo.filas.set_vec(Vec::new());
+                yo.tira.set_vec(Vec::new());
+                yo.acciones.borrow_mut().clear();
+                yo.vistos.borrow_mut().clear();
+                yo.minis.borrow_mut().clear();
+                yo.dibujos.borrow_mut().clear();
+                *yo.copiado.borrow_mut() = Historial::Leyendo;
+            });
+    }
+
+    /// Escribe por el usuario.
+    fn escribir(self: &Rc<Self>, t: &str) {
+        self.panel.invoke_poner(t.into());
+        self.pintar(true);
+    }
+
+    /// Llego algo que estaba faltando: si se esta viendo ese modo, se vuelve a armar.
+    fn repintar(self: &Rc<Self>, modo: Modo) {
+        if self.panel.get_abierto() && self.modo.get() == modo {
+            self.pintar(false);
+        }
+    }
+
+    fn leer_apps(self: &Rc<Self>) {
+        if (self.apps_leidas.get()).is_some_and(|c| c.elapsed() < FRESCO) {
+            return;
+        }
+        self.apps_leidas.set(Some(Instant::now()));
+        let lado = (32.0 * self.escala).round() as u32;
+        aparte(move || {
+            let v: Vec<_> = inicio::lista()
+                .into_iter()
+                .map(|a| {
+                    let i = inicio::icono(&a.id, lado);
+                    (a, i)
+                })
+                .collect();
+            con_el_lanzador(move |l| {
+                *l.apps.borrow_mut() = v
+                    .into_iter()
+                    .map(|(a, i)| (a, i.map(Image::from_rgba8).unwrap_or_default()))
+                    .collect();
+                l.repintar(Modo::Apps);
+            });
+        });
+    }
+
+    fn leer_fondos(self: &Rc<Self>) {
+        if self.leyendo_fondos.replace(true) {
+            return;
+        }
+        let carpeta = self.carpeta.clone();
+        std::thread::spawn(move || {
+            let (v, actual) = (fondos::lista(&carpeta), fondos::actual());
+            con_el_lanzador(move |l| {
+                l.leyendo_fondos.set(false);
+                *l.fondos.borrow_mut() = v;
+                *l.actual.borrow_mut() = actual;
+                l.repintar(Modo::Fondos);
+            });
+        });
+    }
+
+    fn leer_copiado(self: &Rc<Self>) {
+        *self.copiado.borrow_mut() = Historial::Leyendo;
+        let yo = self.clone();
+        let _ = slint::spawn_local(async move {
+            let r = portapapeles::leer().await;
+            // Cerrado no se guarda
+            if !yo.panel.get_abierto() {
+                return;
+            }
+            // Al abrirse directo en este modo, Windows contesta recien cuando tiene el teclado
+            if r.is_err() && yo.intentos.get() < 8 {
+                yo.intentos.set(yo.intentos.get() + 1);
+                let ms = Duration::from_millis(80);
+                return slint::Timer::single_shot(ms, move || yo.leer_copiado());
+            }
+            yo.intentos.set(0);
+            *yo.copiado.borrow_mut() = match r {
+                Ok(Some(v)) => Historial::Hay(v),
+                Ok(None) => Historial::Apagado,
+                Err(_) => Historial::Fallo,
+            };
+            yo.repintar(Modo::Portapapeles);
+        });
+    }
+
+    /// Arma los resultados de lo escrito. `desde_cero`: elige el primero.
+    fn pintar(self: &Rc<Self>, desde_cero: bool) {
+        let p = &self.panel;
+        let (modo, texto) = entender(&p.get_consulta());
+        let cambio = self.modo.replace(modo) != modo;
+        let (titulo, detalle) = match modo {
+            Modo::Apps => (saludo(), ui_tablero::fecha()),
+            Modo::Acciones => ("Actions", "Theme, session and tools".into()),
+            Modo::Fondos => ("Wallpapers", "The colors follow the one you pick".into()),
+            Modo::Variantes => ("Variants", "Material You dynamic palettes".into()),
+            Modo::Esquemas => ("Color schemes", "Fixed palettes, light or dark".into()),
+            Modo::Atajos => ("Shortcuts", "Everything from the keyboard".into()),
+            Modo::Emojis => ("Emojis", "Enter to paste".into()),
+            Modo::Portapapeles => ("Clipboard", "Windows history, Enter to paste".into()),
+        };
+        p.set_titulo(titulo.into());
+        p.set_detalle(detalle.into());
+        p.set_modo(modo as i32);
+        if modo == Modo::Fondos {
+            if cambio {
+                self.leer_fondos();
+            }
+            return self.pintar_fondos(&texto, desde_cero || cambio);
+        }
+        if cambio && modo == Modo::Portapapeles {
+            self.leer_copiado();
+        }
+        let t = normal(&texto);
+        let mut v = match modo {
+            Modo::Apps => self.de_apps(&texto),
+            Modo::Acciones => self.de_acciones(),
+            Modo::Variantes => de_variantes(),
+            Modo::Esquemas => de_esquemas(),
+            Modo::Atajos => de_atajos(&t),
+            Modo::Emojis => self.de_emojis(&texto),
+            Modo::Portapapeles => self.de_copiado(&t),
+            Modo::Fondos => Vec::new(),
+        };
+        if matches!(modo, Modo::Acciones | Modo::Variantes | Modo::Esquemas) {
+            let va = |titulo: &str| puntaje(titulo, &t) > 0.0;
+            // Al pasar a claro la fila cambia de nombre: que no desaparezca de lo buscado
+            let luz = va("Light mode") || va("Dark mode");
+            v.retain(|(f, a)| va(&f.titulo) || (luz && matches!(a, Accion::Claridad)));
+        }
+        let vacio = match modo {
+            Modo::Apps if self.apps.borrow().is_empty() => "Loading applications…",
+            Modo::Portapapeles => match *self.copiado.borrow() {
+                Historial::Leyendo => "Reading the clipboard…",
+                Historial::Fallo => "Windows did not share the clipboard history",
+                _ => "Nothing here",
+            },
+            _ => "No results",
+        };
+        p.set_vacio(vacio.into());
+        let (filas, acciones): (Vec<_>, Vec<_>) = v.into_iter().unzip();
+        let ultima = filas.len() as i32 - 1;
+        self.filas.set_vec(filas);
+        *self.acciones.borrow_mut() = acciones;
+        if desde_cero || cambio {
+            p.invoke_al_principio();
+        } else {
+            p.set_elegido(p.get_elegido().min(ultima).max(0));
+            p.invoke_ver_elegido();
+        }
+    }
+
+    // --- Las filas de cada modo ---
+
+    fn de_apps(&self, texto: &str) -> Filas {
+        let mut v = Vec::new();
+        if let Some(n) = lanzador::calcular(texto) {
+            let n = lanzador::numero(n);
+            let mut f = simbolo("\u{ea5f}", &format!("= {n}"), "Enter to copy the result");
+            f.cuenta = true;
+            v.push((f, Accion::Copiar(n)));
+        }
+        let t = normal(texto);
+        if !t.is_empty() {
+            let abiertas = self.abiertas.borrow();
+            let mut a: Vec<_> = abiertas
+                .iter()
+                .map(|a| (puntaje(&a.titulo, &t).max(puntaje(&a.programa, &t)), a))
+                .filter(|(p, _)| *p > 0.0)
+                .collect();
+            a.sort_by(|a, b| b.0.total_cmp(&a.0));
+            for (_, a) in a.into_iter().take(4) {
+                let detalle = if a.programa.is_empty() {
+                    "Open window".into()
+                } else {
+                    format!("Open window · {}", a.programa)
+                };
+                let mut f = simbolo("\u{e6fa}", &a.titulo, &detalle);
+                if let Some(i) = &a.icono {
+                    f.tipo = 1;
+                    f.imagen = Image::from_rgba8(i.clone());
+                }
+                v.push((f, Accion::Ventana(a.hwnd)));
+            }
+        }
+        let r = self.recuerdo.borrow();
+        let apps = self.apps.borrow();
+        let mut a: Vec<_> = apps
+            .iter()
+            .filter(|(a, _)| !r.ocultas.contains(&a.id))
+            .filter_map(|(a, i)| {
+                let p = puntaje(&a.nombre, &t);
+                let favorita = r.favoritas.contains(&a.id);
+                let extra = match (favorita, t.is_empty()) {
+                    (true, true) => 100_000.0,
+                    (true, false) => 400.0,
+                    _ => 0.0,
+                };
+                let veces = r.veces.get(&a.id).copied().unwrap_or(0).min(50) as f32;
+                (p > 0.0).then_some((p + veces * 6.0 + extra, a, i, favorita))
+            })
+            .collect();
+        // Con el mismo puntaje queda el orden alfabetico
+        a.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (_, a, i, favorita) in a.into_iter().take(MAXIMO) {
+            let detalle = if inicio::de_la_tienda(&a.id) {
+                "Windows app"
+            } else {
+                "Application"
+            };
+            let mut f = simbolo("\u{e5c3}", &a.nombre, detalle);
+            if i.size().width > 0 {
+                f.tipo = 1;
+                f.imagen = i.clone();
+            }
+            f.app = true;
+            f.favorita = favorita;
+            v.push((f, Accion::App(a.id.clone())));
+        }
+        v
+    }
+
+    fn de_acciones(&self) -> Filas {
+        let a = tema::ajustes();
+        let esquema = tema::esquemas()
+            .iter()
+            .find(|e| e.id == a.esquema)
+            .map_or("From the wallpaper", |e| &e.nombre);
+        let esquema = format!("Current: {esquema}");
+        let variante = (VARIANTES.iter().find(|v| v.0 == a.variante)).map_or("", |v| v.1);
+        let variante = format!("Current: {variante}");
+        let (luz, claridad) = if a.oscuro() {
+            ("\u{e518}", "Light mode")
+        } else {
+            ("\u{e51c}", "Dark mode")
+        };
+        let ocultas = self.recuerdo.borrow().ocultas.len();
+        let cuantas = format!("{ocultas} hidden from the launcher");
+        use Accion::*;
+        let todas = [
+            (
+                "\u{e312}",
+                "Shortcuts",
+                "Cheat sheet of every shortcut",
+                Escribir(ATAJOS),
+            ),
+            (
+                "\u{e1bc}",
+                "Wallpaper",
+                "Pick one of your wallpapers",
+                Escribir(FONDOS),
+            ),
+            ("\u{e043}", "Random wallpaper", "Let luck pick one", AlAzar),
+            (
+                "\u{e14f}",
+                "Clipboard",
+                "What you copied (Win+Alt+V)",
+                Escribir(PORTAPAPELES),
+            ),
+            (
+                "\u{ea22}",
+                "Emojis",
+                "Find and paste an emoji (Win+Alt+.)",
+                Escribir(EMOJIS),
+            ),
+            ("\u{e40a}", "Color scheme", &esquema, Escribir(ESQUEMA)),
+            ("\u{e429}", "Dynamic variant", &variante, Escribir(VARIANTE)),
+            (luz, claridad, "Switch the Material You theme", Claridad),
+            ("\u{e8f4}", "Show hidden apps", &cuantas, MostrarOcultas),
+            (
+                "\u{e8b8}",
+                "Windows Settings",
+                "Open the settings",
+                Configuracion,
+            ),
+            (
+                "\u{e899}",
+                "Lock",
+                "Lock the session",
+                Energia(self::Energia::Bloquear),
+            ),
+            (
+                "\u{f159}",
+                "Sleep",
+                "Put the PC to sleep",
+                Energia(self::Energia::Suspender),
+            ),
+            (
+                "\u{e9ba}",
+                "Sign out",
+                "Close the Windows session",
+                Energia(self::Energia::CerrarSesion),
+            ),
+            (
+                "\u{f053}",
+                "Restart",
+                "Restart right now",
+                Energia(self::Energia::Reiniciar),
+            ),
+            (
+                "\u{f8c7}",
+                "Shut down",
+                "Shut down right now",
+                Energia(self::Energia::Apagar),
+            ),
+        ];
+        todas
+            .into_iter()
+            .filter(|t| ocultas > 0 || !matches!(t.3, MostrarOcultas))
+            .map(|(icono, titulo, detalle, a)| (simbolo(icono, titulo, detalle), a))
+            .collect()
+    }
+
+    fn de_emojis(&self, texto: &str) -> Filas {
+        let v = emojis::buscar(texto, MAXIMO);
+        let mut dibujos = self.dibujos.borrow_mut();
+        let faltan: Vec<&'static str> = v
+            .iter()
+            .map(|e| e.dibujo)
+            .filter(|d| !dibujos.contains_key(d))
+            .collect();
+        if !faltan.is_empty() {
+            let lado = (36.0 * self.escala).round() as u32;
+            if let Ok(b) = emojis::dibujar(&faltan, lado) {
+                dibujos.extend(faltan.into_iter().zip(b.into_iter().map(Image::from_rgba8)));
+            }
+        }
+        v.into_iter()
+            .map(|e| {
+                let mut f = simbolo("\u{ea22}", e.nombre, e.palabras);
+                if let Some(i) = dibujos.get(e.dibujo) {
+                    f.tipo = 2;
+                    f.imagen = i.clone();
+                }
+                (f, Accion::Pegar(e.dibujo))
+            })
+            .collect()
+    }
+
+    fn de_copiado(&self, texto: &str) -> Filas {
+        let copiado = self.copiado.borrow();
+        let v = match &*copiado {
+            Historial::Hay(v) => v,
+            Historial::Apagado => {
+                let f = simbolo(
+                    "\u{e4f8}",
+                    "Clipboard history is off",
+                    "Press Win+V and then “Turn on”",
+                );
+                return vec![(f, Accion::Nada)];
+            }
+            _ => return Vec::new(),
+        };
+        let ahora = avisos::ahora();
+        v.iter()
+            .filter(|c| texto.is_empty() || normal(&c.texto).contains(texto))
+            .map(|c| {
+                let linea = c.texto.lines().map(str::trim).find(|l| !l.is_empty());
+                let (icono, titulo) = match c.clase {
+                    Clase::Texto => ("\u{e26c}", linea.unwrap_or("Empty text")),
+                    Clase::Imagen => ("\u{e3f4}", "Image"),
+                    Clase::Archivos => ("\u{e873}", "Files"),
+                    Clase::Otro => ("\u{e14f}", "Content"),
+                };
+                // Puede ser un archivo entero en una linea
+                let titulo: String = titulo.chars().take(200).collect();
+                let f = simbolo(icono, &titulo, &avisos::hace(c.hora, ahora));
+                (f, Accion::Copiado(c.clone()))
+            })
+            .collect()
+    }
+
+    // --- Fondos ---
+
+    fn pintar_fondos(self: &Rc<Self>, texto: &str, desde_cero: bool) {
+        let t = normal(texto);
+        let mut v: Vec<(f32, Fondo)> = (self.fondos.borrow().iter())
+            .map(|f| (puntaje(&f.nombre, &t), f.clone()))
+            .filter(|(p, _)| *p > 0.0)
+            .collect();
+        if !t.is_empty() {
+            v.sort_by(|a, b| b.0.total_cmp(&a.0));
+        }
+        let v: Vec<Fondo> = v.into_iter().map(|(_, f)| f).collect();
+        let actual = self.actual.borrow().clone();
+        let es_actual = |f: &Fondo| actual.as_ref().is_some_and(|a| f.es(a));
+        // Sin buscar nada, arranca en el que esta puesto
+        let primero = if t.is_empty() {
+            v.iter().position(es_actual).unwrap_or(0)
+        } else {
+            0
+        };
+        let otros = *self.vistos.borrow() != v;
+        let minis = self.minis.borrow();
+        let filas = v.iter().map(|f| {
+            let (chica, grande) = minis.get(&f.vista).cloned().unwrap_or_default();
+            FondoLanzador {
+                nombre: f.nombre.as_str().into(),
+                chica,
+                grande,
+                actual: es_actual(f),
+            }
+        });
+        let filas: Vec<_> = filas.collect();
+        drop(minis);
+        let p = &self.panel;
+        // Primero el lugar: con la lista nueva, el de antes puede no existir
+        if desde_cero || otros {
+            p.set_elegido(primero as i32);
+        }
+        self.tira.set_vec(filas);
+        p.set_vacio(if self.leyendo_fondos.get() {
+            "Loading wallpapers…".into()
+        } else {
+            "No wallpaper found".into()
+        });
+        *self.vistos.borrow_mut() = v;
+        self.pedir_miniaturas();
+    }
+
+    /// Prepara las miniaturas que se ven, de la elegida hacia afuera, y suelta las que quedaron lejos.
+    fn pedir_miniaturas(&self) {
+        let numero = self.pedido.fetch_add(1, Ordering::Relaxed) + 1;
+        let vistos = self.vistos.borrow();
+        let elegido = self.panel.get_elegido().max(0) as usize;
+        let mut minis = self.minis.borrow_mut();
+        for (i, f) in vistos.iter().enumerate() {
+            if i.abs_diff(elegido) > 2 * ALREDEDOR && minis.remove(&f.vista).is_some() {
+                if let Some(mut r) = self.tira.row_data(i) {
+                    (r.chica, r.grande) = Default::default();
+                    self.tira.set_row_data(i, r);
+                }
+            }
+        }
+        let mut faltan: Vec<(usize, PathBuf)> = (vistos.iter().enumerate())
+            .map(|(i, f)| (i.abs_diff(elegido), f))
+            .filter(|(d, f)| *d <= ALREDEDOR && !minis.contains_key(&f.vista))
+            .map(|(d, f)| (d, f.vista.clone()))
+            .collect();
+        if faltan.is_empty() {
+            return;
+        }
+        faltan.sort();
+        let (pedido, k) = (self.pedido.clone(), self.escala);
+        std::thread::spawn(move || {
+            let px = |v: f32| (v * k).round() as u32;
+            let medidas = [(px(165.0), px(93.0)), (px(256.0), px(144.0))];
+            for (_, vista) in faltan {
+                if pedido.load(Ordering::Relaxed) != numero {
+                    return;
+                }
+                if let Some([chica, grande]) = fondos::miniaturas(&vista, medidas, 12.0 * k) {
+                    con_el_lanzador(move |l| l.llego_miniatura(vista, chica, grande));
+                }
+            }
+        });
+    }
+
+    fn llego_miniatura(&self, vista: PathBuf, chica: Pixeles, grande: Pixeles) {
+        // Cerrado ya no hace falta
+        if !self.panel.get_abierto() {
+            return;
+        }
+        let i = self.vistos.borrow().iter().position(|f| f.vista == vista);
+        if let Some((i, mut r)) = i.and_then(|i| Some((i, self.tira.row_data(i)?))) {
+            (r.chica, r.grande) = (Image::from_rgba8(chica), Image::from_rgba8(grande));
+            let par = (r.chica.clone(), r.grande.clone());
+            self.minis.borrow_mut().insert(vista, par);
+            self.tira.set_row_data(i, r);
+        }
+    }
+
+    fn aplicar(self: &Rc<Self>, f: Fondo) {
+        *self.actual.borrow_mut() = Some(f.vista.clone());
+        for (i, v) in self.vistos.borrow().iter().enumerate() {
+            let es = *v == f;
+            if let Some(mut r) = self.tira.row_data(i).filter(|r| r.actual != es) {
+                r.actual = es;
+                self.tira.set_row_data(i, r);
+            }
+        }
+        avisar("\u{e1bc}", "Wallpaper", &f.nombre, Tipo::Comun);
+        let monitores = self.mons.len();
+        std::thread::spawn(move || {
+            fondos::aplicar(&f, monitores);
+            tema::despertar();
+        });
+    }
+
+    fn al_azar(&self) {
+        let (carpeta, monitores) = (self.carpeta.clone(), self.mons.len());
+        std::thread::spawn(move || {
+            let (mut v, actual) = (fondos::lista(&carpeta), fondos::actual());
+            v.retain(|f| !actual.as_ref().is_some_and(|a| f.es(a)));
+            if v.is_empty() {
+                return avisar("\u{e1bc}", "Wallpaper", "No wallpaper found", Tipo::Alerta);
+            }
+            // La hora en decimas de microsegundo alcanza como azar
+            let f = v.swap_remove(avisos::ahora() as usize / 10 % v.len());
+            avisar("\u{e043}", "Random wallpaper", &f.nombre, Tipo::Comun);
+            fondos::aplicar(&f, monitores);
+            tema::despertar();
+        });
+    }
+
+    // --- Elegir ---
+
+    fn ejecutar(self: &Rc<Self>, i: usize) {
+        // Un doble clic no lo hace dos veces
+        if !self.panel.get_abierto() {
+            return;
+        }
+        if self.modo.get() == Modo::Fondos {
+            let f = self.vistos.borrow().get(i).cloned();
+            if let Some(f) = f {
+                self.aplicar(f);
+            }
+            return;
+        }
+        let Some(a) = self.acciones.borrow().get(i).cloned() else {
+            return;
+        };
+        match a {
+            Accion::Nada => {}
+            Accion::App(id) => {
+                inicio::abrir(&id);
+                self.recordar(|r| *r.veces.entry(id).or_default() += 1);
+                // Sin devolver el teclado: lo toma la app que se abre
+                self.cerrar(false);
+            }
+            Accion::Ventana(h) => {
+                self.cerrar(false);
+                let traer = self.traer.clone();
+                std::thread::spawn(move || traer(h));
+            }
+            Accion::Copiar(t) => {
+                if portapapeles::copiar(&t) {
+                    avisar("\u{e14d}", "Copied", &t, Tipo::Comun);
+                }
+                self.cerrar(true);
+            }
+            Accion::Pegar(t) => self.pegar(portapapeles::copiar(t)),
+            Accion::Copiado(c) => self.pegar(c.poner()),
+            Accion::Escribir(t) => self.escribir(t),
+            Accion::AlAzar => {
+                self.al_azar();
+                self.cerrar(true);
+            }
+            Accion::Claridad => {
+                let nuevo = if tema::ajustes().oscuro() {
+                    "claro"
+                } else {
+                    "oscuro"
+                };
+                tema::elegir(|a| a.modo = nuevo.into());
+                self.pintar(false);
+            }
+            Accion::Variante(id, nombre) => {
+                tema::elegir(|a| {
+                    a.variante = id.into();
+                    a.esquema.clear();
+                });
+                avisar("\u{e429}", "Dynamic variant", nombre, Tipo::Comun);
+                self.pintar(false);
+            }
+            Accion::Esquema(id, nombre) => {
+                tema::elegir(|a| a.esquema = id);
+                avisar("\u{e40a}", "Color scheme", &nombre, Tipo::Comun);
+                self.pintar(false);
+            }
+            Accion::MostrarOcultas => {
+                self.recordar(|r| r.ocultas.clear());
+                self.escribir("");
+            }
+            Accion::Configuracion => {
+                sistema::abrir("ms-settings:");
+                self.cerrar(false);
+            }
+            Accion::Energia(e) => {
+                self.cerrar(true);
+                // Cuando el lanzador ya se fue
+                slint::Timer::single_shot(Duration::from_millis(420), move || sistema::energia(e));
+            }
+        }
+    }
+
+    /// Cierra y pega lo copiado en la ventana de antes, cuando ya tiene el teclado.
+    fn pegar(self: &Rc<Self>, copiado: bool) {
+        self.cerrar(true);
+        if !copiado {
+            let m = "Another program is using it";
+            return avisar("\u{e4f8}", "Clipboard", m, Tipo::Alerta);
+        }
+        let destino = self.antes.get();
+        std::thread::spawn(move || {
+            for _ in 0..25 {
+                std::thread::sleep(Duration::from_millis(20));
+                if ventanas::activa() == destino {
+                    // Que la ventana termine de acomodar su foco
+                    std::thread::sleep(Duration::from_millis(60));
+                    return ventanas::pegar();
+                }
+            }
+        });
+    }
+
+    /// La app de esa fila, si es una app.
+    fn app(&self, i: i32) -> Option<String> {
+        match self.acciones.borrow().get(usize::try_from(i).ok()?) {
+            Some(Accion::App(id)) => Some(id.clone()),
+            _ => None,
+        }
+    }
+
+    /// Cambia lo que se recuerda entre reinicios.
+    fn recordar(&self, f: impl FnOnce(&mut estado::Lanzador)) {
+        estado::cambiar(|e| {
+            f(&mut e.lanzador);
+            *self.recuerdo.borrow_mut() = e.lanzador.clone();
+        });
+    }
+}
+
+fn simbolo(icono: &str, titulo: &str, detalle: &str) -> FilaLanzador {
+    FilaLanzador {
+        titulo: titulo.into(),
+        detalle: detalle.into(),
+        icono: icono.into(),
+        ..Default::default()
+    }
+}
+
+/// El circulo de una opcion, lleno si es la elegida.
+fn opcion(activa: bool) -> &'static str {
+    if activa {
+        "\u{e837}"
+    } else {
+        "\u{e836}"
+    }
+}
+
+fn de_variantes() -> Filas {
+    let a = tema::ajustes();
+    VARIANTES
+        .iter()
+        .map(|&(id, nombre)| {
+            let activa = a.esquema.is_empty() && a.variante == id;
+            let detalle = if activa {
+                "Active variant"
+            } else {
+                "Colors from the wallpaper"
+            };
+            let f = simbolo(opcion(activa), nombre, detalle);
+            (f, Accion::Variante(id, nombre))
+        })
+        .collect()
+}
+
+fn de_esquemas() -> Filas {
+    let puesto = tema::ajustes().esquema;
+    let nombre = "From the wallpaper";
+    let detalle = if puesto.is_empty() {
+        "Active scheme"
+    } else {
+        "Material You colors"
+    };
+    let primero = (
+        simbolo(opcion(puesto.is_empty()), nombre, detalle),
+        Accion::Esquema(String::new(), nombre.into()),
+    );
+    let otros = tema::esquemas().iter().map(|e| {
+        let activa = e.id == puesto;
+        let detalle = if activa { "Active scheme" } else { e.modos };
+        let mut f = simbolo("", &e.nombre, detalle);
+        f.tipo = 3;
+        f.activa = activa;
+        [f.c1, f.c2, f.c3, f.c4] = e.colores;
+        (f, Accion::Esquema(e.id.clone(), e.nombre.clone()))
+    });
+    std::iter::once(primero).chain(otros).collect()
+}
+
+fn de_atajos(texto: &str) -> Filas {
+    LISTA_ATAJOS
+        .iter()
+        .filter(|(t, d)| texto.is_empty() || normal(&format!("{t} {d}")).contains(texto))
+        .map(|(t, d)| (simbolo("\u{e312}", t, d), Accion::Nada))
+        .collect()
+}
+
+fn saludo() -> &'static str {
+    match ui_tablero::hora() {
+        0..5 => "Good night",
+        5..12 => "Good morning",
+        12..18 => "Good afternoon",
+        _ => "Good evening",
+    }
+}
+
+pub fn armar(
+    mons: &[Monitor],
+    cfg: &Config,
+    traer: Traer,
+) -> Result<slint::Weak<PanelLanzador>, slint::PlatformError> {
+    let panel = PanelLanzador::new()?;
+    panel.set_radio(cfg.medidas.cajones);
+    panel.set_animar(cfg.movimiento.animaciones);
+    let (filas, tira) = (Rc::new(VecModel::default()), Rc::new(VecModel::default()));
+    panel.set_filas(ModelRc::from(filas.clone()));
+    panel.set_fondos(ModelRc::from(tira.clone()));
+    panel.show()?;
+    let debil = panel.as_weak();
+    let l = Rc::new(Lanzador {
+        panel,
+        mons: mons.to_vec(),
+        barra: cfg.medidas.barra,
+        borde: cfg.medidas.borde,
+        radio: cfg.medidas.cajones,
+        carpeta: cfg.lanzador.fondos.clone(),
+        traer,
+        // ponytail: un solo tamano de imagenes, el del monitor con mas escala
+        escala: mons.iter().map(|m| m.escala).fold(1.0, f32::max),
+        antes: Cell::new(0),
+        tuvo: Cell::new(false),
+        cerrado: Cell::new(None),
+        vigia: slint::Timer::default(),
+        cierre: slint::Timer::default(),
+        modo: Cell::new(Modo::Apps),
+        filas,
+        acciones: RefCell::default(),
+        recuerdo: RefCell::default(),
+        apps: RefCell::default(),
+        apps_leidas: Cell::new(None),
+        abiertas: RefCell::default(),
+        copiado: RefCell::new(Historial::Leyendo),
+        intentos: Cell::new(0),
+        dibujos: RefCell::default(),
+        tira,
+        fondos: RefCell::default(),
+        leyendo_fondos: Cell::new(false),
+        actual: RefCell::default(),
+        vistos: RefCell::default(),
+        minis: RefCell::default(),
+        pedido: Arc::default(),
+    });
+    let p = &l.panel;
+    let yo = l.clone();
+    p.on_cerrar(move || yo.cerrar(true));
+    let yo = l.clone();
+    p.on_escrito(move || yo.pintar(true));
+    let yo = l.clone();
+    p.on_retroceder(move || {
+        // De ">clip " se vuelve a las acciones de una
+        let t = yo.panel.get_consulta();
+        let orden = t.starts_with('>') && t.len() > 2 && t.find(' ') == Some(t.len() - 1);
+        if orden {
+            yo.escribir(">");
+        }
+        orden
+    });
+    let yo = l.clone();
+    p.on_modo_clic(move |m| {
+        yo.escribir(PREFIJOS.get(m as usize).copied().unwrap_or(""));
+        yo.panel.invoke_enfocar();
+    });
+    let yo = l.clone();
+    p.on_ejecutar(move |i| yo.ejecutar(i.max(0) as usize));
+    let yo = l.clone();
+    p.on_fondo_elegido(move || yo.pedir_miniaturas());
+    let yo = l.clone();
+    p.on_favorita(move |i| {
+        let Some(id) = yo.app(i) else { return };
+        yo.recordar(|r| match r.favoritas.iter().position(|f| *f == id) {
+            Some(n) => {
+                r.favoritas.remove(n);
+            }
+            None => r.favoritas.push(id),
+        });
+        yo.pintar(false);
+    });
+    let yo = l.clone();
+    p.on_ocultar(move |i| {
+        let Some(id) = yo.app(i) else { return };
+        yo.recordar(|r| r.ocultas.push(id));
+        avisar(
+            "\u{e8f5}",
+            "Hidden from the launcher",
+            "Type > and pick “Show hidden apps” to bring it back",
+            Tipo::Comun,
+        );
+        yo.pintar(false);
+    });
+    // La primera vez que se abre ya estan leidas
+    let yo = l.clone();
+    slint::Timer::single_shot(Duration::from_secs(4), move || yo.leer_apps());
+    EL_LANZADOR.set(Some(l));
+    Ok(debil)
+}

@@ -157,7 +157,7 @@ fn leer(s: &Sesion, con_tapa: bool) -> windows::core::Result<Cancion> {
         repetir: c.IsRepeatEnabled()?.then(|| repeticion(&i)),
         tapa: if con_tapa {
             (p.Thumbnail().ok().and_then(|t| tapa(&t)))
-                .map(|i| recortar(&i, LADO, LADO as f32 / 4.0))
+                .map(|i| recortar(&i, (LADO, LADO), LADO as f32 / 4.0))
         } else {
             None
         },
@@ -252,7 +252,8 @@ pub fn mirar(
                 });
                 tapa_de.1 = i.is_some();
                 tapa_de.2 += 1;
-                a.tapas = Some(lados.map(|l| i.as_ref().map(|i| recortar(i, l, l as f32 / 2.0))));
+                a.tapas =
+                    Some(lados.map(|l| i.as_ref().map(|i| recortar(i, (l, l), l as f32 / 2.0))));
             }
             pintar(a);
 
@@ -336,30 +337,34 @@ fn tapa(t: &IRandomAccessStreamReference) -> Option<image::DynamicImage> {
     image::load_from_memory(&datos().ok()?).ok()
 }
 
-/// Un cuadrado del centro de la imagen, de ese tamano y con las esquinas redondas.
-pub fn recortar(i: &image::DynamicImage, lado: u32, radio: f32) -> SharedPixelBuffer<Rgba8Pixel> {
-    let i = i.resize_to_fill(lado, lado, image::imageops::FilterType::Triangle);
-    let mut b = SharedPixelBuffer::<Rgba8Pixel>::new(lado, lado);
+/// El centro de la imagen, de ese tamano y con las esquinas redondas.
+pub fn recortar(
+    i: &image::DynamicImage,
+    (ancho, alto): (u32, u32),
+    radio: f32,
+) -> SharedPixelBuffer<Rgba8Pixel> {
+    let i = i.resize_to_fill(ancho, alto, image::imageops::FilterType::Triangle);
+    let mut b = SharedPixelBuffer::<Rgba8Pixel>::new(ancho, alto);
     let destino = b.make_mut_slice().iter_mut();
     for (n, (d, p)) in destino.zip(i.to_rgba8().pixels()).enumerate() {
-        let (x, y) = (n as u32 % lado, n as u32 / lado);
+        let donde = (n as u32 % ancho, n as u32 / ancho);
         *d = Rgba8Pixel {
             r: p[0],
             g: p[1],
             b: p[2],
-            a: (p[3] as f32 * esquina(x, y, lado, radio)) as u8,
+            a: (p[3] as f32 * esquina(donde, (ancho, alto), radio)) as u8,
         };
     }
     b
 }
 
 /// Cuanto se ve ese pixel (0 a 1) con esquinas de ese radio.
-fn esquina(x: u32, y: u32, lado: u32, r: f32) -> f32 {
-    let falta = |v: u32| {
+fn esquina((x, y): (u32, u32), (ancho, alto): (u32, u32), r: f32) -> f32 {
+    let falta = |v: u32, lado: u32| {
         let v = v as f32 + 0.5;
         (r - v).max(v - (lado as f32 - r)).max(0.0)
     };
-    (r + 0.5 - falta(x).hypot(falta(y))).clamp(0.0, 1.0)
+    (r + 0.5 - falta(x, ancho).hypot(falta(y, alto))).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
@@ -368,7 +373,7 @@ mod tests {
 
     #[test]
     fn la_tapa_tiene_esquinas_redondas() {
-        let esquina = |x, y| super::esquina(x, y, LADO, LADO as f32 / 4.0);
+        let esquina = |x, y| super::esquina((x, y), (LADO, LADO), LADO as f32 / 4.0);
         assert_eq!(esquina(0, 0), 0.0);
         assert_eq!(esquina(LADO - 1, LADO - 1), 0.0);
         assert_eq!(esquina(LADO / 2, 0), 1.0);

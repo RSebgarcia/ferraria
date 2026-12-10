@@ -74,7 +74,7 @@ fn foto(lado: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     let ruta = registro(&clave, "Image240").or_else(|| registro(&clave, "Image192"))?;
     // La extension no siempre dice la verdad: se mira el contenido
     let i = image::load_from_memory(&std::fs::read(ruta).ok()?).ok()?;
-    Some(crate::medios::recortar(&i, lado, lado as f32 / 2.0))
+    Some(crate::medios::recortar(&i, (lado, lado), lado as f32 / 2.0))
 }
 
 /// El identificador de quien usa la PC, para encontrar su foto.

@@ -47,6 +47,12 @@ al_cambiar_volumen = true   # mostrar ese panel tambien cada vez que cambia el v
 [tablero]
 letras = true   # la letra de lo que suena: le manda el titulo y el artista a lrclib.net, solo al mirar esa pestana
 
+# El lanzador (CAE-58): tecla Win, Alt+Espacio o clic en el logo. Busca apps y ventanas, hace cuentas, y con ">"
+# o los botones de arriba: acciones, fondos, colores, atajos, emojis y portapapeles.
+[lanzador]
+tecla_win = true                        # la tecla Win sola abre el lanzador; false = el menu Inicio de siempre
+fondos    = '%USERPROFILE%\Pictures'    # las imagenes para elegir si Wallpaper Engine no esta abierto
+
 # Los paneles salen como cajones de Stellaria (CAE-51). false = aparecen de una, sin animarse.
 [movimiento]
 animaciones = true
@@ -64,6 +70,7 @@ espacios = [
 
 # Colores Material You (CAE-49), como en Stellaria: salen del fondo de pantalla (con Wallpaper
 # Engine, de la vista previa del fondo que se ve) y cambian solos cuando cambia el fondo.
+# Lo que se elige desde el lanzador vale mas que esto, hasta que se cambie algo aca.
 [tema]
 modo     = "oscuro"     # oscuro, claro o auto (sigue el modo de las apps de Windows)
 variante = "tonalspot"  # tonalspot, vibrant, expressive, fidelity, content, fruitsalad, rainbow, neutral, monochrome

@@ -9,23 +9,30 @@ mod bordes;
 mod brillo;
 mod clima;
 mod config;
+mod emojis;
 mod equipo;
 mod estado;
+mod fondos;
 mod glazewm;
+mod inicio;
+mod lanzador;
 mod letras;
 mod medios;
 mod miniatura;
 mod monitores;
 mod pestanas;
+mod portapapeles;
 mod red;
 mod sistema;
 mod sonido;
+mod tecla_win;
 mod teclado;
 mod tema;
 mod ui_arrastre;
 mod ui_avisos;
 mod ui_bandeja;
 mod ui_estado;
+mod ui_lanzador;
 mod ui_mini;
 mod ui_osd;
 mod ui_sesion;
@@ -183,13 +190,15 @@ fn main() -> Result<(), slint::PlatformError> {
         };
         let avisar = Rc::new(avisar);
         let a = avisar.clone();
-        // Sin GlazeWM no hay modo que elegir: el logo no abre nada (el lanzador llega con CAE-58)
+        // Sin GlazeWM no hay modo que elegir: pasar el mouse no abre nada
         let u = usando_glaze.clone();
         b.on_logo_encima(move |v| {
             if !v || u.load(Ordering::Relaxed) {
                 a(&|e| e.0 = v)
             }
         });
+        // El clic abre el lanzador (CAE-58)
+        b.on_logo_clic(move || ui_lanzador::alternar(Some(i), ""));
         let a = avisar.clone();
         p.on_encima(move |v| a(&|e| e.1 = v));
 
@@ -523,7 +532,7 @@ fn main() -> Result<(), slint::PlatformError> {
     // Las tareas agrupadas y el cajon con su lista (CAE-71)
     let flotante = std::rc::Rc::new(ui_arrastre::Flotante::nuevo()?);
     let flota = flotante.panel();
-    let listas = ui_tareas::armar(&barras, &mons, &cfg, grupos, traer, mover, flotante)?;
+    let listas = ui_tareas::armar(&barras, &mons, &cfg, grupos, traer.clone(), mover, flotante)?;
 
     // Bandeja del sistema (CAE-21), con su panel por monitor
     let bandeja = ui_bandeja::armar(
@@ -546,7 +555,13 @@ fn main() -> Result<(), slint::PlatformError> {
     bordes::arrancar(mons.clone(), cfg.bordes.clone(), cfg.medidas.clone());
     // El tablero (CAE-57)
     let tablero = ui_tablero::armar(&mons, &cfg)?;
+    // El lanzador (CAE-58)
+    tema::arrancar(&cfg.tema);
+    let lanzador = ui_lanzador::armar(&mons, &cfg, traer)?;
     atajos::arrancar();
+    if cfg.lanzador.tecla_win {
+        tecla_win::arrancar(mons.clone());
+    }
 
     // Isla y avisos (CAE-55); el historial es otro minipanel
     let con_avisos: Vec<_> = minis.iter().map(|m| m.as_weak()).collect();
@@ -564,11 +579,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let globos: Vec<_> = bandeja.iter().map(|g| g.as_weak()).collect();
         let listas: Vec<_> = listas.iter().map(|l| l.as_weak()).collect();
         let minis: Vec<_> = minis.iter().map(|m| m.as_weak()).collect();
-        let ajustes = cfg.tema.clone();
         std::thread::spawn(move || {
             let mut vista = None;
             loop {
-                let f = tema::firma(&ajustes);
+                let f = tema::firma(&tema::ajustes());
                 if vista.as_ref() != Some(&f) {
                     let p = tema::paleta(&f);
                     vista = Some(f);
@@ -585,7 +599,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     let (minis, flota) = (minis.clone(), flota.clone());
                     let (isla, tostadas) = (isla.clone(), tostadas.clone());
                     let (sesion, osd) = (sesion.clone(), osd.clone());
-                    let tablero = tablero.clone();
+                    let (tablero, lanzador) = (tablero.clone(), lanzador.clone());
                     let (marcos, barras, paneles, globos, listas) = (
                         marcos.clone(),
                         barras.clone(),
@@ -624,14 +638,15 @@ fn main() -> Result<(), slint::PlatformError> {
                         let (flota, isla, tostadas) =
                             (flota.upgrade(), isla.upgrade(), tostadas.upgrade());
                         let (sesion, osd) = (sesion.upgrade(), osd.upgrade());
-                        let tablero = tablero.upgrade();
+                        let (tablero, lanzador) = (tablero.upgrade(), lanzador.upgrade());
                         let tintas = (minis.iter().map(|m| m.global::<TintaMini>()))
                             .chain(flota.iter().map(|v| v.global::<TintaMini>()))
                             .chain(isla.iter().map(|v| v.global::<TintaMini>()))
                             .chain(tostadas.iter().map(|v| v.global::<TintaMini>()))
                             .chain(sesion.iter().map(|v| v.global::<TintaMini>()))
                             .chain(osd.iter().map(|v| v.global::<TintaMini>()))
-                            .chain(tablero.iter().map(|v| v.global::<TintaMini>()));
+                            .chain(tablero.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(lanzador.iter().map(|v| v.global::<TintaMini>()));
                         for t in tintas {
                             t.set_superficie(sup);
                             t.set_contenedor(con);
@@ -661,7 +676,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         }
                     });
                 }
-                std::thread::sleep(Duration::from_secs(3));
+                tema::esperar();
             }
         });
     }
@@ -689,7 +704,12 @@ fn main() -> Result<(), slint::PlatformError> {
                 ok += 1;
             }
         }
-        for t in [ui_sesion::TITULO, ui_osd::TITULO, ui_tablero::TITULO] {
+        for t in [
+            ui_sesion::TITULO,
+            ui_osd::TITULO,
+            ui_tablero::TITULO,
+            ui_lanzador::TITULO,
+        ] {
             monitores::ubicar(t, Capa::Arriba);
             monitores::mostrar(t, false);
         }

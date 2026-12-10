@@ -1,30 +1,55 @@
-//! Los atajos de teclado que andan desde cualquier programa (CAE-56, CAE-57). Los demas llegan con CAE-60.
+//! Los atajos de teclado que andan desde cualquier programa (CAE-56 a CAE-58). Los demas llegan con CAE-60.
 
-use crate::{ui_sesion, ui_tablero};
+use crate::{ui_lanzador, ui_sesion, ui_tablero};
+use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, MOD_ALT, MOD_NOREPEAT, MOD_WIN,
+    RegisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_NOREPEAT, MOD_WIN, VK_OEM_PERIOD, VK_SPACE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetMessageW, SetTimer, MSG, WM_HOTKEY, WM_TIMER,
 };
 
-/// Todos con Win+Alt. Se llaman en el hilo de las ventanas.
-const ATAJOS: [(u8, fn()); 2] = [
-    (b'P', || ui_sesion::alternar(None)),
-    (b'A', || ui_tablero::alternar(None, None)),
+const WIN_ALT: HOT_KEY_MODIFIERS = MOD_WIN | MOD_ALT;
+
+/// Se llaman en el hilo de las ventanas. El primero es el del lanzador.
+const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 7] = [
+    (MOD_ALT, VK_SPACE, || ui_lanzador::alternar(None, "")),
+    (MOD_ALT, b'E' as u16, || {
+        ui_lanzador::alternar(None, ui_lanzador::FONDOS)
+    }),
+    (WIN_ALT, b'V' as u16, || {
+        ui_lanzador::alternar(None, ui_lanzador::PORTAPAPELES)
+    }),
+    (WIN_ALT, VK_OEM_PERIOD, || {
+        ui_lanzador::alternar(None, ui_lanzador::EMOJIS)
+    }),
+    (WIN_ALT, b'K' as u16, || {
+        ui_lanzador::alternar(None, ui_lanzador::ATAJOS)
+    }),
+    (WIN_ALT, b'P' as u16, || ui_sesion::alternar(None)),
+    (WIN_ALT, b'A' as u16, || ui_tablero::alternar(None, None)),
 ];
+
+static MIO: AtomicBool = AtomicBool::new(false);
+
+/// Si Alt+Espacio es de Ferraria. Mientras lo tenga otro lanzador (Stellaria), la tecla Win tambien es suya:
+/// si no, se abririan los dos.
+pub fn es_mio() -> bool {
+    MIO.load(Ordering::Relaxed)
+}
 
 pub fn arrancar() {
     std::thread::spawn(|| unsafe {
         let nadie = std::ptr::null_mut();
         let mut tomados = [false; ATAJOS.len()];
+        let prueba = std::env::var_os("FERRARIA_ENSAYO").is_some();
         // Si alguno lo tiene otro programa (Stellaria), se insiste hasta que lo suelte
         let mut tomar = || {
-            for (i, (tecla, _)) in ATAJOS.iter().enumerate() {
-                let teclas = MOD_WIN | MOD_ALT | MOD_NOREPEAT;
-                tomados[i] =
-                    tomados[i] || RegisterHotKey(nadie, i as i32, teclas, *tecla as u32) != 0;
+            for (i, (con, tecla, _)) in ATAJOS.iter().enumerate() {
+                tomados[i] = tomados[i]
+                    || RegisterHotKey(nadie, i as i32, con | MOD_NOREPEAT, *tecla as u32) != 0;
             }
+            MIO.store(tomados[0] || prueba, Ordering::Relaxed);
         };
         tomar();
         SetTimer(nadie, 0, 10_000, None);
@@ -33,7 +58,7 @@ pub fn arrancar() {
             match m.message {
                 WM_TIMER => tomar(),
                 WM_HOTKEY => {
-                    if let Some((_, hacer)) = ATAJOS.get(m.wParam) {
+                    if let Some((_, _, hacer)) = ATAJOS.get(m.wParam) {
                         let _ = slint::invoke_from_event_loop(*hacer);
                     }
                 }

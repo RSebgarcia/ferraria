@@ -17,6 +17,7 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Foundation::SYSTEMTIME;
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
@@ -284,26 +285,13 @@ impl Tablero {
 
     fn pintar_hora(&self) {
         let p = &self.panel;
-        let t = unsafe {
-            let mut t = std::mem::zeroed();
-            GetLocalTime(&mut t);
-            t
-        };
+        let t = ahora_local();
         p.set_horas(format!("{:02}", t.wHour).into());
         p.set_minutos(format!("{:02}", t.wMinute).into());
         if self.segundos {
             p.set_segundos(format!("{:02}", t.wSecond).into());
         }
-        let dia = dia_de_semana(t.wYear as i32, t.wMonth as i32, t.wDay as i32);
-        p.set_fecha(
-            format!(
-                "{}, {} {}",
-                DIAS[dia as usize],
-                MESES[t.wMonth as usize - 1],
-                t.wDay
-            )
-            .into(),
-        );
+        p.set_fecha(fecha().into());
     }
 
     fn cambiar_mes(&self, cuanto: i32) {
@@ -651,11 +639,28 @@ const MESES: [&str; 12] = [
 ];
 
 fn hoy() -> (i32, i32, i32) {
+    let t = ahora_local();
+    (t.wYear as i32, t.wMonth as i32, t.wDay as i32)
+}
+
+fn ahora_local() -> SYSTEMTIME {
     unsafe {
         let mut t = std::mem::zeroed();
         GetLocalTime(&mut t);
-        (t.wYear as i32, t.wMonth as i32, t.wDay as i32)
+        t
     }
+}
+
+/// La hora, de 0 a 23.
+pub fn hora() -> u16 {
+    ahora_local().wHour
+}
+
+/// "Thursday, December 10"
+pub fn fecha() -> String {
+    let (a, m, d) = hoy();
+    let dia = DIAS[dia_de_semana(a, m, d) as usize];
+    format!("{dia}, {} {d}", MESES[m as usize - 1])
 }
 
 /// 0 = lunes (la cuenta de Sakamoto).

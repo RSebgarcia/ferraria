@@ -1,0 +1,572 @@
+// El lanzador (CAE-58), como el de Stellaria: sale de abajo, al centro. Los resultados van de abajo hacia arriba:
+// el primero queda pegado al cuadro de busqueda. Con los fondos el cajon se achica y la lista es una tira.
+import { Cajon } from "cajon.slint";
+import { TintaMini } from "panel-mini.slint";
+import { Destacada, Linea, Simbolo } from "panel-tablero.slint";
+import { Forma, Formas } from "formas.slint";
+
+export struct FilaLanzador {
+    titulo: string,
+    detalle: string,
+    // 0 simbolo, 1 imagen de 32 px, 2 emoji (36 px), 3 muestra de colores
+    tipo: int,
+    icono: string,
+    imagen: image,
+    c1: color,
+    c2: color,
+    c3: color,
+    c4: color,
+    activa: bool,
+    app: bool,
+    favorita: bool,
+    cuenta: bool,
+}
+
+// `chica` mide 165 x 93 y `grande` 256 x 144: cada una ya viene de su tamano
+export struct FondoLanzador { nombre: string, chica: image, grande: image, actual: bool }
+
+component BotonModo inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <bool> actual;
+    callback clic();
+    width: 34px;
+    height: 34px;
+    border-radius: actual ? 12px : 17px;
+    background: actual ? TintaMini.primario : TintaMini.primario.transparentize(1);
+    accessible-role: button;
+    accessible-label: nombre;
+    animate background, border-radius { duration: 200ms; }
+    Simbolo {
+        text: icono;
+        font-size: 19px;
+        lleno: actual;
+        color: actual ? TintaMini.sobre-primario : toque.has-hover ? TintaMini.texto : TintaMini.texto-suave;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+component BotonFila inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <bool> activo;
+    out property <bool> encima: toque.has-hover;
+    callback clic();
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    background: TintaMini.texto.transparentize(toque.has-hover ? 0.9 : 1);
+    accessible-role: button;
+    accessible-label: nombre;
+    Simbolo {
+        text: icono;
+        font-size: 19px;
+        lleno: activo;
+        color: activo ? TintaMini.terciario : TintaMini.texto-suave;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+component Fila inherits Rectangle {
+    in property <FilaLanzador> datos;
+    in property <bool> elegida;
+    callback clic();
+    callback favorita();
+    callback ocultar();
+    property <bool> con-botones: datos.app && (elegida || toque.has-hover || b1.encima || b2.encima);
+    height: 56px;
+    border-radius: 25px;
+    background: elegida ? TintaMini.realce : TintaMini.texto.transparentize(toque.has-hover ? 0.94 : 1);
+    animate background { duration: 150ms; }
+    accessible-role: list-item;
+    accessible-label: datos.titulo;
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clic();
+        }
+    }
+    if datos.tipo == 0: Rectangle {
+        x: 14px;
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        background: elegida ? TintaMini.primario : TintaMini.contenedor-alto;
+        Simbolo {
+            text: datos.icono;
+            font-size: 21px;
+            lleno: true;
+            color: elegida ? TintaMini.sobre-primario : TintaMini.primario;
+        }
+    }
+    if datos.tipo == 1 || datos.tipo == 2: Image {
+        x: 14px + (36px - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: datos.tipo == 1 ? 32px : 36px;
+        height: self.width;
+        source: datos.imagen;
+    }
+    if datos.tipo == 3: Rectangle {
+        x: 14px;
+        width: 36px;
+        height: 36px;
+        // El elegido es un circulo con un anillo
+        if datos.activa: Rectangle {
+            x: -4px;
+            y: -4px;
+            width: 44px;
+            height: 44px;
+            border-radius: 22px;
+            border-width: 2px;
+            border-color: TintaMini.primario;
+        }
+        Rectangle {
+            width: 36px;
+            height: 36px;
+            border-radius: datos.activa ? 18px : 12px;
+            clip: true;
+            Rectangle { x: 0px; y: 0px; width: 18px; height: 18px; background: datos.c1; }
+            Rectangle { x: 18px; y: 0px; width: 18px; height: 18px; background: datos.c2; }
+            Rectangle { x: 0px; y: 18px; width: 18px; height: 18px; background: datos.c3; }
+            Rectangle { x: 18px; y: 18px; width: 18px; height: 18px; background: datos.c4; }
+        }
+    }
+    Linea {
+        x: 64px;
+        y: datos.cuenta ? 6px : 9px;
+        width: parent.width - 78px - (con-botones ? 74px : 0px);
+        height: datos.cuenta ? 24px : 20px;
+        text: datos.titulo;
+        font-family: datos.cuenta ? "Rubik" : "Google Sans Flex";
+        font-size: datos.cuenta ? 18px : 14.5px;
+        font-weight: datos.cuenta ? 600 : 500;
+        color: elegida ? TintaMini.sobre-realce : TintaMini.texto;
+    }
+    Linea {
+        x: 64px;
+        y: 30px;
+        width: parent.width - 78px - (con-botones ? 74px : 0px);
+        height: 17px;
+        text: datos.detalle;
+        font-size: 12px;
+        color: TintaMini.texto-suave;
+    }
+    b1 := BotonFila {
+        visible: con-botones || (datos.app && datos.favorita);
+        x: parent.width - (con-botones ? 80px : 46px);
+        icono: "\u{f09a}";  // star
+        nombre: "Favourite";
+        activo: datos.favorita;
+        clic => {
+            root.favorita();
+        }
+    }
+    b2 := BotonFila {
+        visible: con-botones;
+        x: parent.width - 46px;
+        icono: "\u{e8f5}";  // visibility_off
+        nombre: "Hide";
+        clic => {
+            root.ocultar();
+        }
+    }
+}
+
+component Miniatura inherits Rectangle {
+    in property <FondoLanzador> datos;
+    in property <bool> elegida;
+    // A cuantos lugares esta del centro; mientras la tira se mueve, con decimales
+    in property <float> lejos;
+    in property <length> medio;
+    callback clic();
+    property <float> d: Math.abs(lejos);
+    property <float> cerca: max(0, 1 - d);
+    width: 165px + 91px * cerca;
+    height: 93px + 51px * cerca;
+    x: medio + (lejos < 0 ? -1 : 1) * (d < 1 ? 226px * d : 226px + 186px * (d - 1)) - self.width / 2;
+    y: 11px + (144px - self.height) / 2;
+    visible: d < 4;
+    opacity: elegida ? 1 : toque.has-hover ? 0.9 : 0.65;
+    border-radius: 12px;
+    background: TintaMini.contenedor;
+    accessible-role: button;
+    accessible-label: datos.nombre;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        image-fit: fill;
+        source: elegida ? datos.grande : datos.chica;
+    }
+    if elegida: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 15px;
+        border-width: 3px;
+        border-color: TintaMini.primario;
+    }
+    if datos.actual: Rectangle {
+        x: parent.width - 28px;
+        y: 8px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: TintaMini.sobre-primario;
+        Simbolo {
+            text: "\u{f0be}";  // check_circle
+            font-size: 20px;
+            lleno: true;
+            color: TintaMini.primario;
+        }
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+export component PanelLanzador inherits Window {
+    in property <bool> abierto;
+    in property <bool> animar: true;
+    in property <length> radio: 25px;
+    // 0 apps, 1 acciones, 2 fondos, 3 variantes, 4 esquemas, 5 atajos, 6 emojis, 7 portapapeles
+    in property <int> modo;
+    in property <string> titulo;
+    in property <string> detalle;
+    // Lo que dice cuando no hay nada para mostrar
+    in property <string> vacio;
+    in property <[FilaLanzador]> filas;
+    in property <[FondoLanzador]> fondos;
+    in-out property <int> elegido;
+    out property <string> consulta: entrada.text;
+    callback escrito();
+    callback modo-clic(int);
+    callback ejecutar(int);
+    callback favorita(int);
+    callback ocultar(int);
+    callback fondo-elegido();
+    // Borrar sobre una orden sola (">clip "): true si ya se ocupo el programa
+    callback retroceder() -> bool;
+    callback cerrar();
+
+    property <bool> con-fondos: modo == 2;
+    property <int> cuantos: con-fondos ? fondos.length : filas.length;
+    property <length> alto-lista: con-fondos ? 214px : 380px;
+    animate alto-lista { duration: animar ? 500ms : 0ms; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
+    // Donde esta la tira de fondos, en lugares
+    property <float> centro: elegido;
+    animate centro { duration: animar && con-fondos ? 400ms : 0ms; easing: cubic-bezier(0.34, 0.8, 0.34, 1); }
+
+    private property <[string]> iconos: ["\u{ef7a}", "\u{eb8e}", "\u{e1bc}", "\u{e429}", "\u{e40a}", "\u{e312}", "\u{ea22}", "\u{e14f}"];
+    private property <[string]> formas: [Formas.galleta, Formas.gema, Formas.flor, Formas.estallido, Formas.flor, Formas.trebol, Formas.sol, Formas.concha];
+
+    public function enfocar() {
+        entrada.focus();
+    }
+    // Escribe por el usuario y deja el cursor al final
+    public function poner(t: string) {
+        entrada.text = t;
+        entrada.set-selection-offsets(t.character-count, t.character-count);
+    }
+    // Vuelve al primero, que esta abajo de todo
+    public function al-principio() {
+        elegido = 0;
+        lista.content-y = lista.height - lista.content-height;
+    }
+    public function ver-elegido() {
+        if (lista.alto-fila(elegido) + lista.content-y < 0px) {
+            lista.content-y = -lista.alto-fila(elegido);
+        } else if (lista.alto-fila(elegido) + 56px + lista.content-y > lista.height) {
+            lista.content-y = lista.height - 56px - lista.alto-fila(elegido);
+        }
+    }
+    function mover(d: int) {
+        if (elegido + d >= 0 && elegido + d < cuantos) {
+            elegido += d;
+            if (con-fondos) {
+                fondo-elegido();
+            } else {
+                ver-elegido();
+            }
+        }
+    }
+
+    title: "ferraria-lanzador";
+    default-font-family: "Google Sans Flex";
+    no-frame: true;
+    background: transparent;
+    width: 640px + 2 * radio;
+    height: 574px;
+
+    // Al achicarse el cajon quedan restos de lo que habia: esto redibuja toda la ventana mientras cambia
+    Rectangle {
+        background: root.alto-lista > 0px ? transparent : black;
+    }
+    // Lo que queda arriba del cajon cuando es mas chico que la ventana
+    TouchArea {
+        clicked => {
+            root.cerrar();
+        }
+    }
+
+    Cajon {
+        y: parent.height - self.height;
+        height: 194px + root.alto-lista;
+        lado: 3;
+        abierto: root.abierto;
+        animar: root.animar;
+        radio: root.radio;
+        superficie: TintaMini.superficie;
+
+        TouchArea { }
+
+        Destacada {
+            x: 14px;
+            y: 14px;
+            width: 612px;
+            height: 92px;
+            border-radius: 24px;
+            background: TintaMini.contenedor-alto;
+            r1: 300px;
+            r2: 240px;
+            adorno: Formas.estallido;
+            adorno-lado: 220px;
+            adorno-x: self.width - 160px;
+            adorno-y: -70px;
+            Forma {
+                x: 16px;
+                y: 14px;
+                width: 64px;
+                height: 64px;
+                forma: root.formas[root.modo];
+                tinta: TintaMini.primario;
+                Simbolo {
+                    text: root.modo == 0 ? "\u{e5c3}" : root.iconos[root.modo];
+                    font-size: 30px;
+                    lleno: true;
+                    color: TintaMini.sobre-primario;
+                }
+            }
+            Linea {
+                x: 96px;
+                y: 21px;
+                width: modos.x - 108px;
+                height: 27px;
+                text: root.titulo;
+                font-size: 20px;
+                font-weight: 500;
+            }
+            Linea {
+                x: 96px;
+                y: 50px;
+                width: modos.x - 108px;
+                height: 18px;
+                text: root.detalle;
+                font-size: 12.5px;
+                color: TintaMini.texto-suave;
+            }
+            modos := Rectangle {
+                x: parent.width - self.width - 16px;
+                width: 232px;
+                height: 42px;
+                border-radius: 21px;
+                background: TintaMini.superficie.transparentize(0.45);
+                for m[i] in [
+                    { modo: 0, nombre: "Applications" },
+                    { modo: 1, nombre: "Actions" },
+                    { modo: 2, nombre: "Wallpapers" },
+                    { modo: 5, nombre: "Shortcuts" },
+                    { modo: 6, nombre: "Emojis" },
+                    { modo: 7, nombre: "Clipboard" },
+                ]: BotonModo {
+                    x: 4px + i * 38px;
+                    y: 4px;
+                    icono: m.modo == 0 ? "\u{e5c3}" : root.iconos[m.modo];
+                    nombre: m.nombre;
+                    actual: root.modo == m.modo;
+                    clic => {
+                        root.modo-clic(m.modo);
+                    }
+                }
+            }
+        }
+
+        lista := Flickable {
+            pure function alto-fila(i: int) -> length {
+                return self.content-height - (i + 1) * 58px + 2px;
+            }
+            visible: !root.con-fondos;
+            x: 14px;
+            y: 118px;
+            width: 612px;
+            height: 380px;
+            content-width: self.width;
+            content-height: max(self.height, root.filas.length * 58px - 2px);
+            for f[i] in root.filas: Fila {
+                x: 0px;
+                y: lista.alto-fila(i);
+                width: lista.width;
+                datos: f;
+                elegida: root.elegido == i;
+                clic => {
+                    root.elegido = i;
+                    root.ejecutar(i);
+                }
+                favorita => {
+                    root.favorita(i);
+                }
+                ocultar => {
+                    root.ocultar(i);
+                }
+            }
+        }
+
+        if root.con-fondos: Rectangle {
+            x: 14px;
+            y: 118px;
+            width: 612px;
+            height: 214px;
+            clip: true;
+            TouchArea {
+                scroll-event(e) => {
+                    root.mover(e.delta-y < 0 ? 1 : -1);
+                    return accept;
+                }
+                for f[i] in root.fondos: Miniatura {
+                    datos: f;
+                    elegida: root.elegido == i;
+                    lejos: i - root.centro;
+                    medio: parent.width / 2;
+                    clic => {
+                        if (root.elegido == i) {
+                            root.ejecutar(i);
+                        } else {
+                            root.mover(i - root.elegido);
+                        }
+                    }
+                }
+            }
+            if root.fondos.length > 0: Linea {
+                y: 172px;
+                height: 18px;
+                text: root.fondos[root.elegido].nombre;
+                font-size: 12.5px;
+                color: TintaMini.texto-suave;
+                horizontal-alignment: center;
+            }
+        }
+
+        if root.cuantos == 0: Rectangle {
+            x: 14px;
+            y: 118px;
+            width: 612px;
+            height: root.alto-lista;
+            Simbolo {
+                y: parent.height / 2 - 36px;
+                height: 44px;
+                text: "\u{f02f}";  // manage_search
+                font-size: 40px;
+                color: TintaMini.contorno;
+            }
+            Linea {
+                y: parent.height / 2 + 12px;
+                height: 20px;
+                text: root.vacio;
+                font-size: 13px;
+                color: TintaMini.contorno;
+                horizontal-alignment: center;
+            }
+        }
+
+        Rectangle {
+            x: 14px;
+            y: parent.height - 64px;
+            width: 612px;
+            height: 52px;
+            border-radius: 26px;
+            background: TintaMini.contenedor;
+            TouchArea {
+                mouse-cursor: text;
+                clicked => {
+                    entrada.focus();
+                }
+            }
+            Simbolo {
+                x: 18px;
+                width: 22px;
+                text: root.iconos[root.modo];
+                font-size: 22px;
+                color: TintaMini.texto-suave;
+            }
+            if entrada.text == "": Linea {
+                x: 52px;
+                width: parent.width - 70px;
+                text: "Search, calculate, or type > for actions";
+                font-size: 15px;
+                color: TintaMini.contorno;
+            }
+            Rectangle {
+                x: 52px;
+                width: parent.width - 70px;
+                clip: true;
+                entrada := TextInput {
+                    width: parent.width;
+                    height: parent.height;
+                    single-line: true;
+                    vertical-alignment: center;
+                    font-size: 15px;
+                    color: TintaMini.texto;
+                    selection-background-color: TintaMini.primario;
+                    selection-foreground-color: TintaMini.sobre-primario;
+                    text-cursor-width: 2px;
+                    accessible-role: text-input;
+                    accessible-label: "Search";
+                    edited => {
+                        root.escrito();
+                    }
+                    key-pressed(e) => {
+                        if (e.text == Key.Escape) {
+                            root.cerrar();
+                        } else if (e.text == Key.Return) {
+                            if (!e.repeat) {
+                                root.ejecutar(root.elegido);
+                            }
+                        } else if (e.text == Key.Tab) {
+                            root.mover(1);
+                        } else if (e.text == Key.Backtab) {
+                            root.mover(-1);
+                        } else if (e.text == Key.UpArrow) {
+                            root.mover(root.con-fondos ? -1 : 1);
+                        } else if (e.text == Key.DownArrow) {
+                            root.mover(root.con-fondos ? 1 : -1);
+                        } else if (root.con-fondos && e.text == Key.RightArrow) {
+                            root.mover(1);
+                        } else if (root.con-fondos && e.text == Key.LeftArrow) {
+                            root.mover(-1);
+                        } else if (e.modifiers.control && !e.modifiers.alt && e.text == "f") {
+                            root.favorita(root.elegido);
+                        } else if (e.modifiers.control && !e.modifiers.alt && e.text == "h") {
+                            root.ocultar(root.elegido);
+                        } else if (e.text != Key.Backspace || self.cursor-position-byte-offset != self.anchor-position-byte-offset || !root.retroceder()) {
+                            return reject;
+                        }
+                        return accept;
+                    }
+                }
+            }
+        }
+    }
+}

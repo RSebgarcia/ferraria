@@ -17,6 +17,21 @@ pub struct Estado {
     pub avisos_descartados: Vec<i64>,
     #[serde(default)]
     pub no_molestar: bool,
+    /// Los colores elegidos desde el lanzador (CAE-58).
+    #[serde(default)]
+    pub tema: Option<crate::tema::Elegido>,
+    #[serde(default)]
+    pub lanzador: Lanzador,
+}
+
+/// Las apps del lanzador (CAE-58), por su identidad de Windows.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lanzador {
+    pub favoritas: Vec<String>,
+    pub ocultas: Vec<String>,
+    /// Cuantas veces se abrio cada una: las mas usadas van primero.
+    pub veces: std::collections::BTreeMap<String, u32>,
 }
 
 fn ruta() -> PathBuf {
