@@ -74,6 +74,7 @@ export component Barra inherits Window {
     in property <string> clima-ayuda;
     in property <[IconoEstado]> estado;
     callback reloj-clic();
+    callback clima-clic();
     callback apagar();
     // Clic en un icono de estado; true = con el boton derecho
     callback estado-clic(string, bool);
@@ -606,6 +607,10 @@ export component Barra inherits Window {
                             vertical-alignment: center;
                         }
                         toque-clima := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.clima-clic();
+                            }
                             changed has-hover => {
                                 root.ayuda(self.has-hover ? clima-ayuda : "", self.absolute-position.y + self.height / 2);
                             }

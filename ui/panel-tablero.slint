@@ -1,0 +1,1752 @@
+// El tablero (CAE-57), el "dashboard" de Stellaria: sale de arriba, al centro, con cuatro pestanas. La ventana
+// tiene siempre el tamano de la pestana mas grande; adentro, el cajon se estira de una a otra.
+import { Cajon } from "cajon.slint";
+import { TintaMini } from "panel-mini.slint";
+import { Forma, Formas } from "formas.slint";
+
+export struct DiaMes { numero: int, finde: bool, fuera: bool, hoy: bool }
+export struct DiaClima { nombre: string, fecha: string, icono: string, rango: string }
+export struct LectorTablero { id: string, titulo: string, artista: string, suena: bool, elegido: bool }
+
+component Simbolo inherits Text {
+    in property <bool> lleno;
+    font-family: lleno ? "Ferraria Symbols Fill" : "Material Symbols Rounded";
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+component Linea inherits Text {
+    color: TintaMini.texto;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+component Tarjeta inherits Rectangle {
+    background: TintaMini.contenedor;
+}
+
+// Las tarjetas principales: dos manchas de color en las esquinas y una forma enorme apenas visible
+component Destacada inherits Tarjeta {
+    in property <length> r1: 200px;
+    in property <length> r2: 150px;
+    in property <string> adorno;
+    in property <length> adorno-lado;
+    in property <length> adorno-x;
+    in property <length> adorno-y;
+    clip: true;
+    Rectangle {
+        border-radius: root.border-radius;
+        background: @radial-gradient(circle r1 at 0px 0px, TintaMini.contenedor-primario.transparentize(0.3) 0%, TintaMini.contenedor-primario.transparentize(1) 100%);
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        background: @radial-gradient(circle r2 at self.width self.height, TintaMini.contenedor-terciario.transparentize(0.35) 0%, TintaMini.contenedor-terciario.transparentize(1) 100%);
+    }
+    if adorno != "": Forma {
+        x: adorno-x;
+        y: adorno-y;
+        width: adorno-lado;
+        height: adorno-lado;
+        forma: adorno;
+        tinta: TintaMini.primario.transparentize(0.9);
+    }
+    @children
+}
+
+// Un arco con las puntas redondas
+component Arco inherits Path {
+    in property <float> valor: 1;
+    in property <angle> desde: -90deg;
+    in property <angle> vuelta: 360deg;
+    in property <length> grosor;
+    in property <color> tinta;
+    // Path achica y corre el dibujo lo que mide el trazo: el lienzo ya lo descuenta
+    property <float> r: (self.width - grosor) / 2px;
+    property <float> c: r;
+    // Un circulo entero no tiene principio ni fin: se frena apenas antes
+    property <angle> hasta: desde + min(vuelta * clamp(valor, 0, 1) / 1deg, 359.5) * 1deg;
+    viewbox-width: 2 * r;
+    viewbox-height: 2 * r;
+    stroke: valor > 0.002 ? tinta : transparent;
+    stroke-width: grosor;
+    stroke-line-cap: round;
+    MoveTo {
+        x: c + r * cos(desde);
+        y: c + r * sin(desde);
+    }
+    ArcTo {
+        x: c + r * cos(hasta);
+        y: c + r * sin(hasta);
+        radius-x: r;
+        radius-y: r;
+        large-arc: hasta - desde > 180deg;
+        sweep: true;
+    }
+}
+
+component Anillo inherits Rectangle {
+    in property <float> valor;
+    in property <angle> desde: -90deg;
+    in property <angle> vuelta: 360deg;
+    in property <length> grosor: 6px;
+    in property <color> tinta;
+    height: self.width;
+    property <float> va: valor;
+    animate va { duration: 600ms; easing: cubic-bezier(0.34, 0.8, 0.34, 1); }
+    Arco {
+        width: parent.width;
+        height: parent.width;
+        desde: root.desde;
+        vuelta: root.vuelta;
+        grosor: root.grosor;
+        tinta: TintaMini.realce;
+    }
+    Arco {
+        width: parent.width;
+        height: parent.width;
+        desde: root.desde;
+        vuelta: root.vuelta;
+        grosor: root.grosor;
+        tinta: root.tinta;
+        valor: va;
+    }
+    @children
+}
+
+// Anterior, pausa, siguiente y los demas
+component Control inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <bool> principal;
+    in property <bool> marcado;
+    in property <bool> puede: true;
+    in property <length> letra: 22px;
+    callback clic();
+    property <color> tinta: marcado ? TintaMini.sobre-primario : principal ? TintaMini.sobre-contenedor-primario : TintaMini.sobre-realce;
+    border-radius: toque.pressed ? 10px : marcado ? self.height * 0.3 : self.height / 2;
+    background: marcado ? TintaMini.primario : principal ? TintaMini.contenedor-primario : TintaMini.realce;
+    opacity: puede ? 1 : 0.38;
+    accessible-role: button;
+    accessible-label: nombre;
+    animate border-radius { duration: 300ms; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
+    animate background { duration: 200ms; }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: tinta.transparentize(!puede ? 1 : toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
+        animate background { duration: 200ms; }
+    }
+    Simbolo {
+        text: icono;
+        font-size: letra;
+        lleno: true;
+        color: tinta;
+    }
+    toque := TouchArea {
+        enabled: puede;
+        mouse-cursor: puede ? pointer : default;
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+component Pestana inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <bool> actual;
+    callback clic();
+    out property <length> ancho: max(24px, rotulo.preferred-width);
+    property <color> tinta: actual ? TintaMini.primario : TintaMini.texto-suave;
+    animate tinta { duration: 200ms; }
+    accessible-role: tab;
+    accessible-label: nombre;
+    Rectangle {
+        border-radius: 12px;
+        background: tinta.transparentize(toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
+        animate background { duration: 200ms; }
+    }
+    Simbolo {
+        y: 2px;
+        height: 24px;
+        text: icono;
+        font-size: 24px;
+        lleno: actual;
+        color: tinta;
+    }
+    rotulo := Text {
+        y: 26px;
+        height: 17px;
+        text: nombre;
+        font-size: 13.5px;
+        font-weight: 500;
+        color: tinta;
+        vertical-alignment: center;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+component BotonMes inherits Rectangle {
+    in property <string> icono;
+    callback clic();
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    background: TintaMini.texto-suave.transparentize(toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
+    Simbolo {
+        text: icono;
+        font-size: 19px;
+        color: TintaMini.texto-suave;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+// Procesador, placa de video y bateria
+component Heroe inherits Tarjeta {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <string> modelo;
+    in property <string> rotulo: "Usage";
+    in property <color> tinta;
+    // De 0 a 1; menos que 0 = no se sabe
+    in property <float> uso: -1;
+    in property <string> detalle-icono: "\u{e846}";  // thermometer
+    in property <string> detalle;
+    in property <float> detalle-valor;
+    in property <bool> detalle-alerta;
+    height: 150px;
+    border-radius: 28px;
+    property <float> va: max(0, uso);
+    animate va { duration: 600ms; easing: cubic-bezier(0.34, 0.8, 0.34, 1); }
+    Anillo {
+        x: 16px;
+        y: 16px;
+        width: 52px;
+        grosor: 4px;
+        valor: max(0, uso);
+        tinta: root.tinta;
+        Simbolo {
+            text: icono;
+            font-size: 24px;
+            color: root.tinta;
+        }
+    }
+    Linea {
+        x: 84px;
+        y: 20px;
+        width: parent.width - 84px - 124px;
+        text: nombre;
+        font-size: 17px;
+        font-weight: 500;
+        color: root.tinta;
+    }
+    Linea {
+        x: 84px;
+        y: 44px;
+        width: parent.width - 84px - 124px;
+        text: modelo;
+        font-size: 12.5px;
+        color: TintaMini.texto-suave;
+    }
+    Simbolo {
+        x: 16px;
+        y: 94px;
+        width: 22px;
+        height: 22px;
+        text: detalle-icono;
+        lleno: detalle-icono == "\u{e846}";
+        font-size: 22px;
+        color: detalle-alerta ? TintaMini.error : root.tinta;
+    }
+    Linea {
+        x: 42px;
+        y: 94px;
+        width: 170px;
+        height: 22px;
+        text: detalle;
+        font-size: 14px;
+    }
+    Rectangle {
+        x: 20px;
+        y: 122px;
+        width: 170px;
+        height: 8px;
+        border-radius: 4px;
+        background: TintaMini.realce;
+        Rectangle {
+            x: 0px;
+            width: parent.width * clamp(detalle-valor, 0, 1);
+            border-radius: 4px;
+            background: detalle-alerta ? TintaMini.error : root.tinta;
+            animate width { duration: 600ms; easing: cubic-bezier(0.34, 0.8, 0.34, 1); }
+        }
+    }
+    Forma {
+        x: parent.width - 112px;
+        y: 38px;
+        width: 100px;
+        height: 100px;
+        // Cuanto mas trabaja, mas puntas
+        forma: uso < 0.4 ? Formas.trebol : uso < 0.8 ? Formas.sol : Formas.estallido;
+        tinta: TintaMini.realce;
+    }
+    Text {
+        x: parent.width - 112px;
+        y: 18px;
+        width: 100px;
+        text: rotulo;
+        font-size: 12.5px;
+        color: TintaMini.texto-suave;
+        horizontal-alignment: center;
+    }
+    Text {
+        x: parent.width - 112px;
+        y: 38px;
+        width: 100px;
+        height: 100px;
+        text: uso < 0 ? "…" : round(va * 100) + "%";
+        font-size: 24px;
+        font-weight: 500;
+        color: root.tinta;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component AnilloGrande inherits Anillo {
+    in property <string> icono;
+    in property <string> rotulo: "Used";
+    width: 124px;
+    grosor: 8px;
+    desde: 135deg;
+    vuelta: 270deg;
+    property <float> va: self.valor;
+    animate va { duration: 600ms; easing: cubic-bezier(0.34, 0.8, 0.34, 1); }
+    VerticalLayout {
+        alignment: center;
+        padding-top: 6px;
+        if icono != "": Simbolo {
+            text: icono;
+            font-size: 24px;
+            color: root.tinta;
+        }
+        Text {
+            text: round(va * 100) + "%";
+            font-size: 22px;
+            font-weight: 600;
+            color: root.tinta;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: rotulo;
+            font-size: 12px;
+            color: TintaMini.texto-suave;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+component FilaRed inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <string> valor;
+    in property <color> tinta: TintaMini.texto-suave;
+    in property <bool> chico;
+    height: 24px;
+    Simbolo {
+        x: 0px;
+        width: 20px;
+        text: icono;
+        font-size: 20px;
+        color: tinta;
+    }
+    Linea {
+        x: 28px;
+        text: nombre;
+        font-size: 12.5px;
+        color: TintaMini.texto-suave;
+    }
+    Linea {
+        x: parent.width - self.width;
+        text: valor;
+        font-size: chico ? 12.5px : 14px;
+        font-weight: chico ? 400 : 500;
+        color: chico ? TintaMini.texto : tinta;
+    }
+}
+
+// Icono con un rotulo chico y un valor: amanecer, humedad, viento
+component Dato inherits HorizontalLayout {
+    in property <string> icono;
+    in property <length> letra: 30px;
+    in property <color> tinta;
+    in property <string> rotulo;
+    in property <string> valor;
+    alignment: center;
+    Simbolo {
+        text: icono;
+        font-size: letra;
+        color: tinta;
+    }
+    VerticalLayout {
+        alignment: center;
+        Text {
+            text: rotulo;
+            font-size: 12.5px;
+            color: TintaMini.texto-suave;
+        }
+        Text {
+            text: valor;
+            font-size: 13.5px;
+            font-weight: 600;
+            color: TintaMini.texto;
+        }
+    }
+}
+
+component Caratula inherits Rectangle {
+    in property <image> tapa;
+    in property <length> letra: 48px;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: TintaMini.contenedor-alto;
+    if tapa.width == 0: Simbolo {
+        text: "\u{e060}";  // art_track
+        lleno: true;
+        font-size: letra;
+        color: TintaMini.texto-suave;
+    }
+    Image {
+        width: parent.width;
+        height: parent.width;
+        source: tapa;
+    }
+}
+
+export component PanelTablero inherits Window {
+    in property <bool> abierto;
+    in property <bool> animar: true;
+    in property <length> radio: 25px;
+    in-out property <int> pestana;
+    callback cerrar();
+    callback elegir-pestana(int);
+    public function enfocar() {
+        teclas.focus();
+    }
+
+    // Inicio
+    in property <string> horas;
+    in property <string> minutos;
+    in property <string> segundos;
+    in property <string> sistema;
+    in property <string> prendida;
+    in property <image> foto;
+    in property <string> mes;
+    in property <bool> otro-mes;
+    in property <[DiaMes]> dias;
+    // Un mes de seis semanas lo estira un renglon
+    property <length> alto-inicio: dias.length > 35 ? 367px : 349px;
+    // -1 anterior, 1 siguiente, 0 volver a hoy
+    callback cambiar-mes(int);
+
+    // Rendimiento
+    in property <float> cpu;
+    in property <string> cpu-modelo;
+    in property <float> gpu: -1;
+    in property <string> gpu-modelo;
+    // En grados; 0 = no se sabe
+    in property <float> gpu-temp;
+    in property <bool> con-bateria;
+    in property <float> bateria;
+    in property <string> bateria-icono;
+    in property <string> bateria-estado;
+    in property <float> ram;
+    in property <string> ram-texto;
+    // El de C: en Inicio; el elegido en Rendimiento
+    in property <float> disco-c;
+    in property <float> disco;
+    in property <string> disco-texto;
+    in property <string> disco-letra;
+    in property <bool> varios-discos;
+    callback otro-disco();
+    in property <string> baja;
+    in property <string> sube;
+    in property <string> total;
+    in property <string> curva-baja;
+    in property <string> curva-sube;
+
+    // Multimedia
+    in property <bool> hay;
+    in property <string> titulo;
+    in property <string> artista;
+    in property <string> album;
+    in property <bool> suena;
+    in property <bool> puede-mezclar;
+    in property <bool> mezcla;
+    in property <bool> puede-repetir;
+    in property <int> repite;
+    in property <float> avance;
+    in property <string> posicion;
+    in property <string> largo;
+    in property <image> tapa-chica;
+    in property <image> tapa-grande;
+    in property <[LectorTablero]> lectores;
+    callback control(string);
+    callback elegir-lector(string);
+    in property <bool> con-letra: true;
+    in property <string> letra-aviso;
+    in property <[string]> letra;
+    in property <int> letra-va: -1;
+
+    // Tiempo
+    in property <string> clima-icono: "\u{f15c}";
+    in property <string> clima-grados: "--°C";
+    in property <string> clima-estado: "Loading…";
+    in property <string> ciudad: "Loading…";
+    in property <string> fecha;
+    in property <string> amanecer: "--:--";
+    in property <string> atardecer: "--:--";
+    in property <string> humedad: "--";
+    in property <string> sensacion: "--";
+    in property <string> viento: "--";
+    in property <[DiaClima]> pronostico;
+
+    title: "ferraria-tablero";
+    no-frame: true;
+    background: transparent;
+    default-font-family: "Google Sans Flex";
+
+    // El tamano de cada pagina (src/ui_tablero.rs usa los mismos)
+    property <[length]> anchos: [827px, 1000px, 940px, 840px];
+    property <[length]> altos: [alto-inicio, 320px, 382px, 462px];
+    property <length> ancho: anchos[pestana];
+    property <length> alto: altos[pestana];
+    // Recien abierto no se estira: aparece ya del tamano justo
+    property <duration> paso: animar && abierto ? 500ms : 0ms;
+    animate ancho, alto { duration: paso; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
+
+    // No se ve: depende del tamano para que se redibuje la ventana entera mientras cambia. Slint 1.19 no borra lo
+    // que queda afuera de un recorte (el del cajon) cuando se achica.
+    Rectangle {
+        background: root.ancho + root.alto > 0px ? transparent : black;
+    }
+
+    // Un clic fuera del panel lo cierra, como en Stellaria
+    TouchArea {
+        clicked => {
+            root.cerrar();
+        }
+    }
+
+    teclas := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                root.cerrar();
+            } else if (e.text == Key.RightArrow || e.text == Key.Tab) {
+                root.elegir-pestana(Math.mod(root.pestana + 1, 4));
+            } else if (e.text == Key.LeftArrow || e.text == Key.Backtab) {
+                root.elegir-pestana(Math.mod(root.pestana + 3, 4));
+            }
+            return accept;
+        }
+
+        Cajon {
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+            width: root.ancho + 32px + 2 * root.radio;
+            height: root.alto + 94px;
+            lado: 1;
+            abierto: root.abierto;
+            animar: root.animar;
+            radio: root.radio;
+            superficie: TintaMini.superficie;
+
+            // Los clics en el fondo del panel no lo cierran
+            TouchArea { }
+
+            barra := Rectangle {
+                x: 16px;
+                y: 6px;
+                width: root.ancho;
+                height: 56px;
+                property <length> cuarto: self.width / 4;
+                TouchArea {
+                    scroll-event(e) => {
+                        if (e.delta-y != 0) {
+                            root.elegir-pestana(clamp(root.pestana + (e.delta-y < 0 ? 1 : -1), 0, 3));
+                        }
+                        return accept;
+                    }
+                    p0 := Pestana {
+                        x: 0px;
+                        width: barra.cuarto;
+                        height: 50px;
+                        icono: "\u{e871}";
+                        nombre: "Dashboard";
+                        actual: root.pestana == 0;
+                        clic => { root.elegir-pestana(0); }
+                    }
+                    p1 := Pestana {
+                        x: barra.cuarto;
+                        width: barra.cuarto;
+                        height: 50px;
+                        icono: "\u{e03d}";
+                        nombre: "Media";
+                        actual: root.pestana == 1;
+                        clic => { root.elegir-pestana(1); }
+                    }
+                    p2 := Pestana {
+                        x: 2 * barra.cuarto;
+                        width: barra.cuarto;
+                        height: 50px;
+                        icono: "\u{e9e4}";
+                        nombre: "Performance";
+                        actual: root.pestana == 2;
+                        clic => { root.elegir-pestana(2); }
+                    }
+                    p3 := Pestana {
+                        x: 3 * barra.cuarto;
+                        width: barra.cuarto;
+                        height: 50px;
+                        icono: "\u{e2bd}";
+                        nombre: "Weather";
+                        actual: root.pestana == 3;
+                        clic => { root.elegir-pestana(3); }
+                    }
+                }
+                Rectangle {
+                    y: 55px;
+                    height: 1px;
+                    background: TintaMini.contorno.transparentize(0.65);
+                }
+                Rectangle {
+                    property <float> va: root.pestana;
+                    animate va { duration: root.paso; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
+                    width: [p0.ancho, p1.ancho, p2.ancho, p3.ancho][root.pestana];
+                    animate width { duration: root.paso; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
+                    x: barra.cuarto * (va + 0.5) - self.width / 2;
+                    y: 52px;
+                    height: 3px;
+                    border-top-left-radius: 3px;
+                    border-top-right-radius: 3px;
+                    background: TintaMini.primario;
+                }
+            }
+
+            Rectangle {
+                x: 16px;
+                y: 78px;
+                width: root.ancho;
+                height: root.alto;
+                border-radius: 16px;
+                clip: true;
+
+                Rectangle {
+                    // Donde empieza cada pagina, una al lado de la otra con 16 px en el medio
+                    x: [0px, -843px, -1859px, -2815px][root.pestana];
+                    y: 0px;
+                    width: 3655px;
+                    height: 462px;
+                    animate x { duration: root.paso; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
+
+                    // --- Inicio ---
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: 827px;
+                        height: alto-inicio;
+
+                        Destacada {
+                            x: 0px;
+                            y: 0px;
+                            width: 275px;
+                            height: 98px;
+                            border-radius: 42px;
+                            r1: 210px;
+                            adorno: Formas.flor;
+                            adorno-lado: 170px;
+                            adorno-x: 155px;
+                            adorno-y: -60px;
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 20px;
+                                Simbolo {
+                                    text: clima-icono;
+                                    font-size: 58px;
+                                    color: TintaMini.secundario;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 2px;
+                                    Text {
+                                        text: clima-grados;
+                                        font-size: 28px;
+                                        font-weight: 600;
+                                        color: TintaMini.primario;
+                                        horizontal-alignment: center;
+                                    }
+                                    Text {
+                                        max-width: 130px;
+                                        text: clima-estado;
+                                        font-size: 12.5px;
+                                        color: TintaMini.texto;
+                                        horizontal-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+
+                        Tarjeta {
+                            x: 287px;
+                            y: 0px;
+                            width: 328px;
+                            height: 98px;
+                            border-radius: 28px;
+                            clip: true;
+                            Rectangle {
+                                x: 42px;
+                                y: 16px;
+                                width: 66px;
+                                height: 66px;
+                                border-radius: 33px;
+                                background: TintaMini.contenedor-alto;
+                                if foto.width == 0: Simbolo {
+                                    text: "\u{e7fd}";
+                                    lleno: true;
+                                    font-size: 34px;
+                                    color: TintaMini.texto-suave;
+                                }
+                                Image {
+                                    width: 66px;
+                                    height: 66px;
+                                    source: foto;
+                                }
+                            }
+                            Forma {
+                                x: 12px;
+                                y: 8px;
+                                width: 46px;
+                                height: 46px;
+                                forma: Formas.gema;
+                                tinta: TintaMini.contenedor-primario;
+                                Path {
+                                    width: 24px;
+                                    height: 24px;
+                                    viewbox-width: 24;
+                                    viewbox-height: 24;
+                                    fill: TintaMini.sobre-contenedor-primario;
+                                    commands: "M3 5.1 10.1 4.1 10.1 10.9 3 10.9zM11 4 21 2.6 21 10.9 11 10.9zM3 11.9 10.1 11.9 10.1 18.8 3 17.8zM11 11.9 21 11.9 21 20.3 11 18.9z";
+                                }
+                            }
+                            Rectangle {
+                                x: 116px;
+                                y: 48px;
+                                width: 10px;
+                                height: 10px;
+                                border-radius: 5px;
+                                background: TintaMini.realce;
+                            }
+                            Rectangle {
+                                x: 126px;
+                                y: 36px;
+                                width: 15px;
+                                height: 15px;
+                                border-radius: 7.5px;
+                                background: TintaMini.realce;
+                            }
+                            Rectangle {
+                                x: 128px;
+                                y: 12px;
+                                width: min(190px, so.preferred-width + 48px);
+                                height: 29px;
+                                border-radius: 14.5px;
+                                background: TintaMini.realce;
+                                Simbolo {
+                                    x: 12px;
+                                    width: 16px;
+                                    text: "\u{e6fa}";
+                                    font-size: 16px;
+                                    color: TintaMini.sobre-realce;
+                                }
+                                so := Linea {
+                                    x: 34px;
+                                    width: parent.width - 46px;
+                                    text: sistema;
+                                    font-size: 12.5px;
+                                    color: TintaMini.sobre-realce;
+                                }
+                            }
+                            Forma {
+                                x: 98px;
+                                y: 46px;
+                                width: 46px;
+                                height: 46px;
+                                forma: Formas.concha;
+                                tinta: TintaMini.contenedor-terciario;
+                                Simbolo {
+                                    text: "\u{f381}";
+                                    font-size: 22px;
+                                    color: TintaMini.terciario;
+                                }
+                            }
+                            Linea {
+                                x: 152px;
+                                y: 58px;
+                                width: 164px;
+                                height: 20px;
+                                text: prendida;
+                                font-size: 13.5px;
+                            }
+                        }
+
+                        Destacada {
+                            x: 0px;
+                            y: 110px;
+                            width: 110px;
+                            height: alto-inicio - 110px;
+                            border-radius: 16px;
+                            r1: 180px;
+                            adorno: Formas.trebol;
+                            adorno-lado: 150px;
+                            adorno-x: 30px;
+                            adorno-y: self.height - 90px;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: horas;
+                                    font-family: "Rubik";
+                                    font-size: 37px;
+                                    font-weight: 600;
+                                    color: TintaMini.secundario;
+                                    horizontal-alignment: center;
+                                }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 5px;
+                                    for _ in 3: Rectangle {
+                                        width: 6px;
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        background: TintaMini.primario;
+                                    }
+                                }
+                                Text {
+                                    text: minutos;
+                                    font-family: "Rubik";
+                                    font-size: 37px;
+                                    font-weight: 600;
+                                    color: TintaMini.secundario;
+                                    horizontal-alignment: center;
+                                }
+                                if segundos != "": Text {
+                                    text: segundos;
+                                    font-family: "Rubik";
+                                    font-size: 18px;
+                                    font-weight: 600;
+                                    color: TintaMini.terciario;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+
+                        Tarjeta {
+                            x: 122px;
+                            y: 110px;
+                            width: 388px;
+                            height: alto-inicio - 110px;
+                            border-radius: 28px;
+                            property <length> columna: (self.width - 32px) / 7;
+                            TouchArea {
+                                scroll-event(e) => {
+                                    if (e.delta-y != 0) {
+                                        root.cambiar-mes(e.delta-y < 0 ? 1 : -1);
+                                    }
+                                    return accept;
+                                }
+                            }
+                            BotonMes {
+                                x: 16px;
+                                y: 14px;
+                                icono: "\u{e5cb}";
+                                clic => { root.cambiar-mes(-1); }
+                            }
+                            BotonMes {
+                                x: parent.width - 46px;
+                                y: 14px;
+                                icono: "\u{e5cc}";
+                                clic => { root.cambiar-mes(1); }
+                            }
+                            Rectangle {
+                                x: 50px;
+                                y: 14px;
+                                width: parent.width - 100px;
+                                height: 30px;
+                                border-radius: 15px;
+                                background: TintaMini.primario.transparentize(otro-mes && toque-mes.has-hover ? 0.9 : 1);
+                                Text {
+                                    text: mes;
+                                    font-size: 15px;
+                                    font-weight: 500;
+                                    color: TintaMini.primario;
+                                }
+                                toque-mes := TouchArea {
+                                    enabled: otro-mes;
+                                    mouse-cursor: otro-mes ? pointer : default;
+                                    clicked => { root.cambiar-mes(0); }
+                                }
+                            }
+                            for d[i] in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]: Text {
+                                x: 16px + i * columna;
+                                y: 49px;
+                                width: columna;
+                                text: d;
+                                font-size: 12px;
+                                font-weight: 500;
+                                color: i >= 5 ? TintaMini.terciario : TintaMini.texto;
+                                horizontal-alignment: center;
+                            }
+                            for d[i] in dias: Rectangle {
+                                x: 16px + Math.mod(i, 7) * columna;
+                                y: 72px + floor(i / 7) * 28px;
+                                width: columna;
+                                height: 28px;
+                                if d.hoy: Forma {
+                                    width: 33px;
+                                    height: 33px;
+                                    forma: Formas.sol;
+                                    tinta: TintaMini.primario;
+                                }
+                                Text {
+                                    text: d.numero;
+                                    font-size: 12.5px;
+                                    font-weight: d.hoy ? 600 : 400;
+                                    color: d.hoy ? TintaMini.sobre-primario : d.finde ? TintaMini.terciario : TintaMini.texto-suave;
+                                    opacity: d.fuera && !d.hoy ? 0.4 : 1;
+                                }
+                            }
+                        }
+
+                        Tarjeta {
+                            x: 522px;
+                            y: 110px;
+                            width: 93px;
+                            height: alto-inicio - 110px;
+                            border-radius: 16px;
+                            for r[i] in [
+                                { icono: "\u{e322}", tinta: TintaMini.primario, valor: cpu },
+                                { icono: "\u{f7a3}", tinta: TintaMini.terciario, valor: ram },
+                                { icono: "\u{f3da}", tinta: TintaMini.secundario, valor: disco-c },
+                            ]: Anillo {
+                                x: 16px;
+                                y: 16px + i * (alto-inicio - 203px) / 2;
+                                width: 61px;
+                                valor: r.valor;
+                                tinta: r.tinta;
+                                Simbolo {
+                                    text: r.icono;
+                                    font-size: 26px;
+                                    color: r.tinta;
+                                }
+                            }
+                        }
+
+                        Destacada {
+                            x: 627px;
+                            y: 0px;
+                            width: 200px;
+                            height: alto-inicio;
+                            border-radius: 56px;
+                            r1: 280px;
+                            r2: 220px;
+                            adorno: Formas.estallido;
+                            adorno-lado: 260px;
+                            adorno-x: 30px;
+                            adorno-y: self.height - 150px;
+                            // Media vuelta alrededor de la tapa: por donde va la cancion
+                            Arco {
+                                x: 12px;
+                                y: 12px;
+                                width: 176px;
+                                height: 176px;
+                                desde: 180deg;
+                                vuelta: 180deg;
+                                grosor: 6px;
+                                tinta: TintaMini.realce;
+                            }
+                            Arco {
+                                x: 12px;
+                                y: 12px;
+                                width: 176px;
+                                height: 176px;
+                                desde: 180deg;
+                                vuelta: 180deg;
+                                grosor: 6px;
+                                tinta: TintaMini.primario;
+                                valor: avance;
+                            }
+                            Caratula {
+                                x: 28px;
+                                y: 28px;
+                                width: 144px;
+                                tapa: tapa-chica;
+                            }
+                            Linea {
+                                x: 16px;
+                                y: 200px;
+                                width: 168px;
+                                text: hay ? titulo : "No media";
+                                font-size: 15px;
+                                font-weight: 500;
+                                color: TintaMini.primario;
+                                horizontal-alignment: center;
+                            }
+                            Linea {
+                                x: 16px;
+                                y: 227px;
+                                width: 168px;
+                                text: !hay ? "No media" : album != "" ? album : "Unknown album";
+                                font-size: 12.5px;
+                                color: TintaMini.contorno;
+                                horizontal-alignment: center;
+                            }
+                            Linea {
+                                x: 16px;
+                                y: 250px;
+                                width: 168px;
+                                text: !hay ? "No media" : artista != "" ? artista : "Unknown artist";
+                                font-size: 13.5px;
+                                color: TintaMini.secundario;
+                                horizontal-alignment: center;
+                            }
+                            Control {
+                                x: 18px;
+                                y: 275px + (alto-inicio - 349px) / 2;
+                                width: 40px;
+                                height: 40px;
+                                icono: "\u{e045}";
+                                nombre: "Previous";
+                                puede: hay;
+                                clic => { root.control("anterior"); }
+                            }
+                            Control {
+                                x: 62px;
+                                y: 275px + (alto-inicio - 349px) / 2;
+                                width: 76px;
+                                height: 40px;
+                                icono: suena ? "\u{e034}" : "\u{e037}";
+                                nombre: "Play / pause";
+                                principal: true;
+                                marcado: suena;
+                                puede: hay;
+                                clic => { root.control("pausa"); }
+                            }
+                            Control {
+                                x: 142px;
+                                y: 275px + (alto-inicio - 349px) / 2;
+                                width: 40px;
+                                height: 40px;
+                                icono: "\u{e044}";
+                                nombre: "Next";
+                                puede: hay;
+                                clic => { root.control("siguiente"); }
+                            }
+                        }
+                    }
+
+                    // --- Multimedia ---
+                    Rectangle {
+                        x: 843px;
+                        y: 0px;
+                        width: 1000px;
+                        height: 320px;
+                        border-radius: 16px;
+                        clip: true;
+                        Rectangle {
+                            background: @radial-gradient(circle 330px at 120px 96px, TintaMini.contenedor-primario.transparentize(0.45) 0%, TintaMini.contenedor-primario.transparentize(1) 100%);
+                        }
+                        Rectangle {
+                            background: @radial-gradient(circle 290px at 920px 288px, TintaMini.contenedor-terciario.transparentize(0.55) 0%, TintaMini.contenedor-terciario.transparentize(1) 100%);
+                        }
+                        Forma {
+                            x: 32px;
+                            y: 26px;
+                            width: 268px;
+                            height: 268px;
+                            forma: Formas.galleta;
+                            tinta: TintaMini.contenedor-primario;
+                        }
+                        Caratula {
+                            x: 52px;
+                            y: 46px;
+                            width: 228px;
+                            letra: 72px;
+                            tapa: tapa-grande;
+                        }
+
+                        if !hay: VerticalLayout {
+                            x: 344px;
+                            width: 312px;
+                            alignment: center;
+                            spacing: 8px;
+                            HorizontalLayout {
+                                alignment: center;
+                                Forma {
+                                    width: 104px;
+                                    height: 104px;
+                                    forma: Formas.concha;
+                                    tinta: TintaMini.contenedor-primario;
+                                    Simbolo {
+                                        text: "\u{e03d}";
+                                        font-size: 48px;
+                                        color: TintaMini.sobre-contenedor-primario;
+                                    }
+                                }
+                            }
+                            Text {
+                                text: "Nothing playing";
+                                font-size: 28px;
+                                color: TintaMini.texto;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: "Play something to see it here!";
+                                font-size: 16px;
+                                color: TintaMini.texto-suave;
+                                horizontal-alignment: center;
+                            }
+                        }
+
+                        if hay: Rectangle {
+                            x: 344px;
+                            y: 0px;
+                            width: 312px;
+                            height: 320px;
+                            Linea {
+                                x: 0px;
+                                y: 60px;
+                                width: 100%;
+                                text: titulo;
+                                font-size: 22px;
+                                font-weight: 500;
+                            }
+                            Linea {
+                                x: 0px;
+                                y: 92px;
+                                width: 100%;
+                                text: artista != "" ? artista : "Unknown artist";
+                                font-size: 16px;
+                                color: TintaMini.texto-suave;
+                            }
+                            Linea {
+                                x: 0px;
+                                y: 116px;
+                                width: 100%;
+                                text: album != "" ? album : "Unknown album";
+                                font-size: 16px;
+                                color: TintaMini.secundario;
+                            }
+                            Text {
+                                x: 0px;
+                                y: 168px;
+                                width: 44px;
+                                height: 24px;
+                                text: posicion;
+                                font-size: 12.5px;
+                                font-weight: 500;
+                                color: TintaMini.texto-suave;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                x: 268px;
+                                y: 168px;
+                                width: 44px;
+                                height: 24px;
+                                text: largo;
+                                font-size: 12.5px;
+                                font-weight: 500;
+                                color: TintaMini.texto-suave;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            // Lo que ya sono es una onda; lo que falta, una linea
+                            Rectangle {
+                                x: 52px;
+                                y: 168px;
+                                width: 208px;
+                                height: 24px;
+                                property <length> va: self.width * clamp(avance, 0, 1);
+                                Rectangle {
+                                    x: 0px;
+                                    width: max(0px, va - 6px);
+                                    clip: true;
+                                    Path {
+                                        x: suena && root.abierto && root.animar && root.pestana == 1 ? -22px + Math.mod(animation-tick() / 1ms, 2000) / 100 * 1px : -2px;
+                                        y: -2px;
+                                        width: 244px;
+                                        height: 28px;
+                                        viewbox-width: 240;
+                                        viewbox-height: 24;
+                                        stroke: TintaMini.primario;
+                                        stroke-width: 4px;
+                                        stroke-line-cap: round;
+                                        commands: Formas.onda;
+                                    }
+                                }
+                                Rectangle {
+                                    x: min(parent.width, va + 6px);
+                                    width: max(0px, parent.width - va - 6px);
+                                    height: 4px;
+                                    border-radius: 2px;
+                                    background: TintaMini.realce;
+                                }
+                                Rectangle {
+                                    x: clamp(va - 2px, 0px, parent.width - 4px);
+                                    width: 4px;
+                                    height: 20px;
+                                    border-radius: 2px;
+                                    background: TintaMini.primario;
+                                }
+                            }
+                            for b[i] in [
+                                { que: "mezclar", nombre: "Shuffle", icono: "\u{e043}", x: 0px, ancho: 46px },
+                                { que: "anterior", nombre: "Previous", icono: "\u{e045}", x: 50px, ancho: 52px },
+                                { que: "pausa", nombre: "Play / pause", icono: suena ? "\u{e034}" : "\u{e037}", x: 106px, ancho: 100px },
+                                { que: "siguiente", nombre: "Next", icono: "\u{e044}", x: 210px, ancho: 52px },
+                                { que: "repetir", nombre: "Repeat", icono: repite == 2 ? "\u{e041}" : "\u{e040}", x: 266px, ancho: 46px },
+                            ]: Control {
+                                x: b.x;
+                                y: 212px;
+                                width: b.ancho;
+                                height: 52px;
+                                letra: b.ancho == 46px ? 22px : 28px;
+                                icono: b.icono;
+                                nombre: b.nombre;
+                                principal: b.que == "pausa";
+                                marcado: (b.que == "pausa" && suena) || (b.que == "mezclar" && mezcla) || (b.que == "repetir" && repite > 0);
+                                puede: b.que == "mezclar" ? puede-mezclar : b.que == "repetir" ? puede-repetir : true;
+                                clic => { root.control(b.que); }
+                            }
+                        }
+
+                        Rectangle {
+                            x: 684px;
+                            y: 16px;
+                            width: 300px;
+                            height: 288px;
+                            property <length> alto-lista: min(136px, max(24px, lectores.length * 60px - 6px));
+                            Linea {
+                                x: 4px;
+                                y: 0px;
+                                text: "Players";
+                                font-size: 13.5px;
+                                font-weight: 600;
+                                color: TintaMini.texto-suave;
+                            }
+                            if lectores.length == 0: Linea {
+                                x: 4px;
+                                y: 26px;
+                                text: "No active players";
+                                font-size: 13.5px;
+                                opacity: 0.7;
+                            }
+                            Flickable {
+                                x: 0px;
+                                y: 26px;
+                                width: 300px;
+                                height: alto-lista;
+                                content-height: lectores.length * 60px - 6px;
+                                for l[i] in lectores: Rectangle {
+                                    x: 0px;
+                                    y: i * 60px;
+                                    width: 300px;
+                                    height: 54px;
+                                    border-radius: 20px;
+                                    background: l.elegido ? TintaMini.realce : TintaMini.contenedor;
+                                    property <color> tinta: l.elegido ? TintaMini.sobre-realce : TintaMini.texto;
+                                    Rectangle {
+                                        border-radius: 20px;
+                                        background: tinta.transparentize(toque-l.pressed ? 0.86 : toque-l.has-hover ? 0.92 : 1);
+                                    }
+                                    Simbolo {
+                                        x: 14px;
+                                        width: 22px;
+                                        text: l.suena ? "\u{e1b8}" : "\u{e405}";
+                                        lleno: true;
+                                        font-size: 22px;
+                                        color: TintaMini.primario;
+                                    }
+                                    Linea {
+                                        x: 48px;
+                                        y: 9px;
+                                        width: 238px;
+                                        text: l.titulo;
+                                        font-size: 13.5px;
+                                        font-weight: 500;
+                                        color: tinta;
+                                    }
+                                    Linea {
+                                        x: 48px;
+                                        y: 28px;
+                                        width: 238px;
+                                        text: l.artista;
+                                        font-size: 12px;
+                                        color: tinta;
+                                        opacity: 0.75;
+                                    }
+                                    toque-l := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.elegir-lector(l.id); }
+                                    }
+                                }
+                            }
+                            if con-letra: Rectangle {
+                                y: alto-lista + 40px;
+                                height: parent.height - self.y;
+                                Linea {
+                                    x: 4px;
+                                    y: 0px;
+                                    text: "Lyrics";
+                                    font-size: 13.5px;
+                                    font-weight: 600;
+                                    color: TintaMini.texto-suave;
+                                }
+                                if letra.length == 0: Text {
+                                    x: 4px;
+                                    y: 26px;
+                                    width: 292px;
+                                    text: letra-aviso;
+                                    font-size: 13px;
+                                    color: TintaMini.texto-suave;
+                                    opacity: 0.7;
+                                    wrap: word-wrap;
+                                }
+                                // Cada linea mide 30 px: la que se canta queda en el medio
+                                hoja := Rectangle {
+                                    x: 4px;
+                                    y: 24px;
+                                    width: 292px;
+                                    height: parent.height - 24px;
+                                    clip: true;
+                                    property <length> corrida: self.height / 2 - 15px - max(0, letra-va) * 30px;
+                                    animate corrida { duration: 400ms; easing: cubic-bezier(0.34, 0.8, 0.34, 1); }
+                                    for t[i] in letra: Text {
+                                        // Solo se dibujan las que entran
+                                        visible: abs(i - max(0, letra-va)) < 8;
+                                        x: 0px;
+                                        y: hoja.corrida + i * 30px;
+                                        width: 292px;
+                                        height: 30px;
+                                        text: t;
+                                        font-size: i == letra-va ? 15px : 14.5px;
+                                        font-weight: i == letra-va ? 600 : 400;
+                                        color: i == letra-va ? TintaMini.primario : TintaMini.texto-suave;
+                                        opacity: i == letra-va ? 1 : i < letra-va ? 0.35 : 0.6;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                        animate opacity { duration: 300ms; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // --- Rendimiento ---
+                    Rectangle {
+                        x: 1859px;
+                        y: 0px;
+                        width: 940px;
+                        height: 382px;
+                        property <length> ancho-heroe: con-bateria ? 305px : 464px;
+                        Heroe {
+                            x: 0px;
+                            y: 0px;
+                            width: ancho-heroe;
+                            icono: "\u{e322}";
+                            nombre: "Processor";
+                            modelo: cpu-modelo;
+                            tinta: TintaMini.primario;
+                            uso: cpu;
+                            // Windows no da la temperatura del procesador sin un controlador propio
+                            detalle: "Temperature unavailable";
+                        }
+                        Heroe {
+                            x: ancho-heroe + 12px;
+                            y: 0px;
+                            width: ancho-heroe;
+                            icono: "\u{e30c}";
+                            nombre: "Graphics card";
+                            modelo: gpu-modelo;
+                            tinta: TintaMini.secundario;
+                            uso: gpu;
+                            detalle: gpu-temp > 0 ? round(gpu-temp) + " °C" : "Temperature unavailable";
+                            detalle-valor: gpu-temp / 100;
+                            detalle-alerta: gpu-temp > 90;
+                        }
+                        if con-bateria: Heroe {
+                            x: 2 * (ancho-heroe + 12px);
+                            y: 0px;
+                            width: ancho-heroe;
+                            icono: bateria-icono;
+                            nombre: "Battery";
+                            rotulo: "Charge";
+                            tinta: TintaMini.terciario;
+                            uso: bateria;
+                            detalle-icono: bateria-icono;
+                            detalle: bateria-estado;
+                            detalle-valor: bateria;
+                        }
+
+                        Tarjeta {
+                            x: 0px;
+                            y: 162px;
+                            width: 314px;
+                            height: 220px;
+                            border-radius: 48px;
+                            AnilloGrande {
+                                x: 28px;
+                                y: 27px;
+                                icono: "\u{f80e}";
+                                valor: disco;
+                                tinta: TintaMini.secundario;
+                            }
+                            Linea {
+                                x: 168px;
+                                y: 66px;
+                                text: "Storage";
+                                font-size: 17px;
+                                font-weight: 500;
+                            }
+                            Linea {
+                                x: 168px;
+                                y: 91px;
+                                width: 138px;
+                                text: disco-texto;
+                                font-size: 15px;
+                                color: TintaMini.secundario;
+                            }
+                            Rectangle {
+                                x: (parent.width - self.width) / 2;
+                                y: 159px;
+                                width: 100px;
+                                height: 34px;
+                                border-radius: 18px;
+                                background: TintaMini.realce;
+                                Rectangle {
+                                    border-radius: 18px;
+                                    background: TintaMini.sobre-realce.transparentize(toque-d.pressed ? 0.86 : toque-d.has-hover ? 0.92 : 1);
+                                }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 6px;
+                                    Simbolo {
+                                        text: "\u{e1db}";
+                                        font-size: 18px;
+                                        color: TintaMini.sobre-realce;
+                                    }
+                                    Text {
+                                        text: disco-letra;
+                                        font-size: 13.5px;
+                                        font-weight: 500;
+                                        color: TintaMini.sobre-realce;
+                                        vertical-alignment: center;
+                                    }
+                                    if varios-discos: Simbolo {
+                                        text: "\u{e5d7}";
+                                        font-size: 18px;
+                                        color: TintaMini.sobre-realce;
+                                    }
+                                }
+                                toque-d := TouchArea {
+                                    enabled: varios-discos;
+                                    mouse-cursor: varios-discos ? pointer : default;
+                                    clicked => { root.otro-disco(); }
+                                }
+                            }
+                        }
+
+                        Tarjeta {
+                            x: 326px;
+                            y: 162px;
+                            width: 335px;
+                            height: 220px;
+                            border-radius: 28px;
+                            Simbolo {
+                                x: 16px;
+                                y: 16px;
+                                width: 24px;
+                                height: 24px;
+                                text: "\u{e8d5}";
+                                font-size: 24px;
+                                color: TintaMini.primario;
+                            }
+                            Linea {
+                                x: 48px;
+                                y: 16px;
+                                height: 24px;
+                                text: "Network";
+                                font-size: 17px;
+                                font-weight: 500;
+                            }
+                            Rectangle {
+                                x: 16px;
+                                y: 50px;
+                                width: 303px;
+                                height: 78px;
+                                clip: true;
+                                if curva-baja == "": Text {
+                                    text: "Collecting data…";
+                                    font-size: 12.5px;
+                                    color: TintaMini.contorno;
+                                }
+                                for c in [
+                                    { curva: curva-sube, tinta: TintaMini.secundario },
+                                    { curva: curva-baja, tinta: TintaMini.terciario },
+                                ]: Rectangle {
+                                    Path {
+                                        width: 303px;
+                                        height: 78px;
+                                        viewbox-width: 303;
+                                        viewbox-height: 78;
+                                        fill: c.tinta.transparentize(0.83);
+                                        // La curva, cerrada por abajo
+                                        commands: c.curva == "" ? "" : c.curva + "L303 78Z";
+                                    }
+                                    Path {
+                                        x: -1px;
+                                        y: -1px;
+                                        width: 305px;
+                                        height: 80px;
+                                        viewbox-width: 303;
+                                        viewbox-height: 78;
+                                        stroke: c.tinta;
+                                        stroke-width: 2px;
+                                        commands: c.curva;
+                                    }
+                                }
+                            }
+                            FilaRed {
+                                x: 16px;
+                                y: 136px;
+                                width: 303px;
+                                icono: "\u{f090}";
+                                nombre: "Download";
+                                valor: baja;
+                                tinta: TintaMini.terciario;
+                            }
+                            FilaRed {
+                                x: 16px;
+                                y: 160px;
+                                width: 303px;
+                                icono: "\u{f09b}";
+                                nombre: "Upload";
+                                valor: sube;
+                                tinta: TintaMini.secundario;
+                            }
+                            FilaRed {
+                                x: 16px;
+                                y: 184px;
+                                width: 303px;
+                                icono: "\u{e8b3}";
+                                nombre: "Total";
+                                valor: total;
+                                chico: true;
+                            }
+                        }
+
+                        Tarjeta {
+                            x: 673px;
+                            y: 162px;
+                            width: 267px;
+                            height: 220px;
+                            border-radius: 12px;
+                            Simbolo {
+                                x: 28px;
+                                y: 16px;
+                                width: 24px;
+                                height: 24px;
+                                text: "\u{f7a3}";
+                                lleno: true;
+                                font-size: 24px;
+                                color: TintaMini.terciario;
+                            }
+                            Linea {
+                                x: 60px;
+                                y: 16px;
+                                height: 24px;
+                                text: "Memory";
+                                font-size: 17px;
+                                font-weight: 500;
+                            }
+                            AnilloGrande {
+                                y: 54px;
+                                valor: ram;
+                                tinta: TintaMini.terciario;
+                            }
+                            Text {
+                                y: 182px;
+                                text: ram-texto;
+                                font-size: 14px;
+                                color: TintaMini.texto;
+                            }
+                        }
+                    }
+
+                    // --- Tiempo ---
+                    Rectangle {
+                        x: 2815px;
+                        y: 0px;
+                        width: 840px;
+                        height: 462px;
+                        Linea {
+                            x: 16px;
+                            y: 0px;
+                            width: 540px;
+                            height: 42px;
+                            text: ciudad;
+                            font-size: 37px;
+                            font-weight: 600;
+                        }
+                        Linea {
+                            x: 16px;
+                            y: 44px;
+                            text: fecha;
+                            font-size: 12.5px;
+                            color: TintaMini.texto-suave;
+                        }
+                        HorizontalLayout {
+                            x: parent.width - self.width - 16px;
+                            y: 8px;
+                            width: self.preferred-width;
+                            height: 44px;
+                            spacing: 20px;
+                            Dato {
+                                spacing: 8px;
+                                icono: "\u{e1c6}";
+                                letra: 36px;
+                                tinta: TintaMini.terciario;
+                                rotulo: "Sunrise";
+                                valor: amanecer;
+                            }
+                            Dato {
+                                spacing: 8px;
+                                icono: "\u{f159}";
+                                letra: 36px;
+                                tinta: TintaMini.terciario;
+                                rotulo: "Sunset";
+                                valor: atardecer;
+                            }
+                        }
+                        Tarjeta {
+                            x: 0px;
+                            y: 72px;
+                            width: 840px;
+                            height: 120px;
+                            border-radius: 56px;
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 20px;
+                                Simbolo {
+                                    text: clima-icono;
+                                    font-size: 108px;
+                                    color: TintaMini.secundario;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text {
+                                        height: 74px;
+                                        text: clima-grados;
+                                        font-size: 72px;
+                                        font-weight: 500;
+                                        color: TintaMini.primario;
+                                        vertical-alignment: center;
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 4px;
+                                        Text {
+                                            text: clima-estado;
+                                            font-size: 14px;
+                                            color: TintaMini.texto-suave;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        for d[i] in [
+                            { icono: "\u{e798}", tinta: TintaMini.secundario, rotulo: "Humidity", valor: humedad },
+                            { icono: "\u{f076}", tinta: TintaMini.primario, rotulo: "Feels like", valor: sensacion },
+                            { icono: "\u{efd8}", tinta: TintaMini.terciario, rotulo: "Wind", valor: viento },
+                        ]: Tarjeta {
+                            x: i * 284px;
+                            y: 204px;
+                            width: 272px;
+                            height: 60px;
+                            border-radius: 12px;
+                            Dato {
+                                spacing: 12px;
+                                icono: d.icono;
+                                tinta: d.tinta;
+                                rotulo: d.rotulo;
+                                valor: d.valor;
+                            }
+                        }
+                        Linea {
+                            x: 12px;
+                            y: 284px;
+                            text: "7-day forecast";
+                            font-size: 14px;
+                            font-weight: 600;
+                        }
+                        for d[i] in pronostico: Tarjeta {
+                            property <length> w: (840px - 72px) / 7;
+                            x: i * (w + 12px);
+                            y: 316px;
+                            width: w;
+                            height: 146px;
+                            border-radius: 16px;
+                            Text {
+                                y: 12px;
+                                text: d.nombre;
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: TintaMini.primario;
+                            }
+                            Text {
+                                y: 33px;
+                                text: d.fecha;
+                                font-size: 12px;
+                                color: TintaMini.texto-suave;
+                                opacity: 0.7;
+                            }
+                            Simbolo {
+                                y: 60px;
+                                height: 40px;
+                                text: d.icono;
+                                font-size: 36px;
+                                color: TintaMini.secundario;
+                            }
+                            Text {
+                                y: 113px;
+                                text: d.rango;
+                                font-size: 12.5px;
+                                font-weight: 600;
+                                color: TintaMini.terciario;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -5,7 +5,8 @@ use crate::config::Config;
 use crate::monitores::Monitor;
 use crate::sistema::{self, Item, Orden, Tono};
 use crate::{
-    clima, ui_bandeja, ui_mini, ui_osd, ui_sesion, Barra, IconoEstado, PanelBandeja, PanelMini,
+    clima, ui_bandeja, ui_mini, ui_osd, ui_sesion, ui_tablero, Barra, IconoEstado, PanelBandeja,
+    PanelMini,
 };
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::sync::mpsc::Sender;
@@ -82,19 +83,18 @@ pub fn armar(
         },
     );
 
-    if cfg.barra.orden.iter().any(|p| p == "clima") {
-        let t = todas.clone();
-        clima::arrancar(cfg.clima.clone(), move |c| {
-            let t = t.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                for b in t.iter().filter_map(|b| b.upgrade()) {
-                    b.set_clima_icono(c.icono.into());
-                    b.set_clima_grados(c.temperatura.as_str().into());
-                    b.set_clima_ayuda(c.ayuda.as_str().into());
-                }
-            });
+    let t = todas.clone();
+    clima::arrancar(cfg.clima.clone(), move |c| {
+        let t = t.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            ui_tablero::clima(Some(&c));
+            for b in t.iter().filter_map(|b| b.upgrade()) {
+                b.set_clima_icono(c.icono.into());
+                b.set_clima_grados(c.temperatura.as_str().into());
+                b.set_clima_ayuda(c.ayuda.as_str().into());
+            }
         });
-    }
+    });
 
     for (i, (b, p)) in barras.iter().zip(globos).enumerate() {
         let (p, m, barra) = (p.as_weak(), mons[i], cfg.medidas.barra);
@@ -123,8 +123,8 @@ pub fn armar(
         b.on_volumen_rueda(move |sube| {
             let _ = tx2.send(Orden::Subir(if sube { 2 } else { -2 }));
         });
-        // ponytail: el calendario de Windows, hasta que este el dashboard (CAE-57)
-        b.on_reloj_clic(|| sistema::abrir("ms-actioncenter:"));
+        b.on_reloj_clic(move || ui_tablero::alternar(Some(i), Some(ui_tablero::INICIO)));
+        b.on_clima_clic(move || ui_tablero::alternar(Some(i), Some(ui_tablero::TIEMPO)));
         b.on_apagar(move || ui_sesion::alternar(Some(i)));
     }
     ui_mini::conectar(barras, &minis, mons, cfg, &tx, activas);

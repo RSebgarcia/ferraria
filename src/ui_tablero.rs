@@ -1,0 +1,770 @@
+//! El tablero (CAE-57), el "dashboard" de Stellaria: inicio, multimedia, rendimiento y tiempo. Abre con un clic
+//! en el reloj o el clima, con Win+Alt+A o llevando el mouse al centro del borde de arriba. Cerrado no mide nada.
+
+use crate::clima::Clima;
+use crate::config::Config;
+use crate::equipo::{self, Disco, Ficha, Lectura};
+use crate::letras::{self, Linea};
+use crate::medios::{self, Ahora, Pedido};
+use crate::monitores::{self, Monitor};
+use crate::{red, sistema, DiaClima, DiaMes, LectorTablero, PanelTablero};
+use slint::{ComponentHandle, Image, ModelRc, VecModel};
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
+
+pub const TITULO: &str = "ferraria-tablero";
+pub const INICIO: i32 = 0;
+const MULTIMEDIA: i32 = 1;
+const RENDIMIENTO: i32 = 2;
+pub const TIEMPO: i32 = 3;
+
+/// El tamano de cada pagina en px logicos, y lo que se le suma (como en ui/panel-tablero.slint).
+const PAGINAS: [(f32, f32); 4] = [
+    (827.0, 367.0),
+    (1000.0, 320.0),
+    (940.0, 382.0),
+    (840.0, 462.0),
+];
+const DE_MAS: (f32, f32) = (32.0, 94.0);
+/// El lado de las tapas.
+const TAPAS: [f32; 2] = [144.0, 228.0];
+/// Cuantas lecturas de red muestra el grafico, y cuanto mide.
+const LECTURAS: usize = 40;
+const GRAFICO: (f32, f32) = (303.0, 78.0);
+
+/// Medio ancho de la zona del borde de arriba, sin la curva.
+pub const MEDIO_ANCHO: f32 = (PAGINAS[0].0 + DE_MAS.0) / 2.0;
+
+/// Lo que corre solo mientras esta abierto: al soltarlo, frena.
+struct Abierto {
+    vivo: Arc<AtomicBool>,
+    a_medios: Sender<Pedido>,
+}
+
+impl Drop for Abierto {
+    fn drop(&mut self) {
+        self.vivo.store(false, Ordering::Relaxed);
+    }
+}
+
+#[derive(Default)]
+struct Musica {
+    /// Por donde iba, cuando se leyo, cuanto dura y si suena
+    tiempo: Option<(f64, Instant, f64, bool)>,
+    titulo: String,
+    artista: String,
+    /// De que cancion se busco la letra
+    letra_de: Option<(String, String)>,
+    letra: Vec<Linea>,
+    elegido: String,
+}
+
+struct Tablero {
+    panel: PanelTablero,
+    mons: Vec<Monitor>,
+    barra: f32,
+    borde: f32,
+    radio: f32,
+    segundos: bool,
+    con_letra: bool,
+    donde: Cell<usize>,
+    con_mouse: Cell<bool>,
+    adentro: Cell<Instant>,
+    /// La ventana que tenia el teclado, y si el tablero ya lo tuvo (como el menu de sesion)
+    antes: Cell<isize>,
+    tuvo: Cell<bool>,
+    cerrado: Cell<Option<Instant>>,
+    pestana: Arc<AtomicU32>,
+    abierto: RefCell<Option<Abierto>>,
+    musica: RefCell<Musica>,
+    trafico: RefCell<VecDeque<(f64, f64)>>,
+    discos: RefCell<Vec<Disco>>,
+    disco: Cell<char>,
+    /// Ano y mes que muestra el calendario
+    mes: Cell<(i32, i32)>,
+    vigia: slint::Timer,
+    cierre: slint::Timer,
+    vueltas: Cell<u32>,
+}
+
+thread_local! {
+    static EL_TABLERO: RefCell<Option<Rc<Tablero>>> = const { RefCell::new(None) };
+}
+
+fn tablero() -> Option<Rc<Tablero>> {
+    EL_TABLERO.with_borrow(|t| t.clone())
+}
+
+/// Hace algo con el tablero, desde cualquier hilo.
+fn con_el_tablero(f: impl FnOnce(Rc<Tablero>) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(t) = tablero() {
+            f(t);
+        }
+    });
+}
+
+pub fn abierto() -> bool {
+    tablero().is_some_and(|t| t.panel.get_abierto())
+}
+
+/// Lo abre en ese monitor (None = donde esta el mouse) y en esa pestana, o lo cierra si ya la mostraba.
+pub fn alternar(i: Option<usize>, pestana: Option<i32>) {
+    let Some(t) = tablero() else { return };
+    let i = i
+        .or_else(|| monitores::cual(&t.mons, monitores::mouse()))
+        .unwrap_or(0);
+    if t.panel.get_abierto() {
+        let misma = pestana.is_none_or(|p| p == t.panel.get_pestana());
+        if misma || t.donde.get() != i {
+            return t.cerrar();
+        }
+        return t.mostrar(pestana.unwrap_or(INICIO));
+    }
+    // El clic que lo cerro por perder el teclado no lo vuelve a abrir
+    if (t.cerrado.get()).is_some_and(|c| c.elapsed() < Duration::from_millis(400)) {
+        return;
+    }
+    if let Some(p) = pestana {
+        t.mostrar(p);
+    }
+    t.abrir(i, false);
+}
+
+/// Lo pidio el mouse desde el borde de arriba.
+pub fn asomar(i: usize) {
+    if let Some(t) = tablero() {
+        if !t.panel.get_abierto() {
+            t.abrir(i, true);
+        }
+    }
+}
+
+impl Tablero {
+    fn abrir(self: &Rc<Self>, i: usize, mouse: bool) {
+        let (p, m) = (&self.panel, self.mons[i]);
+        let k = m.escala;
+        self.donde.set(i);
+        self.con_mouse.set(mouse);
+        self.tuvo.set(false);
+        self.adentro.set(Instant::now());
+        self.cierre.stop();
+
+        // La ventana tiene el tamano de la pagina mas grande, al centro del hueco
+        let mayor = |f: fn(&(f32, f32)) -> f32| PAGINAS.iter().map(f).fold(0.0, f32::max);
+        let ancho = mayor(|p| p.0) + DE_MAS.0 + 2.0 * self.radio;
+        let alto = mayor(|p| p.1) + DE_MAS.1;
+        let w = p.window();
+        w.set_size(slint::LogicalSize::new(ancho, alto));
+        w.set_position(slint::PhysicalPosition::new(
+            (self.centro(&m) - ancho * k / 2.0) as i32,
+            m.y + (self.borde * k) as i32,
+        ));
+
+        let t = hoy();
+        self.mes.set((t.0, t.1));
+        self.pintar_mes();
+        self.pintar_hora();
+        self.trafico.borrow_mut().clear();
+        p.set_curva_baja("".into());
+        p.set_curva_sube("".into());
+        self.encender(k);
+
+        monitores::mostrar(TITULO, true);
+        if !mouse {
+            unsafe {
+                self.antes.set(GetForegroundWindow() as isize);
+                SetForegroundWindow(monitores::ventana(TITULO) as HWND);
+            }
+            p.invoke_enfocar();
+        }
+        p.set_abierto(true);
+        let yo = self.clone();
+        let ms = Duration::from_millis(50);
+        self.vigia
+            .start(slint::TimerMode::Repeated, ms, move || yo.vigilar());
+    }
+
+    /// El centro del hueco, que empieza despues de la barra, en pixeles.
+    fn centro(&self, m: &Monitor) -> f32 {
+        centro(m, self.barra, self.borde)
+    }
+
+    /// Arranca lo que mide la PC y mira los reproductores.
+    fn encender(self: &Rc<Self>, escala: f32) {
+        let vivo = Arc::new(AtomicBool::new(true));
+        let (v, pestana) = (vivo.clone(), self.pestana.clone());
+        std::thread::spawn(move || {
+            let f = equipo::ficha(escala);
+            con_el_tablero(move |t| t.ficha(f));
+            let mut medidor = equipo::Medidor::default();
+            let mut espera = 300;
+            while v.load(Ordering::Relaxed) {
+                let l = medidor.leer(pestana.load(Ordering::Relaxed) == RENDIMIENTO as u32);
+                con_el_tablero(move |t| t.lectura(l));
+                // La segunda va enseguida: la primera no alcanza para medir
+                for _ in 0..espera / 50 {
+                    if !v.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                espera = 1000;
+            }
+        });
+        let lados = TAPAS.map(|l| (l * escala).round() as u32);
+        let elegido = self.musica.borrow().elegido.clone();
+        let a_medios = medios::mirar(elegido, lados, |a| con_el_tablero(move |t| t.ahora(a)));
+        self.abierto.replace(Some(Abierto { vivo, a_medios }));
+    }
+
+    fn cerrar(self: &Rc<Self>) {
+        self.vigia.stop();
+        self.abierto.replace(None);
+        self.panel.set_abierto(false);
+        self.cerrado.set(Some(Instant::now()));
+        if !self.con_mouse.get() {
+            unsafe {
+                // Solo si todavia lo tiene el tablero: si no, ya se eligio otra ventana
+                if GetForegroundWindow() as isize == monitores::ventana(TITULO) {
+                    SetForegroundWindow(self.antes.get() as HWND);
+                }
+            }
+        }
+        let ms = Duration::from_millis(380);
+        self.cierre.start(slint::TimerMode::SingleShot, ms, || {
+            monitores::mostrar(TITULO, false)
+        });
+    }
+
+    /// Cada 50 ms mientras esta abierto.
+    fn vigilar(self: &Rc<Self>) {
+        let m = self.mons[self.donde.get()];
+        if monitores::tapado(&m) {
+            return self.cerrar();
+        }
+        if self.con_mouse.get() {
+            let (x, y) = monitores::mouse();
+            let (ancho, alto) = PAGINAS[self.panel.get_pestana() as usize];
+            let medio = (ancho + DE_MAS.0) / 2.0 + self.radio;
+            let encima = (x as f32 - self.centro(&m)).abs() <= medio * m.escala
+                && (m.y..=m.y + ((alto + DE_MAS.1 + self.borde) * m.escala) as i32).contains(&y);
+            if encima {
+                self.adentro.set(Instant::now());
+            } else if self.adentro.get().elapsed() > Duration::from_millis(140) {
+                return self.cerrar();
+            }
+        } else if unsafe { GetForegroundWindow() } as isize == monitores::ventana(TITULO) {
+            self.tuvo.set(true);
+        } else if self.tuvo.get() {
+            return self.cerrar();
+        }
+        self.vueltas.set(self.vueltas.get().wrapping_add(1));
+        if self.vueltas.get().is_multiple_of(4) {
+            self.avanzar();
+            self.pintar_hora();
+        }
+    }
+
+    fn mostrar(self: &Rc<Self>, pestana: i32) {
+        self.panel.set_pestana(pestana);
+        self.pestana.store(pestana as u32, Ordering::Relaxed);
+        self.buscar_letra();
+    }
+
+    // --- Inicio ---
+
+    fn pintar_hora(&self) {
+        let p = &self.panel;
+        let t = unsafe {
+            let mut t = std::mem::zeroed();
+            GetLocalTime(&mut t);
+            t
+        };
+        p.set_horas(format!("{:02}", t.wHour).into());
+        p.set_minutos(format!("{:02}", t.wMinute).into());
+        if self.segundos {
+            p.set_segundos(format!("{:02}", t.wSecond).into());
+        }
+        let dia = dia_de_semana(t.wYear as i32, t.wMonth as i32, t.wDay as i32);
+        p.set_fecha(
+            format!(
+                "{}, {} {}",
+                DIAS[dia as usize],
+                MESES[t.wMonth as usize - 1],
+                t.wDay
+            )
+            .into(),
+        );
+    }
+
+    fn cambiar_mes(&self, cuanto: i32) {
+        let t = hoy();
+        self.mes.set(if cuanto == 0 {
+            (t.0, t.1)
+        } else {
+            let (a, m) = self.mes.get();
+            let n = a * 12 + m - 1 + cuanto;
+            (n.div_euclid(12), n.rem_euclid(12) + 1)
+        });
+        self.pintar_mes();
+    }
+
+    fn pintar_mes(&self) {
+        let (p, t) = (&self.panel, hoy());
+        let (a, m) = self.mes.get();
+        p.set_mes(format!("{} {a}", MESES[m as usize - 1]).into());
+        p.set_otro_mes((a, m) != (t.0, t.1));
+        p.set_dias(ModelRc::new(VecModel::from(calendario(a, m, t))));
+    }
+
+    fn ficha(&self, f: Ficha) {
+        let p = &self.panel;
+        p.set_sistema(f.sistema.into());
+        p.set_cpu_modelo(f.cpu.into());
+        p.set_gpu_modelo(f.gpu.into());
+        p.set_foto(f.foto.map(Image::from_rgba8).unwrap_or_default());
+    }
+
+    // --- Rendimiento ---
+
+    fn lectura(&self, l: Lectura) {
+        let p = &self.panel;
+        p.set_cpu(l.cpu);
+        p.set_gpu(l.gpu.unwrap_or(-1.0));
+        p.set_gpu_temp(l.gpu_temp.unwrap_or(0.0));
+        p.set_ram(l.ram.0 as f32 / l.ram.1.max(1) as f32);
+        p.set_ram_texto(gigas(l.ram.0, l.ram.1).into());
+        p.set_prendida(prendida(l.minutos_prendida).into());
+        if let Some(b) = sistema::leer_bateria() {
+            p.set_con_bateria(true);
+            p.set_bateria(b.texto.parse::<f32>().unwrap_or(0.0) / 100.0);
+            p.set_bateria_icono(b.icono.into());
+            p.set_bateria_estado(b.ayuda.into());
+        }
+        self.discos.replace(l.discos);
+        self.pintar_discos();
+
+        if let Some((baja, sube)) = l.trafico {
+            p.set_baja(red::velocidad(baja).into());
+            p.set_sube(red::velocidad(sube).into());
+            let mut t = self.trafico.borrow_mut();
+            t.push_back((baja, sube));
+            while t.len() > LECTURAS {
+                t.pop_front();
+            }
+            let techo = t.iter().fold(1024.0, |m: f64, v| m.max(v.0).max(v.1));
+            let curva = |f: fn(&(f64, f64)) -> f64| {
+                curva(&t.iter().map(|v| f(v) / techo).collect::<Vec<_>>())
+            };
+            p.set_curva_baja(curva(|v| v.0).into());
+            p.set_curva_sube(curva(|v| v.1).into());
+        }
+        let total = |v: u64| red::cantidad(v as f64);
+        p.set_total(format!("↓ {}  ↑ {}", total(l.total.0), total(l.total.1)).into());
+    }
+
+    fn pintar_discos(&self) {
+        let (p, d) = (&self.panel, self.discos.borrow());
+        let parte = |d: &Disco| d.usado as f32 / d.total.max(1) as f32;
+        if let Some(c) = d.iter().find(|d| d.letra == 'C').or(d.first()) {
+            p.set_disco_c(parte(c));
+        }
+        let Some(e) = (d.iter().find(|d| d.letra == self.disco.get())).or(d.first()) else {
+            return;
+        };
+        p.set_disco(parte(e));
+        p.set_disco_texto(gigas(e.usado, e.total).into());
+        p.set_disco_letra(format!("{}:\\", e.letra).into());
+        p.set_varios_discos(d.len() > 1);
+    }
+
+    fn otro_disco(&self) {
+        {
+            let d = self.discos.borrow();
+            let i = d.iter().position(|d| d.letra == self.disco.get());
+            if let Some(d) = d.get(i.map_or(0, |i| (i + 1) % d.len())) {
+                self.disco.set(d.letra);
+            }
+        }
+        self.pintar_discos();
+    }
+
+    // --- Multimedia ---
+
+    fn ahora(self: &Rc<Self>, a: Ahora) {
+        let p = &self.panel;
+        p.set_hay(a.cancion.is_some());
+        let c = a.cancion.unwrap_or_default();
+        p.set_titulo(c.titulo.as_str().into());
+        p.set_artista(c.artista.as_str().into());
+        p.set_album(c.album.into());
+        p.set_suena(c.suena);
+        p.set_puede_mezclar(c.mezclar.is_some());
+        p.set_mezcla(c.mezclar.unwrap_or(false));
+        p.set_puede_repetir(c.repetir.is_some());
+        p.set_repite(c.repetir.unwrap_or(0));
+        p.set_largo(if a.largo > 0.0 {
+            reloj(a.largo).into()
+        } else {
+            "--:--".into()
+        });
+        if let Some([chica, grande]) = a.tapas {
+            p.set_tapa_chica(chica.map(Image::from_rgba8).unwrap_or_default());
+            p.set_tapa_grande(grande.map(Image::from_rgba8).unwrap_or_default());
+        }
+        let lectores: Vec<LectorTablero> = (a.lectores.into_iter())
+            .map(|l| LectorTablero {
+                elegido: l.id == a.id,
+                id: l.id.into(),
+                titulo: l.titulo.into(),
+                artista: l.artista.into(),
+                suena: l.suena,
+            })
+            .collect();
+        // Rehacer la lista cortaria un clic
+        use slint::Model;
+        if !p.get_lectores().iter().eq(lectores.iter().cloned()) {
+            p.set_lectores(ModelRc::new(VecModel::from(lectores)));
+        }
+        {
+            let mut m = self.musica.borrow_mut();
+            m.tiempo = Some((a.posicion, Instant::now(), a.largo, c.suena));
+            m.titulo = c.titulo;
+            m.artista = c.artista;
+        }
+        self.buscar_letra();
+        self.avanzar();
+    }
+
+    /// Corre la cancion y la letra entre una lectura y la otra.
+    fn avanzar(&self) {
+        let (p, m) = (&self.panel, self.musica.borrow());
+        let Some((desde, cuando, largo, suena)) = m.tiempo else {
+            return;
+        };
+        let mut va = desde;
+        if suena {
+            va += cuando.elapsed().as_secs_f64();
+        }
+        if largo > 0.0 {
+            va = va.min(largo);
+        }
+        // De a 1/500, menos de un pixel: si no, se redibuja cinco veces por segundo sin que se note
+        let parte = if largo > 0.0 { va / largo } else { 0.0 };
+        p.set_avance(((parte * 500.0).round() / 500.0) as f32);
+        p.set_posicion(reloj(va).into());
+        // Un poco antes, para llegar a leerla
+        p.set_letra_va(m.letra.partition_point(|l| l.0 <= va + 0.25) as i32 - 1);
+    }
+
+    /// Solo con la pestana a la vista: es lo unico que manda afuera el nombre de lo que suena.
+    fn buscar_letra(self: &Rc<Self>) {
+        let p = &self.panel;
+        let mostrando = self.abierto.borrow().is_some() && p.get_pestana() == MULTIMEDIA;
+        if !self.con_letra || !mostrando {
+            return;
+        }
+        let mut m = self.musica.borrow_mut();
+        let clave = (m.titulo.clone(), m.artista.clone());
+        if m.letra_de.as_ref() == Some(&clave) {
+            return;
+        }
+        m.letra_de = Some(clave.clone());
+        let largo = m.tiempo.map_or(0.0, |t| t.2);
+        drop(m);
+        if clave.0.is_empty() {
+            return self.letra(Vec::new(), "Nothing playing");
+        }
+        self.letra(Vec::new(), "Searching for lyrics…");
+        std::thread::spawn(move || {
+            let l = letras::buscar(&clave.0, &clave.1, largo);
+            con_el_tablero(move |t| {
+                // Mientras se buscaba pudo cambiar la cancion
+                if t.musica.borrow().letra_de.as_ref() != Some(&clave) {
+                    return;
+                }
+                let aviso = if l.is_some() {
+                    "No lyrics found for this track"
+                } else {
+                    "Lyrics unavailable (no connection)"
+                };
+                t.letra(l.unwrap_or_default(), aviso);
+                t.avanzar();
+            });
+        });
+    }
+
+    fn letra(&self, l: Vec<Linea>, aviso: &str) {
+        let textos: Vec<slint::SharedString> = l.iter().map(|l| l.1.as_str().into()).collect();
+        self.panel.set_letra_va(-1);
+        self.panel.set_letra(ModelRc::new(VecModel::from(textos)));
+        self.panel.set_letra_aviso(aviso.into());
+        self.musica.borrow_mut().letra = l;
+    }
+
+    fn pedir(&self, p: Pedido) {
+        if let Some(a) = &*self.abierto.borrow() {
+            let _ = a.a_medios.send(p);
+        }
+    }
+}
+
+/// Llego el clima (None = esta apagado).
+pub fn clima(c: Option<&Clima>) {
+    let Some(t) = tablero() else { return };
+    let p = &t.panel;
+    let Some(c) = c else {
+        p.set_clima_estado("Weather disabled".into());
+        p.set_ciudad("Weather disabled".into());
+        return;
+    };
+    let hora = |h: &str| if h.is_empty() { "--:--" } else { h }.into();
+    let mut estado = c.estado.to_string();
+    if let Some(l) = estado.get_mut(..1) {
+        l.make_ascii_uppercase();
+    }
+    p.set_clima_icono(c.icono.into());
+    p.set_clima_grados(format!("{}C", c.temperatura).into());
+    p.set_clima_estado(estado.into());
+    p.set_ciudad(c.ciudad.as_str().into());
+    p.set_amanecer(hora(&c.amanecer));
+    p.set_atardecer(hora(&c.atardecer));
+    p.set_humedad(format!("{}%", c.humedad).into());
+    p.set_sensacion(format!("{}°C", c.sensacion).into());
+    p.set_viento(format!("{} km/h", c.viento).into());
+    let dias: Vec<DiaClima> = (c.dias.iter().enumerate())
+        .filter_map(|(i, d)| {
+            let mut f = d.fecha.split('-').map(|n| n.parse::<i32>());
+            let (a, m, n) = (f.next()?.ok()?, f.next()?.ok()?, f.next()?.ok()?);
+            let dia = DIAS[dia_de_semana(a, m, n) as usize];
+            Some(DiaClima {
+                nombre: if i == 0 { "Today" } else { &dia[..3] }.into(),
+                fecha: format!("{} {n}", MESES.get(m as usize - 1)?.get(..3)?).into(),
+                icono: d.icono.into(),
+                rango: format!("{}° / {}°", d.minima, d.maxima).into(),
+            })
+        })
+        .collect();
+    p.set_pronostico(ModelRc::new(VecModel::from(dias)));
+}
+
+/// El centro del hueco de un monitor, en pixeles.
+pub fn centro(m: &Monitor, barra: f32, borde: f32) -> f32 {
+    m.x as f32 + (m.ancho as f32 + (barra - borde) * m.escala) / 2.0
+}
+
+pub fn armar(
+    mons: &[Monitor],
+    cfg: &Config,
+) -> Result<slint::Weak<PanelTablero>, slint::PlatformError> {
+    let panel = PanelTablero::new()?;
+    panel.set_radio(cfg.medidas.cajones);
+    panel.set_animar(cfg.movimiento.animaciones);
+    panel.set_con_letra(cfg.tablero.letras);
+    panel.show()?;
+    let debil = panel.as_weak();
+    let t = Rc::new(Tablero {
+        panel,
+        mons: mons.to_vec(),
+        barra: cfg.medidas.barra,
+        borde: cfg.medidas.borde,
+        radio: cfg.medidas.cajones,
+        segundos: cfg.barra.segundos,
+        con_letra: cfg.tablero.letras,
+        donde: Cell::new(0),
+        con_mouse: Cell::new(false),
+        adentro: Cell::new(Instant::now()),
+        antes: Cell::new(0),
+        tuvo: Cell::new(false),
+        cerrado: Cell::new(None),
+        pestana: Arc::default(),
+        abierto: RefCell::default(),
+        musica: RefCell::default(),
+        trafico: RefCell::default(),
+        discos: RefCell::default(),
+        disco: Cell::new('C'),
+        mes: Cell::new((2000, 1)),
+        vigia: slint::Timer::default(),
+        cierre: slint::Timer::default(),
+        vueltas: Cell::new(0),
+    });
+    let yo = t.clone();
+    t.panel.on_cerrar(move || {
+        if yo.panel.get_abierto() {
+            yo.cerrar();
+        }
+    });
+    let yo = t.clone();
+    t.panel.on_elegir_pestana(move |p| yo.mostrar(p));
+    let yo = t.clone();
+    t.panel.on_cambiar_mes(move |c| yo.cambiar_mes(c));
+    let yo = t.clone();
+    t.panel.on_otro_disco(move || yo.otro_disco());
+    let yo = t.clone();
+    t.panel
+        .on_control(move |que| yo.pedir(Pedido::de_boton(&que)));
+    let yo = t.clone();
+    t.panel.on_elegir_lector(move |id| {
+        yo.musica.borrow_mut().elegido = id.to_string();
+        yo.pedir(Pedido::Elegir(id.to_string()));
+    });
+    EL_TABLERO.set(Some(t));
+    if !cfg.clima.activo {
+        clima(None);
+    }
+    Ok(debil)
+}
+
+// --- Cuentas ---
+
+const DIAS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+const MESES: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+fn hoy() -> (i32, i32, i32) {
+    unsafe {
+        let mut t = std::mem::zeroed();
+        GetLocalTime(&mut t);
+        (t.wYear as i32, t.wMonth as i32, t.wDay as i32)
+    }
+}
+
+/// 0 = lunes (la cuenta de Sakamoto).
+fn dia_de_semana(a: i32, m: i32, d: i32) -> i32 {
+    const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let a = if m < 3 { a - 1 } else { a };
+    (a + a / 4 - a / 100 + a / 400 + T[(m as usize + 11) % 12] + d + 6).rem_euclid(7)
+}
+
+fn dias_del_mes(a: i32, m: i32) -> i32 {
+    match m {
+        2 if (a % 4 == 0 && a % 100 != 0) || a % 400 == 0 => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// Las semanas del mes, de lunes a domingo, con el final del mes anterior y el principio del que sigue.
+fn calendario(a: i32, m: i32, hoy: (i32, i32, i32)) -> Vec<DiaMes> {
+    let largo = dias_del_mes(a, m);
+    let previo = if m == 1 { 31 } else { dias_del_mes(a, m - 1) };
+    let corrida = dia_de_semana(a, m, 1);
+    let semanas = (corrida + largo + 6) / 7;
+    (0..semanas * 7)
+        .map(|i| {
+            let d = i - corrida + 1;
+            let fuera = d < 1 || d > largo;
+            DiaMes {
+                numero: match d {
+                    ..1 => previo + d,
+                    _ if d > largo => d - largo,
+                    _ => d,
+                },
+                finde: i % 7 >= 5,
+                fuera,
+                hoy: !fuera && (a, m, d) == hoy,
+            }
+        })
+        .collect()
+}
+
+fn reloj(seg: f64) -> String {
+    let s = seg.max(0.0) as u64;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+fn prendida(min: u64) -> String {
+    match (min / 1440, min / 60 % 24, min % 60) {
+        (0, 0, m) => format!("up for {m} min"),
+        (0, h, m) => format!("up for {h} h {m:02}"),
+        (d, h, _) => format!("up for {d} d {h} h"),
+    }
+}
+
+fn gigas(usado: u64, total: u64) -> String {
+    let g = |v: u64| v as f64 / (1u64 << 30) as f64;
+    format!("{:.1} / {:.1} GiB", g(usado), g(total))
+}
+
+/// El grafico de red: valores de 0 a 1, el ultimo a la derecha. Vacio hasta tener dos.
+fn curva(v: &[f64]) -> String {
+    if v.len() < 2 {
+        return String::new();
+    }
+    let (w, h) = GRAFICO;
+    let paso = w / (LECTURAS - 1) as f32;
+    let desde = w - paso * (v.len() - 1) as f32;
+    let mut s = format!("M{desde:.1} {h}");
+    for (i, v) in v.iter().enumerate() {
+        let (x, y) = (desde + i as f32 * paso, h - *v as f32 * (h - 4.0) - 2.0);
+        s += &format!("L{x:.1} {y:.1}");
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn el_calendario_de_un_mes() {
+        // El 10 de diciembre de 2026 es jueves; el mes empieza un martes
+        assert_eq!(dia_de_semana(2026, 12, 10), 3);
+        assert_eq!(dia_de_semana(2024, 2, 29), 3);
+        let c = calendario(2026, 12, (2026, 12, 10));
+        assert_eq!((c[0].numero, c[0].fuera), (30, true));
+        assert_eq!((c[1].numero, c[1].fuera), (1, false));
+        let hoy: Vec<i32> = c.iter().filter(|d| d.hoy).map(|d| d.numero).collect();
+        assert_eq!(hoy, [10]);
+        assert_eq!((c[31].numero, c[32].numero, c[32].fuera), (31, 1, true));
+        // Cinco semanas, y seis en agosto de 2026
+        assert_eq!(c.len(), 35);
+        assert_eq!(calendario(2026, 8, (1, 1, 1)).len(), 42);
+        assert_eq!(calendario(2028, 3, (1, 1, 1))[1].numero, 29);
+    }
+
+    #[test]
+    fn textos() {
+        assert_eq!(reloj(65.9), "1:05");
+        assert_eq!(reloj(3725.0), "1:02:05");
+        assert_eq!(prendida(59), "up for 59 min");
+        assert_eq!(prendida(125), "up for 2 h 05");
+        assert_eq!(prendida(3000), "up for 2 d 2 h");
+        assert_eq!(curva(&[0.5]), "");
+        assert!(curva(&[0.0, 1.0]).ends_with("L303.0 2.0"));
+    }
+}

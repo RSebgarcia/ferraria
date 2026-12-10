@@ -10,12 +10,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, RegisterHotKey, MOD_ALT, MOD_NOREPEAT, MOD_WIN, VK_LBUTTON,
-};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetMessageW, SetForegroundWindow, MSG, WM_HOTKEY,
-};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
 pub const TITULO: &str = "ferraria-sesion";
 /// Medidas del panel en px logicos (como en ui/panel-sesion.slint).
@@ -156,22 +152,5 @@ pub fn armar(
         slint::Timer::single_shot(Duration::from_millis(420), move || sistema::energia(a));
     });
     LA_SESION.set(Some(s));
-    std::thread::spawn(escuchar_atajo);
     Ok(debil)
-}
-
-/// Win+Alt+P. Si lo tiene otro programa (Stellaria), se insiste hasta que lo suelte.
-fn escuchar_atajo() {
-    unsafe {
-        let teclas = MOD_WIN | MOD_ALT | MOD_NOREPEAT;
-        while RegisterHotKey(std::ptr::null_mut(), 1, teclas, b'P' as u32) == 0 {
-            std::thread::sleep(Duration::from_secs(10));
-        }
-        let mut m: MSG = std::mem::zeroed();
-        while GetMessageW(&mut m, std::ptr::null_mut(), 0, 0) > 0 {
-            if m.message == WM_HOTKEY {
-                let _ = slint::invoke_from_event_loop(|| alternar(None));
-            }
-        }
-    }
 }

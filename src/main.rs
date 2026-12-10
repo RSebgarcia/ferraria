@@ -2,14 +2,17 @@
 #![windows_subsystem = "windows"]
 
 mod apps;
+mod atajos;
 mod avisos;
 mod bandeja;
 mod bordes;
 mod brillo;
 mod clima;
 mod config;
+mod equipo;
 mod estado;
 mod glazewm;
+mod letras;
 mod medios;
 mod miniatura;
 mod monitores;
@@ -26,9 +29,11 @@ mod ui_estado;
 mod ui_mini;
 mod ui_osd;
 mod ui_sesion;
+mod ui_tablero;
 mod ui_tareas;
 mod ventanas;
 mod vertical;
+mod web;
 
 use monitores::Capa;
 use slint::Model;
@@ -538,8 +543,10 @@ fn main() -> Result<(), slint::PlatformError> {
     // Menu de sesion, panel de volumen y bordes sensibles (CAE-56)
     let sesion = ui_sesion::armar(&mons, &cfg)?;
     let osd = ui_osd::armar(&mons, &cfg, a_sistema.clone())?;
-    let (borde, radio) = (cfg.medidas.borde, cfg.medidas.cajones);
-    bordes::arrancar(mons.clone(), cfg.bordes.clone(), borde, radio);
+    bordes::arrancar(mons.clone(), cfg.bordes.clone(), cfg.medidas.clone());
+    // El tablero (CAE-57)
+    let tablero = ui_tablero::armar(&mons, &cfg)?;
+    atajos::arrancar();
 
     // Isla y avisos (CAE-55); el historial es otro minipanel
     let con_avisos: Vec<_> = minis.iter().map(|m| m.as_weak()).collect();
@@ -578,6 +585,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     let (minis, flota) = (minis.clone(), flota.clone());
                     let (isla, tostadas) = (isla.clone(), tostadas.clone());
                     let (sesion, osd) = (sesion.clone(), osd.clone());
+                    let tablero = tablero.clone();
                     let (marcos, barras, paneles, globos, listas) = (
                         marcos.clone(),
                         barras.clone(),
@@ -616,12 +624,14 @@ fn main() -> Result<(), slint::PlatformError> {
                         let (flota, isla, tostadas) =
                             (flota.upgrade(), isla.upgrade(), tostadas.upgrade());
                         let (sesion, osd) = (sesion.upgrade(), osd.upgrade());
+                        let tablero = tablero.upgrade();
                         let tintas = (minis.iter().map(|m| m.global::<TintaMini>()))
                             .chain(flota.iter().map(|v| v.global::<TintaMini>()))
                             .chain(isla.iter().map(|v| v.global::<TintaMini>()))
                             .chain(tostadas.iter().map(|v| v.global::<TintaMini>()))
                             .chain(sesion.iter().map(|v| v.global::<TintaMini>()))
-                            .chain(osd.iter().map(|v| v.global::<TintaMini>()));
+                            .chain(osd.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(tablero.iter().map(|v| v.global::<TintaMini>()));
                         for t in tintas {
                             t.set_superficie(sup);
                             t.set_contenedor(con);
@@ -679,7 +689,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 ok += 1;
             }
         }
-        for t in [ui_sesion::TITULO, ui_osd::TITULO] {
+        for t in [ui_sesion::TITULO, ui_osd::TITULO, ui_tablero::TITULO] {
             monitores::ubicar(t, Capa::Arriba);
             monitores::mostrar(t, false);
         }

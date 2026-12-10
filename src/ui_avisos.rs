@@ -6,7 +6,7 @@ use crate::avisos::{self, Aviso};
 use crate::config::Config;
 use crate::medios::{self, Cancion, Pedido};
 use crate::monitores::{self, Monitor};
-use crate::{PanelAvisos, PanelIsla, Tostada};
+use crate::{ui_tablero, PanelAvisos, PanelIsla, Tostada};
 use slint::{ComponentHandle, Image, Model, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -132,6 +132,10 @@ struct Isla {
 impl Isla {
     /// `modo` es "cancion" o "aviso"; lo que muestra ya esta puesto.
     fn abrir(self: &Rc<Self>, modo: &str, alto: f32) {
+        // Salen del mismo lugar: con el tablero abierto se taparian
+        if ui_tablero::abierto() {
+            return;
+        }
         let Some(m) = monitor_libre(&self.mons) else {
             return;
         };
@@ -251,13 +255,7 @@ pub fn armar(
             }
         });
         panel.on_control(move |que| {
-            let _ = tx.send(match que.as_str() {
-                "mezclar" => Pedido::Mezclar,
-                "anterior" => Pedido::Anterior,
-                "siguiente" => Pedido::Siguiente,
-                "repetir" => Pedido::Repetir,
-                _ => Pedido::Pausa,
-            });
+            let _ = tx.send(Pedido::de_boton(&que));
         });
         let isla = Rc::new(Isla {
             panel,

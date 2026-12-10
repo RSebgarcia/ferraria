@@ -38,9 +38,14 @@ bateria = true          # avisar al 20, 10 y 5 %
 
 # Los bordes sensibles (CAE-56): llevar el mouse ahi y dejarlo un instante. En pantalla completa no hacen nada.
 [bordes]
+tablero = true              # centro del borde de arriba: el tablero
 volumen = true              # centro del borde derecho: volumen, microfono y brillo
 tareas  = true              # esquina de arriba a la derecha: Vista de tareas
 al_cambiar_volumen = true   # mostrar ese panel tambien cada vez que cambia el volumen
+
+# El tablero (CAE-57): inicio, multimedia, rendimiento y tiempo. Clic en el reloj, Win+Alt+A o el borde de arriba.
+[tablero]
+letras = true   # la letra de lo que suena: le manda el titulo y el artista a lrclib.net, solo al mirar esa pestana
 
 # Los paneles salen como cajones de Stellaria (CAE-51). false = aparecen de una, sin animarse.
 [movimiento]
