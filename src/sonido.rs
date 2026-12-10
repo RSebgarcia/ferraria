@@ -314,14 +314,20 @@ impl Sonido {
             Orden::SilenciarMicrofono => self.silenciar(&self.entrada, false),
             Orden::Subir(d) => {
                 if let Some((_, v, _)) = self.leer(true) {
-                    self.poner(v + d);
+                    poner(&self.salida, v + d);
                 }
             }
             // Moverlo a mano tambien saca el silencio, como en Stellaria
             Orden::Poner(v) => {
-                self.poner(v);
+                poner(&self.salida, v);
                 if v > 0 && self.leer(true).is_some_and(|n| n.2) {
                     self.silenciar(&self.salida, true);
+                }
+            }
+            Orden::PonerMicrofono(v) => {
+                poner(&self.entrada, v);
+                if v > 0 && self.leer(false).is_some_and(|n| n.2) {
+                    self.silenciar(&self.entrada, false);
                 }
             }
             Orden::PonerApp(ruta, v) => {
@@ -362,20 +368,20 @@ impl Sonido {
         }
     }
 
-    fn poner(&self, v: i32) {
-        if let Some(a) = &self.salida {
-            let v = v.clamp(0, 100) as f32 / 100.0;
-            unsafe {
-                let _ = a.control.SetMasterVolumeLevelScalar(v, std::ptr::null());
-            }
-        }
-    }
-
     fn silenciar(&self, a: &Option<Aparato>, salida: bool) {
         if let (Some(a), Some((_, _, mudo))) = (a, self.leer(salida)) {
             unsafe {
                 let _ = a.control.SetMute(!mudo, std::ptr::null());
             }
+        }
+    }
+}
+
+fn poner(a: &Option<Aparato>, v: i32) {
+    if let Some(a) = a {
+        let v = v.clamp(0, 100) as f32 / 100.0;
+        unsafe {
+            let _ = a.control.SetMasterVolumeLevelScalar(v, std::ptr::null());
         }
     }
 }

@@ -26,6 +26,9 @@ pub struct Config {
     /// Isla y avisos (CAE-55).
     #[serde(default)]
     pub avisos: Avisos,
+    /// Bordes sensibles y panel de volumen (CAE-56).
+    #[serde(default)]
+    pub bordes: Bordes,
     /// Colores Material You (CAE-49). Si falta la seccion, valen los de Stellaria.
     #[serde(default)]
     pub tema: crate::tema::Ajustes,
@@ -106,6 +109,24 @@ impl Default for Avisos {
             confirmaciones: true,
             sistema: true,
             bateria: true,
+        }
+    }
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(default)]
+pub struct Bordes {
+    pub volumen: bool,
+    pub tareas: bool,
+    pub al_cambiar_volumen: bool,
+}
+
+impl Default for Bordes {
+    fn default() -> Self {
+        Bordes {
+            volumen: true,
+            tareas: true,
+            al_cambiar_volumen: true,
         }
     }
 }

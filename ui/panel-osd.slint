@@ -1,0 +1,130 @@
+// El panel de volumen, microfono y brillo (CAE-56), el "OSD" de Stellaria: deslizadores verticales que salen
+// del borde derecho. Se arrastran o se mueven con la rueda.
+import { Cajon } from "cajon.slint";
+import { TintaMini } from "panel-mini.slint";
+
+component Vertical inherits Rectangle {
+    in property <int> valor;
+    in property <string> icono;
+    in property <string> nombre;
+    in property <bool> mudo;
+    in property <bool> animar: true;
+    // Cuanto mueve la rueda
+    in property <int> paso: 2;
+    callback cambiar(int);
+    // Mientras se arrastra manda el mouse, no lo que informa Windows
+    property <int> arrastrado;
+    property <int> va: toque.pressed ? arrastrado : valor;
+    function mover() {
+        arrastrado = round(clamp((root.height - toque.mouse-y) / root.height, 0, 1) * 100);
+        root.cambiar(arrastrado);
+    }
+    width: 34px;
+    height: 180px;
+    border-radius: 17px;
+    background: TintaMini.realce;
+    accessible-role: slider;
+    accessible-label: nombre;
+    accessible-value: va;
+    Rectangle {
+        y: parent.height - self.height;
+        height: max(34px, parent.height * va / 100);
+        border-radius: 17px;
+        background: mudo ? TintaMini.error : TintaMini.primario;
+        animate height { duration: animar && !toque.pressed ? 200ms : 0ms; easing: cubic-bezier(0.34, 0.8, 0.34, 1); }
+        animate background { duration: 200ms; }
+    }
+    Text {
+        y: parent.height - 34px;
+        height: 34px;
+        text: icono;
+        font-family: "Material Symbols Rounded";
+        font-size: 20px;
+        color: mudo ? TintaMini.sobre-error : TintaMini.sobre-primario;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                root.mover();
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.mover();
+            }
+        }
+        scroll-event(e) => {
+            if (e.delta-y != 0) {
+                root.cambiar(clamp(valor + (e.delta-y > 0 ? paso : -paso), 0, 100));
+            }
+            return accept;
+        }
+    }
+}
+
+export component PanelOsd inherits Window {
+    in property <bool> abierto;
+    in property <bool> animar: true;
+    in property <length> radio: 25px;
+
+    in property <int> volumen;
+    in property <bool> mudo;
+    in property <string> volumen-icono: "\u{e050}";
+    in property <int> microfono;
+    in property <bool> mic-mudo;
+    in property <bool> con-brillo;
+    in property <int> brillo;
+    callback poner-volumen(int);
+    callback poner-microfono(int);
+    callback poner-brillo(int);
+
+    title: "ferraria-osd";
+    no-frame: true;
+    background: transparent;
+
+    Cajon {
+        lado: 2;
+        abierto: root.abierto;
+        animar: root.animar;
+        radio: root.radio;
+        superficie: TintaMini.superficie;
+        HorizontalLayout {
+            padding: 16px;
+            spacing: 12px;
+            Vertical {
+                nombre: "Volume";
+                valor: volumen;
+                mudo: root.mudo;
+                icono: volumen-icono;
+                animar: root.animar;
+                cambiar(v) => {
+                    root.poner-volumen(v);
+                }
+            }
+            Vertical {
+                nombre: "Microphone";
+                valor: microfono;
+                mudo: mic-mudo;
+                icono: mic-mudo ? "\u{e02b}" : "\u{e029}";
+                animar: root.animar;
+                cambiar(v) => {
+                    root.poner-microfono(v);
+                }
+            }
+            if con-brillo: Vertical {
+                nombre: "Brightness";
+                valor: brillo;
+                // brightness_1 a brightness_7
+                icono: ["\u{e3a6}", "\u{e3a7}", "\u{e3a8}", "\u{e3a9}", "\u{e3aa}", "\u{e3ab}", "\u{e3ac}"][min(6, round(brillo * 6 / 100))];
+                animar: root.animar;
+                paso: 4;
+                cambiar(v) => {
+                    root.poner-brillo(v);
+                }
+            }
+        }
+    }
+}

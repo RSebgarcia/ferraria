@@ -51,11 +51,8 @@ pub fn avisar(icono: &'static str, titulo: &str, mensaje: &str, tipo: Tipo) {
 
 /// El monitor del mouse, si no hay un juego o un video tapandolo entero.
 fn monitor_libre(mons: &[Monitor]) -> Option<Monitor> {
-    let (x, y) = monitores::mouse();
-    let m = mons
-        .iter()
-        .find(|m| (m.x..m.x + m.ancho).contains(&x) && (m.y..m.y + m.alto).contains(&y))?;
-    (!monitores::tapado(m)).then_some(*m)
+    let m = mons[monitores::cual(mons, monitores::mouse())?];
+    (!monitores::tapado(&m)).then_some(m)
 }
 
 struct Pila {

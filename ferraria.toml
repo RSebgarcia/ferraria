@@ -36,6 +36,12 @@ confirmaciones = true   # los avisos de abajo a la derecha
 sistema = true          # avisar cambios de salida de audio, microfono, teclado, Bloq Mayus, Bloq Num y cargador
 bateria = true          # avisar al 20, 10 y 5 %
 
+# Los bordes sensibles (CAE-56): llevar el mouse ahi y dejarlo un instante. En pantalla completa no hacen nada.
+[bordes]
+volumen = true              # centro del borde derecho: volumen, microfono y brillo
+tareas  = true              # esquina de arriba a la derecha: Vista de tareas
+al_cambiar_volumen = true   # mostrar ese panel tambien cada vez que cambia el volumen
+
 # Los paneles salen como cajones de Stellaria (CAE-51). false = aparecen de una, sin animarse.
 [movimiento]
 animaciones = true

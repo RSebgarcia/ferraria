@@ -1,0 +1,126 @@
+// El menu de sesion (CAE-56), como el de Stellaria: cinco botones que salen del borde derecho. El elegido (con
+// el mouse o las flechas) cambia de color y muestra su forma.
+import { Cajon } from "cajon.slint";
+import { TintaMini } from "panel-mini.slint";
+
+component Boton inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <image> forma;
+    in property <bool> peligro;
+    in property <bool> elegido;
+    in property <bool> animar: true;
+    callback encima();
+    callback clic();
+    width: 84px;
+    height: 84px;
+    border-radius: elegido ? 40px : 25px;
+    background: TintaMini.contenedor;
+    accessible-role: button;
+    accessible-label: nombre;
+    animate border-radius {
+        duration: animar ? 500ms : 0ms;
+        easing: cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: peligro ? TintaMini.alerta : @linear-gradient(135deg, TintaMini.contenedor-primario 0%, TintaMini.realce 50%, TintaMini.contenedor-terciario 100%);
+        opacity: elegido ? 1 : 0;
+        animate opacity { duration: animar ? 200ms : 0ms; }
+    }
+    Image {
+        width: elegido ? 70px : 21px;
+        height: self.width;
+        source: forma;
+        colorize: peligro ? TintaMini.error : TintaMini.primario;
+        opacity: elegido ? 0.24 : 0;
+        animate width {
+            duration: animar ? 500ms : 0ms;
+            easing: cubic-bezier(0.38, 1.21, 0.22, 1);
+        }
+        animate opacity { duration: animar ? 200ms : 0ms; }
+    }
+    Text {
+        text: icono;
+        font-family: "Material Symbols Rounded";
+        font-size: 30px;
+        color: !elegido ? TintaMini.texto : peligro ? TintaMini.sobre-alerta : TintaMini.sobre-realce;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        changed has-hover => {
+            if (self.has-hover) {
+                root.encima();
+            }
+        }
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+export component PanelSesion inherits Window {
+    in property <bool> abierto;
+    in property <bool> animar: true;
+    in property <length> radio: 25px;
+    in-out property <int> elegido;
+    // 0 bloquear, 1 suspender, 2 cerrar sesion, 3 reiniciar, 4 apagar
+    callback accion(int);
+    callback cerrar();
+    public function enfocar() {
+        teclas.focus();
+    }
+
+    title: "ferraria-sesion";
+    no-frame: true;
+    background: transparent;
+
+    teclas := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                root.cerrar();
+            } else if (e.text == Key.DownArrow || e.text == Key.Tab) {
+                root.elegido = Math.mod(root.elegido + 1, 5);
+            } else if (e.text == Key.UpArrow || e.text == Key.Backtab) {
+                root.elegido = Math.mod(root.elegido + 4, 5);
+            } else if ((e.text == Key.Return || e.text == " ") && !e.repeat) {
+                root.accion(root.elegido);
+            }
+            return accept;
+        }
+
+        Cajon {
+            lado: 2;
+            abierto: root.abierto;
+            animar: root.animar;
+            radio: root.radio;
+            superficie: TintaMini.superficie;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                for b[i] in [
+                    { icono: "\u{e897}", nombre: "Lock", forma: @image-url("formas/galleta.png") },
+                    { icono: "\u{f159}", nombre: "Sleep", forma: @image-url("formas/sol.png") },
+                    { icono: "\u{e9ba}", nombre: "Sign out", forma: @image-url("formas/gema.png") },
+                    { icono: "\u{f053}", nombre: "Restart", forma: @image-url("formas/estallido.png") },
+                    { icono: "\u{e8ac}", nombre: "Shut down", forma: @image-url("formas/flor.png") },
+                ]: Boton {
+                    icono: b.icono;
+                    nombre: b.nombre;
+                    forma: b.forma;
+                    peligro: i >= 3;
+                    elegido: root.elegido == i;
+                    animar: root.animar;
+                    encima => {
+                        root.elegido = i;
+                    }
+                    clic => {
+                        root.accion(i);
+                    }
+                }
+            }
+        }
+    }
+}

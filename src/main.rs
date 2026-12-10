@@ -4,6 +4,8 @@
 mod apps;
 mod avisos;
 mod bandeja;
+mod bordes;
+mod brillo;
 mod clima;
 mod config;
 mod estado;
@@ -22,6 +24,8 @@ mod ui_avisos;
 mod ui_bandeja;
 mod ui_estado;
 mod ui_mini;
+mod ui_osd;
+mod ui_sesion;
 mod ui_tareas;
 mod ventanas;
 mod vertical;
@@ -531,6 +535,12 @@ fn main() -> Result<(), slint::PlatformError> {
     // Reloj, clima, estado y apagado (CAE-53), con sus minipaneles (CAE-54)
     let (minis, a_sistema) = ui_estado::armar(&barras, &bandeja, &mons, &cfg, &activas)?;
 
+    // Menu de sesion, panel de volumen y bordes sensibles (CAE-56)
+    let sesion = ui_sesion::armar(&mons, &cfg)?;
+    let osd = ui_osd::armar(&mons, &cfg, a_sistema.clone())?;
+    let (borde, radio) = (cfg.medidas.borde, cfg.medidas.cajones);
+    bordes::arrancar(mons.clone(), cfg.bordes.clone(), borde, radio);
+
     // Isla y avisos (CAE-55); el historial es otro minipanel
     let con_avisos: Vec<_> = minis.iter().map(|m| m.as_weak()).collect();
     let (isla, tostadas) = ui_avisos::armar(&mons, &cfg, move || {
@@ -567,6 +577,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     color_texto.store(empacar(suave), Ordering::Relaxed);
                     let (minis, flota) = (minis.clone(), flota.clone());
                     let (isla, tostadas) = (isla.clone(), tostadas.clone());
+                    let (sesion, osd) = (sesion.clone(), osd.clone());
                     let (marcos, barras, paneles, globos, listas) = (
                         marcos.clone(),
                         barras.clone(),
@@ -600,14 +611,17 @@ fn main() -> Result<(), slint::PlatformError> {
                             g.set_primario(pri);
                             g.set_texto(txt);
                         }
-                        // La miniatura del arrastre, la isla y los avisos usan los colores de los minipaneles
+                        // Los paneles sueltos usan los colores de los minipaneles
                         let minis: Vec<_> = minis.iter().filter_map(|m| m.upgrade()).collect();
                         let (flota, isla, tostadas) =
                             (flota.upgrade(), isla.upgrade(), tostadas.upgrade());
+                        let (sesion, osd) = (sesion.upgrade(), osd.upgrade());
                         let tintas = (minis.iter().map(|m| m.global::<TintaMini>()))
                             .chain(flota.iter().map(|v| v.global::<TintaMini>()))
                             .chain(isla.iter().map(|v| v.global::<TintaMini>()))
-                            .chain(tostadas.iter().map(|v| v.global::<TintaMini>()));
+                            .chain(tostadas.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(sesion.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(osd.iter().map(|v| v.global::<TintaMini>()));
                         for t in tintas {
                             t.set_superficie(sup);
                             t.set_contenedor(con);
@@ -620,6 +634,8 @@ fn main() -> Result<(), slint::PlatformError> {
                             t.set_sobre_realce(p.de("onSecondaryContainer"));
                             t.set_alerta(p.de("errorContainer"));
                             t.set_sobre_alerta(p.de("onErrorContainer"));
+                            t.set_error(alerta);
+                            t.set_sobre_error(p.de("onError"));
                             t.set_texto(txt);
                             t.set_texto_suave(suave);
                             t.set_contenedor_primario(p.de("primaryContainer"));
@@ -662,6 +678,10 @@ fn main() -> Result<(), slint::PlatformError> {
             {
                 ok += 1;
             }
+        }
+        for t in [ui_sesion::TITULO, ui_osd::TITULO] {
+            monitores::ubicar(t, Capa::Arriba);
+            monitores::mostrar(t, false);
         }
         monitores::ubicar(ui_avisos::ISLA, Capa::Arriba);
         monitores::mostrar(ui_avisos::ISLA, false);
