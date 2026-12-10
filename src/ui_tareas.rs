@@ -5,7 +5,7 @@ use crate::config::{self, Config};
 use crate::monitores::{self, Monitor};
 use crate::pestanas::{Fila, Pestanas, Ventana};
 use crate::{ventanas, Barra, FilaTarea, PanelTareas};
-use slint::{ComponentHandle, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -182,6 +182,29 @@ impl Lista {
     }
 }
 
+/// Que espacio hay bajo el mouse: el numero de barra y el de espacio (CAE-74).
+fn espacio_bajo_el_mouse(
+    barras: &[Weak<Barra>],
+    mons: &[Monitor],
+    ancho: f32,
+) -> Option<(usize, usize)> {
+    let (x, y) = monitores::mouse();
+    let i = mons.iter().position(|m| {
+        (m.x..m.x + (ancho * m.escala) as i32).contains(&x) && (m.y..m.y + m.alto).contains(&y)
+    })?;
+    let alto = (y - mons[i].y) as f32 / mons[i].escala;
+    let e = barras[i].upgrade()?.invoke_espacio_en(alto);
+    usize::try_from(e).ok().map(|e| (i, e))
+}
+
+fn resaltar(barras: &[Weak<Barra>], destino: Option<(usize, usize)>) {
+    for (i, b) in barras.iter().enumerate() {
+        if let Some(b) = b.upgrade() {
+            b.set_destino(destino.filter(|d| d.0 == i).map_or(-1, |d| d.1 as i32));
+        }
+    }
+}
+
 fn detalle(n: usize, navegador: bool) -> String {
     let que = if navegador { "tab" } else { "window" };
     format!("{n} {que}{}", if n == 1 { "" } else { "s" })
@@ -198,16 +221,20 @@ fn a_slint(filas: Vec<Fila>) -> Vec<FilaTarea> {
         .collect()
 }
 
-/// Arma el cajon de cada monitor y conecta los clics de las tareas. `traer` trae una ventana al frente.
+/// Arma el cajon de cada monitor y conecta los clics de las tareas. `traer` trae una ventana al frente y
+/// `mover` lleva ventanas a un espacio, por su nombre; las dos pueden tardar.
 pub fn armar(
     barras: &[Barra],
     mons: &[Monitor],
     cfg: &Config,
     grupos: Grupos,
     traer: Arc<dyn Fn(isize) + Send + Sync>,
+    mover: Arc<dyn Fn(Vec<isize>, String) + Send + Sync>,
 ) -> Result<Vec<PanelTareas>, slint::PlatformError> {
     let pestanas = Rc::new(Pestanas::arrancar(traer.clone()));
     let series = Rc::new(Cell::new(0));
+    let todas: Rc<Vec<_>> = Rc::new(barras.iter().map(|b| b.as_weak()).collect());
+    let lugares = Rc::new(mons.to_vec());
     let mut paneles = Vec::new();
     for (i, (b, m)) in barras.iter().zip(mons).enumerate() {
         let p = PanelTareas::new()?;
@@ -253,6 +280,34 @@ pub fn armar(
                 std::thread::spawn(move || t(v.hwnd));
             }
         });
+        // Arrastrarla hasta un espacio, de esta barra o de la otra, lleva ahi sus ventanas (CAE-74)
+        let (l, todas1, lugares, mover) =
+            (lista.clone(), todas.clone(), lugares.clone(), mover.clone());
+        let ancho = cfg.medidas.barra;
+        b.on_tarea_arrastre(move |clave, soltar| {
+            if l.abierto() {
+                l.cerrar();
+            }
+            // El que se ve en esta barra no cuenta: las ventanas ya estan ahi
+            let destino = espacio_bajo_el_mouse(&todas1, &lugares, ancho).filter(|&(i, e)| {
+                let foco = todas1[i].upgrade().map_or(-1, |b| b.get_foco());
+                i != l.indice || foco != e as i32
+            });
+            if !soltar {
+                resaltar(&todas1, destino);
+                return;
+            }
+            resaltar(&todas1, None);
+            let espacio = destino
+                .and_then(|(i, e)| todas1[i].upgrade()?.get_espacios().row_data(e))
+                .map(|p| p.nombre.to_string());
+            if let (Some(n), Some(g)) = (espacio, l.grupo(&clave)) {
+                let (mover, v) = (mover.clone(), g.ventanas.iter().map(|v| v.hwnd).collect());
+                std::thread::spawn(move || mover(v, n));
+            }
+        });
+        let todas2 = todas.clone();
+        b.on_tarea_arrastre_cortado(move || resaltar(&todas2, None));
         // Clic del medio: la cierra si es la unica; con varias, se elige en la lista
         let l = lista.clone();
         b.on_tarea_cerrar(move |clave| {

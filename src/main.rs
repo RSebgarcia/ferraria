@@ -376,9 +376,11 @@ fn main() -> Result<(), slint::PlatformError> {
                     *g = nuevos;
                 }
                 let destinos = destinos.clone();
+                let con_glaze = de_glaze.is_some();
                 let _ = slint::invoke_from_event_loop(move || {
                     for (b, (tareas, icono, titulo, espacios)) in destinos.iter().zip(por_monitor) {
                         let Some(b) = b.upgrade() else { continue };
+                        b.set_tareas_movibles(con_glaze);
                         b.set_app_icono(icono.map(slint::Image::from_rgba8).unwrap_or_default());
                         b.set_app_nombre_img(
                             titulo.map(slint::Image::from_rgba8).unwrap_or_default(),
@@ -441,7 +443,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Traer una ventana al frente. Tarda: se llama desde un hilo aparte
     let traer = {
-        let glaze = glaze.clone();
+        let (glaze, manejadas) = (glaze.clone(), manejadas.clone());
         Arc::new(move |hwnd: isize| {
             let en_glaze = manejadas.lock().ok().and_then(|m| m.get(&hwnd).cloned());
             // Si la maneja GlazeWM se la pide a el: si no, a veces le devuelve el foco a la anterior
@@ -455,8 +457,28 @@ fn main() -> Result<(), slint::PlatformError> {
             ventanas::activar(hwnd);
         })
     };
+    // Llevar ventanas a otro espacio (CAE-74), sin cambiar el que se ve
+    let mover = {
+        let glaze = glaze.clone();
+        Arc::new(move |hwnds: Vec<isize>, espacio: String| {
+            let ids: Vec<String> = manejadas
+                .lock()
+                .map(|m| {
+                    hwnds
+                        .iter()
+                        .filter_map(|h| Some(m.get(h)?.id.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            for id in ids {
+                glaze.ordenar(&["--id", &id, "move", "--workspace", &espacio]);
+            }
+            // GlazeWM solo avisa si se movio la ventana con el foco
+            let _ = cambio.send(true);
+        })
+    };
     // Las tareas agrupadas y el cajon con su lista (CAE-71)
-    let listas = ui_tareas::armar(&barras, &mons, &cfg, grupos, traer)?;
+    let listas = ui_tareas::armar(&barras, &mons, &cfg, grupos, traer, mover)?;
 
     // Bandeja del sistema (CAE-21), con su panel por monitor
     let bandeja = ui_bandeja::armar(

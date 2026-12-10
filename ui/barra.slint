@@ -51,6 +51,26 @@ export component Barra inherits Window {
     callback tarea-cerrar(string);
     // El mouse esta sobre una tarea ("" = salio): abre su lista, centrada a esa altura (px logicos)
     callback tarea-encima(string, length);
+    // Arrastrar una tarea hasta un espacio lleva ahi sus ventanas (CAE-74). Solo con GlazeWM.
+    in property <bool> tareas-movibles;
+    // Se esta arrastrando esa tarea; true = se solto (el programa mira donde esta el mouse)
+    callback tarea-arrastre(string, bool);
+    // Se corto el arrastre sin soltarla en ningun lado
+    callback tarea-arrastre-cortado();
+    // El espacio sobre el que esta la tarea arrastrada (-1 ninguno); puede venir de la otra barra
+    in property <int> destino: -1;
+    // La tarea que se arrastra ("" ninguna) y cuanto se corrio
+    property <string> arrastrada;
+    property <length> corrida-x;
+    property <length> corrida-y;
+    // Donde empieza el grupo de los espacios (-1 = no se muestra), y que espacio hay a una altura
+    property <length> espacios-y: -1px;
+    public pure function espacio-en(y: length) -> int {
+        if espacios-y < 0px || y < espacios-y || y >= espacios-y + 10px + espacios.length * 28px {
+            return -1;
+        }
+        return max(0, min(espacios.length - 1, floor((y - espacios-y - 5px) / 28px)));
+    }
     in property <[Pastilla]> espacios: [
         { nombre: "1", estado: 1 },
         { nombre: "2", estado: 2 },
@@ -163,6 +183,13 @@ export component Barra inherits Window {
                 // Espacios de trabajo de GlazeWM (CAE-19), con puntos de 8 px como los de Stellaria
                 if e == "espacios" && espacios.length > 0: Rectangle {
                     height: 16px + espacios.length * 22px + (espacios.length - 1) * 6px;
+                    property <length> lugar: self.absolute-position.y;
+                    init => {
+                        espacios-y = self.lugar;
+                    }
+                    changed lugar => {
+                        espacios-y = self.lugar;
+                    }
                     Rectangle {
                         x: (parent.width - 36px) / 2;
                         width: 36px;
@@ -197,7 +224,8 @@ export component Barra inherits Window {
                             width: 26px;
                             height: 22px;
                             border-radius: 11px;
-                            background: texto.transparentize(toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
+                            background: i == destino ? primario.transparentize(0.6)
+                                : texto.transparentize(toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
                             animate background { duration: 200ms; }
                             Rectangle {
                                 x: (parent.width - 8px) / 2;
@@ -207,7 +235,7 @@ export component Barra inherits Window {
                                 border-radius: 4px;
                                 // Stellaria no distingue los espacios con ventanas; aca se ven un poco mas
                                 background: i == foco ? transparent
-                                    : toque.has-hover ? texto
+                                    : toque.has-hover || i == destino ? texto
                                     : p.estado == 1 ? texto-suave : contorno;
                                 animate background { duration: 200ms; }
                             }
@@ -232,13 +260,16 @@ export component Barra inherits Window {
                         background: contenedor;
                         animate background { duration: 400ms; }
                         for t[i] in tareas: Rectangle {
-                            x: 3px;
-                            y: 5px + i * 34px;
+                            // Mientras se la arrastra, sigue al mouse (por encima de las demas)
+                            property <bool> en-mano: arrastrada != "" && arrastrada == t.clave;
+                            x: 3px + (self.en-mano ? max(-9px, min(9px, corrida-x)) : 0px);
+                            y: 5px + i * 34px + (self.en-mano ? corrida-y : 0px);
+                            z: self.en-mano ? 1 : 0;
                             width: 30px;
                             height: 30px;
                             border-radius: 12px;
                             background: t.activa ? realce : transparent;
-                            opacity: t.minimizada ? 0.55 : 1;
+                            opacity: self.en-mano ? 0.75 : t.minimizada ? 0.55 : 1;
                             animate background, opacity { duration: 400ms; }
                             // La capa de estado al pasar el mouse
                             Rectangle {
@@ -292,17 +323,41 @@ export component Barra inherits Window {
                         // Una sola zona para todos: los botones se rehacen con cada cambio de ventana, y
                         // asi no se pierde donde esta el mouse
                         toque-t := TouchArea {
-                            property <int> sobre: self.has-hover ? max(0, min(tareas.length - 1, floor((self.mouse-y - 3px) / 34px))) : -1;
+                            // La tarea apretada, y si ese apreton termino en arrastre (entonces no es un clic)
+                            property <string> tomada;
+                            property <bool> fue-arrastre;
+                            property <int> sobre: self.has-hover && arrastrada == "" ? max(0, min(tareas.length - 1, floor((self.mouse-y - 3px) / 34px))) : -1;
                             mouse-cursor: pointer;
                             changed sobre => {
                                 root.tarea-encima(self.sobre >= 0 ? tareas[self.sobre].clave : "", self.absolute-position.y + 20px + self.sobre * 34px);
                             }
+                            moved => {
+                                if self.pressed && tareas-movibles && self.tomada != "" && (arrastrada != "" || abs(self.mouse-y - self.pressed-y) > 6px || abs(self.mouse-x - self.pressed-x) > 6px) {
+                                    self.fue-arrastre = true;
+                                    arrastrada = self.tomada;
+                                    corrida-x = self.mouse-x - self.pressed-x;
+                                    corrida-y = self.mouse-y - self.pressed-y;
+                                    root.tarea-arrastre(arrastrada, false);
+                                }
+                            }
                             clicked => {
-                                if self.sobre >= 0 {
+                                if self.sobre >= 0 && !self.fue-arrastre {
                                     root.tarea-clic(tareas[self.sobre].clave);
                                 }
                             }
                             pointer-event(ev) => {
+                                if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+                                    self.fue-arrastre = false;
+                                    self.tomada = self.sobre >= 0 ? tareas[self.sobre].clave : "";
+                                }
+                                if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left && arrastrada != "" {
+                                    root.tarea-arrastre(arrastrada, true);
+                                    arrastrada = "";
+                                }
+                                if ev.kind == PointerEventKind.cancel && arrastrada != "" {
+                                    root.tarea-arrastre-cortado();
+                                    arrastrada = "";
+                                }
                                 if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.middle && self.sobre >= 0 {
                                     root.tarea-cerrar(tareas[self.sobre].clave);
                                 }
