@@ -2,6 +2,7 @@
 //! atajos, los emojis y el portapapeles. Se abre con la tecla Win, Alt+Espacio o el logo.
 
 use crate::apps;
+use crate::archivos::{self, Hallado};
 use crate::avisos;
 use crate::config::Config;
 use crate::emojis;
@@ -25,7 +26,9 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use windows::core::HSTRING;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
@@ -35,6 +38,8 @@ const ANCHO: f32 = 640.0;
 const ALTO: f32 = 574.0;
 /// Cuantos resultados entran en la lista.
 const MAXIMO: usize = 40;
+/// Cuantos archivos de los discos (CAE-81).
+const ARCHIVOS: usize = 8;
 /// Cada cuanto se vuelve a leer el menu Inicio y la lista de fondos.
 const FRESCO: Duration = Duration::from_secs(600);
 /// Cuantas miniaturas se preparan a cada lado de la elegida.
@@ -110,6 +115,8 @@ type Filas = Vec<(FilaLanzador, Accion)>;
 enum Accion {
     Nada,
     App(String),
+    /// Un archivo o una carpeta de los discos (CAE-81)
+    Archivo(String),
     Ventana(isize),
     /// Copia el resultado de una cuenta
     Copiar(String),
@@ -173,6 +180,9 @@ struct Lanzador {
     recuerdo: RefCell<estado::Lanzador>,
     apps: RefCell<Vec<(inicio::App, Image)>>,
     apps_leidas: Cell<Option<Instant>>,
+    /// Lo buscado en los discos y lo encontrado, con su icono (CAE-81)
+    archivos: RefCell<(String, Vec<(Hallado, Image)>)>,
+    archivos_pedidos: RefCell<String>,
     abiertas: RefCell<Vec<Abierta>>,
     copiado: RefCell<Historial>,
     /// Cuantas veces Windows no contesto
@@ -274,6 +284,7 @@ impl Lanzador {
             .start(slint::TimerMode::Repeated, ms, move || yo.vigilar());
 
         self.leer_apps();
+        archivos::calentar();
         aparte(|| {
             let v: Vec<Abierta> = ventanas::tareas()
                 .into_iter()
@@ -485,7 +496,7 @@ impl Lanzador {
 
     // --- Las filas de cada modo ---
 
-    fn de_apps(&self, texto: &str) -> Filas {
+    fn de_apps(self: &Rc<Self>, texto: &str) -> Filas {
         let mut v = Vec::new();
         if let Some(n) = lanzador::calcular(texto) {
             let n = lanzador::numero(n);
@@ -530,12 +541,17 @@ impl Lanzador {
                     _ => 0.0,
                 };
                 let veces = r.veces.get(&a.id).copied().unwrap_or(0).min(50) as f32;
-                (p > 0.0).then_some((p + veces * 6.0 + extra, a, i, favorita))
+                (p > 0.0).then_some((p + veces * 6.0 + extra, a, i, favorita, p))
             })
             .collect();
         // Con el mismo puntaje queda el orden alfabetico
         a.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for (_, a, i, favorita) in a.into_iter().take(MAXIMO) {
+        // Los archivos van despues de las apps que tienen lo escrito y antes de las que solo se le parecen
+        let mut archivos = Some(self.de_archivos(&t));
+        for (_, a, i, favorita, p) in a.into_iter().take(MAXIMO) {
+            if p < 600.0 {
+                v.extend(archivos.take().unwrap_or_default());
+            }
             let detalle = if inicio::de_la_tienda(&a.id) {
                 "Windows app"
             } else {
@@ -550,7 +566,86 @@ impl Lanzador {
             f.favorita = favorita;
             v.push((f, Accion::App(a.id.clone())));
         }
+        v.extend(archivos.unwrap_or_default());
         v
+    }
+
+    /// Lo encontrado en los discos para lo escrito. Si todavia no esta, lo pide y llega despues (CAE-81).
+    fn de_archivos(self: &Rc<Self>, t: &str) -> Filas {
+        let letras: usize = t
+            .split_whitespace()
+            .filter(|p| !archivos::es_unidad(p))
+            .map(|p| p.chars().count())
+            .sum();
+        if letras < 2 {
+            return Vec::new();
+        }
+        let (buscado, hallados) = &*self.archivos.borrow();
+        if buscado != t {
+            self.pedir_archivos(t);
+            return Vec::new();
+        }
+        let mut v: Filas = hallados
+            .iter()
+            .map(|(h, i)| {
+                let icono = if h.carpeta { "\u{e2c7}" } else { "\u{e873}" };
+                let donde = h.ruta[..h.ruta.len() - h.nombre.len()].trim_end_matches('\\');
+                let donde = if donde.ends_with(':') {
+                    format!("{donde}\\")
+                } else {
+                    donde.to_string()
+                };
+                let mut f = simbolo(icono, &h.nombre, &donde);
+                if i.size().width > 0 {
+                    f.tipo = 1;
+                    f.imagen = i.clone();
+                }
+                (f, Accion::Archivo(h.ruta.clone()))
+            })
+            .collect();
+        let faltan = archivos::indexando();
+        if !faltan.is_empty() {
+            let cuales = faltan
+                .iter()
+                .map(|r| r.trim_end_matches('\\'))
+                .collect::<Vec<_>>();
+            let titulo = format!("Indexing {}", cuales.join(", "));
+            let f = simbolo(
+                "\u{e627}",
+                &titulo,
+                "Its files show up here when it finishes",
+            );
+            v.push((f, Accion::Nada));
+        }
+        v
+    }
+
+    fn pedir_archivos(self: &Rc<Self>, t: &str) {
+        if *self.archivos_pedidos.borrow() == t {
+            return;
+        }
+        *self.archivos_pedidos.borrow_mut() = t.to_string();
+        let (t, lado) = (t.to_string(), (32.0 * self.escala).round() as u32);
+        aparte(move || {
+            let v: Vec<_> = archivos::buscar(&t, ARCHIVOS)
+                .into_iter()
+                .map(|h| {
+                    let i = icono_de(&h.ruta, lado);
+                    (h, i)
+                })
+                .collect();
+            con_el_lanzador(move |l| {
+                if *l.archivos_pedidos.borrow() != t {
+                    return;
+                }
+                let v = v
+                    .into_iter()
+                    .map(|(h, i)| (h, i.map(Image::from_rgba8).unwrap_or_default()))
+                    .collect();
+                *l.archivos.borrow_mut() = (t, v);
+                l.repintar(Modo::Apps);
+            });
+        });
     }
 
     fn de_acciones(&self) -> Filas {
@@ -879,6 +974,10 @@ impl Lanzador {
                 // Sin devolver el teclado: lo toma la app que se abre
                 self.cerrar(false);
             }
+            Accion::Archivo(ruta) => {
+                sistema::abrir(&ruta);
+                self.cerrar(false);
+            }
             Accion::Ventana(h) => {
                 self.cerrar(false);
                 let traer = self.traer.clone();
@@ -983,6 +1082,12 @@ impl Lanzador {
             *self.recuerdo.borrow_mut() = e.lanzador.clone();
         });
     }
+}
+
+/// El icono que el Explorador le pone a ese archivo.
+fn icono_de(ruta: &str, lado: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+    let i: IShellItem = unsafe { SHCreateItemFromParsingName(&HSTRING::from(ruta), None) }.ok()?;
+    apps::imagen(&i, lado)
 }
 
 fn simbolo(icono: &str, titulo: &str, detalle: &str) -> FilaLanzador {
@@ -1094,6 +1199,8 @@ pub fn armar(
         recuerdo: RefCell::default(),
         apps: RefCell::default(),
         apps_leidas: Cell::new(None),
+        archivos: RefCell::default(),
+        archivos_pedidos: RefCell::default(),
         abiertas: RefCell::default(),
         copiado: RefCell::new(Historial::Leyendo),
         intentos: Cell::new(0),
