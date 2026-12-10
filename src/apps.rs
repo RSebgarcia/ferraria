@@ -1,18 +1,14 @@
-//! El programa de una ventana (CAE-20): su nombre legible y su icono, sacados del propio .exe.
+//! El programa de una ventana (CAE-20): su icono, sacado del propio .exe.
 
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::collections::HashMap;
 use std::mem::zeroed;
-use std::path::Path;
 use std::ptr::null_mut;
 use std::sync::Mutex;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, BITMAPINFO,
     BITMAPINFOHEADER, DIB_RGB_COLORS,
-};
-use windows_sys::Win32::Storage::FileSystem::{
-    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
 use windows_sys::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -27,11 +23,10 @@ const LADO: u32 = 32;
 
 #[derive(Clone)]
 pub struct App {
-    pub nombre: String,
     pub icono: Option<SharedPixelBuffer<Rgba8Pixel>>,
 }
 
-/// Los programas ya leidos, por ruta del .exe: leer icono y nombre cuesta, y se repiten mucho.
+/// Los programas ya leidos, por ruta del .exe: leer el icono cuesta, y se repiten mucho.
 static CACHE: Mutex<Option<HashMap<String, App>>> = Mutex::new(None);
 
 /// El programa dueno de la ventana. None si no se puede saber (por ejemplo, uno con mas permisos).
@@ -43,14 +38,14 @@ pub fn de_ventana(hwnd: isize) -> Option<App> {
         return Some(a.clone());
     }
     let app = App {
-        nombre: descripcion(&ruta).unwrap_or_else(|| nombre_del_archivo(&ruta)),
         icono: icono(&ruta),
     };
     cache.insert(ruta, app.clone());
     Some(app)
 }
 
-fn ruta_del_exe(hwnd: HWND) -> Option<String> {
+/// La ruta del .exe del programa dueno de la ventana.
+pub fn ruta_del_exe(hwnd: HWND) -> Option<String> {
     unsafe {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, &mut pid);
@@ -71,58 +66,6 @@ fn ruta_del_exe(hwnd: HWND) -> Option<String> {
 
 fn anchos(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
-}
-
-/// "msedge.exe" -> "Msedge": para cuando el programa no trae descripcion.
-fn nombre_del_archivo(ruta: &str) -> String {
-    let base = Path::new(ruta)
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let mut c = base.chars();
-    c.next()
-        .map(|p| p.to_uppercase().collect::<String>() + c.as_str())
-        .unwrap_or_default()
-}
-
-/// La descripcion del .exe ("Microsoft Edge"), la misma que muestra el Administrador de tareas.
-fn descripcion(ruta: &str) -> Option<String> {
-    unsafe {
-        let r = anchos(ruta);
-        let tam = GetFileVersionInfoSizeW(r.as_ptr(), null_mut());
-        if tam == 0 {
-            return None;
-        }
-        let mut datos = vec![0u8; tam as usize];
-        if GetFileVersionInfoW(r.as_ptr(), 0, tam, datos.as_mut_ptr().cast()) == 0 {
-            return None;
-        }
-        // Primer idioma que trae el archivo
-        let mut p = null_mut();
-        let mut largo = 0u32;
-        let trad = anchos("\\VarFileInfo\\Translation");
-        if VerQueryValueW(datos.as_ptr().cast(), trad.as_ptr(), &mut p, &mut largo) == 0
-            || largo < 4
-        {
-            return None;
-        }
-        let par = *(p as *const [u16; 2]);
-        let clave = anchos(&format!(
-            "\\StringFileInfo\\{:04x}{:04x}\\FileDescription",
-            par[0], par[1]
-        ));
-        if VerQueryValueW(datos.as_ptr().cast(), clave.as_ptr(), &mut p, &mut largo) == 0
-            || largo == 0
-        {
-            return None;
-        }
-        let texto = std::slice::from_raw_parts(p as *const u16, largo as usize);
-        let s = String::from_utf16_lossy(texto)
-            .trim_end_matches('\0')
-            .trim()
-            .to_string();
-        (!s.is_empty()).then_some(s)
-    }
 }
 
 /// El icono grande del .exe, como pixeles RGBA de LADO x LADO.

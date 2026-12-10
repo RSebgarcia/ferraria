@@ -9,12 +9,13 @@ mod glazewm;
 mod monitores;
 mod tema;
 mod ui_bandeja;
+mod ventanas;
 mod vertical;
 
 use monitores::Capa;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -70,6 +71,8 @@ fn main() -> Result<(), slint::PlatformError> {
         config: config::expandir(&cfg.glazewm.config),
     });
     let modo = glaze.modo();
+    // Si GlazeWM contesta (CAE-52): el logo abre el panel del modo y los espacios son los suyos
+    let usando_glaze = Arc::new(AtomicBool::new(false));
     let mut paneles = Vec::new();
     for (i, m) in mons.iter().enumerate() {
         let p = PanelModo::new()?;
@@ -141,7 +144,13 @@ fn main() -> Result<(), slint::PlatformError> {
         };
         let avisar = Rc::new(avisar);
         let a = avisar.clone();
-        b.on_logo_encima(move |v| a(&|e| e.0 = v));
+        // Sin GlazeWM no hay modo que elegir: el logo no abre nada (el lanzador llega con CAE-58)
+        let u = usando_glaze.clone();
+        b.on_logo_encima(move |v| {
+            if !v || u.load(Ordering::Relaxed) {
+                a(&|e| e.0 = v)
+            }
+        });
         let a = avisar.clone();
         p.on_encima(move |v| a(&|e| e.1 = v));
 
@@ -168,72 +177,150 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // Espacios de trabajo (CAE-19): GlazeWM avisa cada cambio y la barra se redibuja al instante.
+    // La barra de cada monitor (CAE-19, CAE-20, CAE-52): espacios, tareas y ventana activa.
+    // Los espacios son los de GlazeWM si esta abierto; si no, los escritorios virtuales de Windows.
+    // GlazeWM y Windows avisan cada cambio; un hilo junta los avisos de 100 ms y recalcula todo.
     let esquinas: Vec<(i32, i32)> = mons.iter().map(|m| (m.x, m.y)).collect();
     let escalas: Vec<f32> = mons.iter().map(|m| m.escala).collect();
-    // El nombre de la app ocupa lo que queda en el centro de la barra (logico, a 100 %)
+    // El titulo vertical ocupa lo que queda libre en la barra (logico, a 100 %)
     let alto_nombre = mons
         .iter()
         .map(|m| m.alto as f32 / m.escala)
         .fold(f32::MAX, f32::min)
         - 450.0;
-    // El color del nombre vertical cambia con la paleta (CAE-49): se lee en cada redibujo
+    // El color del titulo vertical cambia con la paleta (CAE-49): se lee en cada redibujo
     let color_texto = Arc::new(AtomicU32::new(empacar(config::color(&cfg.colores.texto))));
     let color_nombre = color_texto.clone();
     let nombres = cfg.glazewm.espacios.clone();
     let destinos: Vec<slint::Weak<Barra>> = barras.iter().map(|b| b.as_weak()).collect();
+    // true = el aviso vino de GlazeWM (hay que volver a preguntarle); false = de Windows
+    let (cambio, avisos) = std::sync::mpsc::channel::<bool>();
     {
         let glaze = glaze.clone();
+        let cambio = cambio.clone();
         std::thread::spawn(move || {
-            let g = glaze.clone();
             glaze.escuchar(move || {
-                let Some(e) = g.escritorios() else { return };
-                // La app activa de cada monitor (CAE-20); el icono se lee aca, fuera de la interfaz
-                let activas: Vec<_> = esquinas
+                let _ = cambio.send(true);
+            })
+        });
+    }
+    ventanas::vigilar(cambio.clone());
+    let _ = cambio.send(false);
+    {
+        let (glaze, usando) = (glaze.clone(), usando_glaze.clone());
+        std::thread::spawn(move || {
+            let mut de_glaze: Option<glazewm::Escritorios> = None;
+            // El orden en que aparecio cada ventana: los botones no saltan de lugar al usarlas
+            let mut llegada: Vec<isize> = Vec::new();
+            while let Ok(primero) = avisos.recv() {
+                let mut preguntar = primero;
+                std::thread::sleep(Duration::from_millis(100));
+                while let Ok(g) = avisos.try_recv() {
+                    preguntar |= g;
+                }
+                if preguntar {
+                    de_glaze = glaze.escritorios();
+                }
+                usando.store(de_glaze.is_some(), Ordering::Relaxed);
+                let windows = ventanas::escritorios();
+                let todas = ventanas::tareas();
+                llegada.retain(|&h| ventanas::existe(h));
+                for t in todas.iter().rev() {
+                    if !llegada.contains(&t.hwnd) {
+                        llegada.push(t.hwnd);
+                    }
+                }
+                let frente = ventanas::activa();
+                let por_monitor: Vec<_> = esquinas
                     .iter()
                     .zip(&escalas)
                     .map(|(esq, &k)| {
-                        let app = e
-                            .monitores
+                        let mias: Vec<&ventanas::Tarea> =
+                            todas.iter().filter(|t| &t.monitor == esq).collect();
+                        let mut en_orden = mias.clone();
+                        en_orden.sort_by_key(|t| llegada.iter().position(|&h| h == t.hwnd));
+                        let tareas: Vec<_> = en_orden
                             .iter()
-                            .find(|p| &p.esquina == esq)
-                            .and_then(|p| apps::de_ventana(p.ventana?));
-                        let nombre = app.as_ref().map_or("Desktop", |a| &a.nombre);
-                        let img = vertical::dibujar(
-                            nombre,
-                            (12.5 * k).round() as i32,
-                            (alto_nombre * k) as i32,
-                            color_nombre.load(Ordering::Relaxed).to_be_bytes(),
-                        );
-                        (app.and_then(|a| a.icono), img)
+                            .map(|t| {
+                                let icono = apps::de_ventana(t.hwnd).and_then(|a| a.icono);
+                                (
+                                    t.hwnd,
+                                    t.titulo.clone(),
+                                    icono,
+                                    t.hwnd == frente,
+                                    t.minimizada,
+                                )
+                            })
+                            .collect();
+                        // La ventana activa del monitor: la de mas arriba que no este minimizada
+                        let arriba = mias.iter().find(|t| !t.minimizada);
+                        let libre = alto_nombre - tareas.len() as f32 * 34.0 - 20.0;
+                        let (icono, titulo) = match arriba {
+                            Some(t) => (
+                                apps::de_ventana(t.hwnd).and_then(|a| a.icono),
+                                vertical::dibujar(
+                                    &t.titulo,
+                                    (12.5 * k).round() as i32,
+                                    (libre.max(60.0) * k) as i32,
+                                    color_nombre.load(Ordering::Relaxed).to_be_bytes(),
+                                ),
+                            ),
+                            None => (None, None),
+                        };
+                        // Los espacios: (nombre, estado) como en Pastilla
+                        let espacios: Vec<(String, i32)> = match &de_glaze {
+                            Some(e) => {
+                                let visto = e.monitores.iter().find(|p| &p.esquina == esq);
+                                nombres
+                                    .iter()
+                                    .map(|n| {
+                                        let estado = match visto {
+                                            Some(p) if &p.espacio == n => {
+                                                if p.foco {
+                                                    2
+                                                } else {
+                                                    3
+                                                }
+                                            }
+                                            _ if e.ocupados.contains(n) => 1,
+                                            _ => 0,
+                                        };
+                                        (n.clone(), estado)
+                                    })
+                                    .collect()
+                            }
+                            // Escritorios de Windows: el nombre que viaja es su numero (para el clic)
+                            None => (0..windows.0.len())
+                                .map(|i| (i.to_string(), if i == windows.1 { 2 } else { 0 }))
+                                .collect(),
+                        };
+                        (tareas, icono, titulo, espacios)
                     })
                     .collect();
-                let (esquinas, nombres, destinos) =
-                    (esquinas.clone(), nombres.clone(), destinos.clone());
+                let destinos = destinos.clone();
                 let _ = slint::invoke_from_event_loop(move || {
-                    for ((b, esq), app) in destinos.iter().zip(&esquinas).zip(activas) {
+                    for (b, (tareas, icono, titulo, espacios)) in destinos.iter().zip(por_monitor) {
                         let Some(b) = b.upgrade() else { continue };
-                        let visto = e.monitores.iter().find(|p| &p.esquina == esq);
-                        let (icono, nombre) = app;
                         b.set_app_icono(icono.map(slint::Image::from_rgba8).unwrap_or_default());
                         b.set_app_nombre_img(
-                            nombre.map(slint::Image::from_rgba8).unwrap_or_default(),
+                            titulo.map(slint::Image::from_rgba8).unwrap_or_default(),
                         );
-                        let lista: Vec<Pastilla> = nombres
-                            .iter()
-                            .map(|n| Pastilla {
-                                nombre: n.into(),
-                                estado: match visto {
-                                    Some(p) if &p.espacio == n => {
-                                        if p.foco {
-                                            2
-                                        } else {
-                                            3
-                                        }
-                                    }
-                                    _ if e.ocupados.contains(n) => 1,
-                                    _ => 0,
-                                },
+                        let tareas: Vec<Tarea> = tareas
+                            .into_iter()
+                            .map(|(hwnd, titulo, icono, activa, minimizada)| Tarea {
+                                id: hwnd as i32,
+                                titulo: titulo.into(),
+                                icono: icono.map(slint::Image::from_rgba8).unwrap_or_default(),
+                                activa,
+                                minimizada,
+                            })
+                            .collect();
+                        b.set_tareas(slint::ModelRc::new(slint::VecModel::from(tareas)));
+                        let lista: Vec<Pastilla> = espacios
+                            .into_iter()
+                            .map(|(nombre, estado)| Pastilla {
+                                nombre: nombre.into(),
+                                estado,
                             })
                             .collect();
                         let foco = lista.iter().position(|p| p.estado >= 2);
@@ -242,18 +329,26 @@ fn main() -> Result<(), slint::PlatformError> {
                         b.set_espacios(slint::ModelRc::new(slint::VecModel::from(lista)));
                     }
                 });
-            });
+            }
         });
     }
     for b in &barras {
-        let g = glaze.clone();
+        let (g, u) = (glaze.clone(), usando_glaze.clone());
         b.on_ir(move |n| {
             let g = g.clone();
-            std::thread::spawn(move || g.ordenar(&["focus", "--workspace", &n]));
+            if u.load(Ordering::Relaxed) {
+                std::thread::spawn(move || g.ordenar(&["focus", "--workspace", &n]));
+            } else if let Ok(i) = n.parse() {
+                std::thread::spawn(move || ventanas::ir_a(i));
+            }
         });
-        let g = glaze.clone();
+        let (g, u) = (glaze.clone(), usando_glaze.clone());
         b.on_rueda(move |siguiente| {
             let g = g.clone();
+            if !u.load(Ordering::Relaxed) {
+                ventanas::al_lado(siguiente);
+                return;
+            }
             std::thread::spawn(move || {
                 g.ordenar(&[
                     "focus",
@@ -265,6 +360,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 ])
             });
         });
+        b.on_tarea_clic(|id| {
+            std::thread::spawn(move || ventanas::activar(id as isize));
+        });
+        b.on_tarea_cerrar(|id| ventanas::cerrar(id as isize));
     }
 
     // Bandeja del sistema (CAE-21), con su panel por monitor
@@ -301,6 +400,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         p.de("onSurfaceVariant"),
                         p.de("outlineVariant"),
                     );
+                    let realce = p.de("secondaryContainer");
                     color_texto.store(empacar(suave), Ordering::Relaxed);
                     let (marcos, barras, paneles, globos) = (
                         marcos.clone(),
@@ -320,6 +420,7 @@ fn main() -> Result<(), slint::PlatformError> {
                             b.set_secundario(sec);
                             b.set_texto_suave(suave);
                             b.set_contorno(cont);
+                            b.set_realce(realce);
                         }
                         for p in paneles.iter().filter_map(|p| p.upgrade()) {
                             p.set_superficie(sup);

@@ -13,9 +13,9 @@ texto      = "#ecdfe0"
 
 # Las partes de la barra, de arriba hacia abajo (CAE-50). "|" empuja lo que sigue al pie.
 # Se puede mover cada parte, cambiar el orden o sacarla de la lista para ocultarla.
-# Partes: logo, espacios, app (la app activa), bandeja
+# Partes: logo, espacios, tareas (las ventanas abiertas), app (la ventana activa), bandeja
 [barra]
-orden = ["logo", "espacios", "app", "|", "bandeja"]
+orden = ["logo", "espacios", "tareas", "app", "|", "bandeja"]
 
 # Los paneles salen como cajones de Stellaria (CAE-51). false = aparecen de una, sin animarse.
 [movimiento]

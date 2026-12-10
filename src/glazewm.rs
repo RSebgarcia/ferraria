@@ -68,9 +68,6 @@ impl GlazeWm {
                     e.monitores.push(Pantalla {
                         esquina: (x, y),
                         foco: tiene(w, &|c| c["hasFocus"] == true),
-                        ventana: activa(w)
-                            .and_then(|v| v["handle"].as_i64())
-                            .map(|h| h as isize),
                         espacio: nombre,
                     });
                 }
@@ -94,6 +91,11 @@ impl GlazeWm {
             "monitor_removed",
         ];
         loop {
+            // Sin GlazeWM no se lanza nada: alcanza con ver si su puerto contesta
+            if !abierto() {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                continue;
+            }
             let hijo = Command::new(&self.cli)
                 .args(["sub", "-e"])
                 .args(eventos)
@@ -108,6 +110,8 @@ impl GlazeWm {
                     }
                 }
                 let _ = h.wait();
+                // Se corto: que la barra se entere de que GlazeWM ya no esta
+                aviso();
             }
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
@@ -129,6 +133,12 @@ impl GlazeWm {
             .map_err(|e| format!("no pude correr GlazeWM: {e}"))?;
         Ok(String::from_utf8_lossy(&s.stdout).into_owned())
     }
+}
+
+/// Si GlazeWM esta abierto: atiende siempre en el puerto 6123.
+fn abierto() -> bool {
+    let dir = std::net::SocketAddr::from(([127, 0, 0, 1], 6123));
+    std::net::TcpStream::connect_timeout(&dir, std::time::Duration::from_millis(200)).is_ok()
 }
 
 /// Donde esta el valor de `initial_state: 'tiling'` (sin las comillas) y cual es.
@@ -163,18 +173,6 @@ pub struct Pantalla {
     pub espacio: String,
     /// Si el foco esta en este monitor.
     pub foco: bool,
-    /// La ventana activa de ese espacio (la que tiene o tuvo el foco ultima), si hay alguna.
-    pub ventana: Option<isize>,
-}
-
-/// La ventana activa de un contenedor: se sigue el orden de foco hacia adentro hasta una ventana.
-fn activa(c: &serde_json::Value) -> Option<&serde_json::Value> {
-    if c["type"] == "window" {
-        return Some(c);
-    }
-    let id = c["childFocusOrder"].as_array()?.first()?;
-    let hijo = c["children"].as_array()?.iter().find(|h| &h["id"] == id)?;
-    activa(hijo)
 }
 
 /// Si el contenedor o alguno de los de adentro cumple la condicion.
