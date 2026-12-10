@@ -121,6 +121,12 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
     true
 }
 
+/// La ventana nuestra con ese titulo (0 si no esta).
+pub fn ventana(titulo: &str) -> isize {
+    let t: Vec<u16> = titulo.encode_utf16().chain(Some(0)).collect();
+    unsafe { FindWindowW(null(), t.as_ptr()) as isize }
+}
+
 /// Muestra o esconde una ventana sin darle el foco (Slint la sigue dibujando igual).
 pub fn mostrar(titulo: &str, visible: bool) {
     let t: Vec<u16> = titulo.encode_utf16().chain(Some(0)).collect();

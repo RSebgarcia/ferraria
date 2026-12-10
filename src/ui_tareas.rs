@@ -31,24 +31,37 @@ const PIE: f32 = 10.0;
 
 /// Donde va el cajon de un monitor.
 #[derive(Clone, Copy)]
-struct Lugar {
-    m: Monitor,
+pub struct Lugar {
+    pub m: Monitor,
     barra: f32,
     borde: f32,
     radio: f32,
 }
 
 impl Lugar {
-    /// Al lado de la barra y centrado con el icono (`y`), sin salirse de la pantalla.
+    pub fn nuevo(m: Monitor, cfg: &Config) -> Lugar {
+        Lugar {
+            m,
+            barra: cfg.medidas.barra,
+            borde: cfg.medidas.borde,
+            radio: cfg.medidas.cajones,
+        }
+    }
+
     fn ubicar(&self, p: &PanelTareas, filas: usize, y: f32) {
+        let alto = CABECERA + filas as f32 * FILA + PIE;
+        self.poner(p.window(), ANCHO, alto, y);
+    }
+
+    /// Al lado de la barra y centrado con el icono (`y`), sin salirse de la pantalla.
+    pub fn poner(&self, w: &slint::Window, ancho: f32, alto: f32, y: f32) {
         let k = self.m.escala;
         let pantalla = self.m.alto as f32 / k;
         let (desde, hasta) = (self.borde + self.radio, pantalla - self.borde - self.radio);
-        let alto = (CABECERA + filas as f32 * FILA + PIE).min(hasta - desde);
+        let alto = alto.min(hasta - desde);
         let arriba = (y - alto / 2.0).min(hasta - alto).max(desde) - self.radio;
-        p.window()
-            .set_size(slint::LogicalSize::new(ANCHO, alto + 2.0 * self.radio));
-        p.window().set_position(slint::PhysicalPosition::new(
+        w.set_size(slint::LogicalSize::new(ancho, alto + 2.0 * self.radio));
+        w.set_position(slint::PhysicalPosition::new(
             self.m.x + ((self.barra + 2.0) * k).round() as i32,
             self.m.y + (arriba * k).round() as i32,
         ));
@@ -244,12 +257,7 @@ pub fn armar(
         p.set_texto(config::color(&cfg.colores.texto));
         p.set_radio(cfg.medidas.cajones);
         p.set_animar(cfg.movimiento.animaciones);
-        let lugar = Lugar {
-            m: *m,
-            barra: cfg.medidas.barra,
-            borde: cfg.medidas.borde,
-            radio: cfg.medidas.cajones,
-        };
+        let lugar = Lugar::nuevo(*m, cfg);
         lugar.ubicar(&p, 1, 0.0);
         p.show()?;
 
