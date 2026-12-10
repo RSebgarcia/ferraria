@@ -7,7 +7,10 @@ use crate::monitores::{self, Monitor};
 use crate::sistema::{self, Detalle, Mirada, Orden};
 use crate::sonido::{Nivel, Opcion};
 use crate::ui_tareas::Lugar;
-use crate::{apps, red, ventanas, AppMini, Barra, DatoMini, OpcionMini, PanelMini};
+use crate::{
+    apps, avisos, red, ventanas, AppMini, AvisoMini, Barra, DatoMini, GrupoAvisos, OpcionMini,
+    PanelMini,
+};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -149,6 +152,51 @@ pub fn pintar(p: &PanelMini, d: Detalle) {
     p.invoke_llego(tipo.into());
 }
 
+/// Las notificaciones, juntas por programa; primero el de la mas nueva.
+fn pintar_avisos(p: &PanelMini) {
+    let todos = avisos::lista();
+    p.set_avisos_cuantos(todos.len() as i32);
+    p.set_no_molestar(avisos::no_molestar());
+    let mut grupos: Vec<(apps::App, Vec<AvisoMini>)> = Vec::new();
+    let ahora = avisos::ahora();
+    for a in todos {
+        let fila = AvisoMini {
+            id: a.hora.to_string().into(),
+            titulo: a.titulo.into(),
+            cuerpo: a.cuerpo.into(),
+            hace: avisos::hace(a.hora, ahora).into(),
+        };
+        match grupos.iter_mut().find(|(g, _)| g.clave == a.app.clave) {
+            Some((_, v)) => v.push(fila),
+            None => grupos.push((a.app, vec![fila])),
+        }
+    }
+    let grupos: Vec<GrupoAvisos> = grupos
+        .into_iter()
+        .map(|(a, mut v)| GrupoAvisos {
+            cuantos: v.len() as i32,
+            avisos: {
+                v.truncate(5);
+                ModelRc::new(VecModel::from(v))
+            },
+            app: a.clave.into(),
+            nombre: a.nombre.into(),
+            icono: a.icono.map(Image::from_rgba8).unwrap_or_default(),
+        })
+        .collect();
+    p.set_avisos(ModelRc::new(VecModel::from(grupos)));
+}
+
+/// Cambiaron las notificaciones: si un panel las esta mostrando, se actualiza.
+pub fn repintar_avisos(paneles: &[Weak<PanelMini>]) {
+    for p in paneles.iter().filter_map(|p| p.upgrade()) {
+        if p.get_abierto() && p.get_tipo() == "avisos" {
+            avisos::marcar_vistos();
+            pintar_avisos(&p);
+        }
+    }
+}
+
 fn aparatos(lista: Vec<Opcion>, entrada: bool) -> Vec<OpcionMini> {
     lista
         .into_iter()
@@ -263,6 +311,15 @@ impl Mini {
             "volumen" => Mirada::Sonido,
             "red" => Mirada::Red,
             "teclado" => Mirada::Teclado,
+            "avisos" => {
+                avisos::marcar_vistos();
+                if let Some(p) = self.panel.upgrade() {
+                    p.set_pantalla(self.lugar.m.alto as f32 / self.lugar.m.escala);
+                    pintar_avisos(&p);
+                }
+                let _ = self.tx.send(Orden::Mirar(None));
+                return self.llego("avisos");
+            }
             _ => {
                 let _ = self.tx.send(Orden::Mirar(None));
                 return self.pedir_ventana();
@@ -418,6 +475,29 @@ pub fn conectar(
                 _ => "ms-settings:regionlanguage",
             });
             m.cerrar();
+        });
+
+        let (m, t) = (mini.clone(), tx.clone());
+        p.on_aviso_descartar(move |id| {
+            // Sin id, todas
+            avisos::descartar(id.parse().ok());
+            let _ = t.send(Orden::Avisos);
+            if let Some(p) = m.panel.upgrade() {
+                pintar_avisos(&p);
+            }
+        });
+        let m = mini.clone();
+        p.on_aviso_abrir(move |app| {
+            sistema::abrir(&format!(r"shell:AppsFolder\{app}"));
+            m.cerrar();
+        });
+        let (m, t) = (mini.clone(), tx.clone());
+        p.on_alternar_no_molestar(move || {
+            avisos::poner_no_molestar(!avisos::no_molestar());
+            let _ = t.send(Orden::Avisos);
+            if let Some(p) = m.panel.upgrade() {
+                p.set_no_molestar(avisos::no_molestar());
+            }
         });
 
         let t = tx.clone();

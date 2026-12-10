@@ -12,6 +12,11 @@ pub struct Estado {
     /// Hasta cuando se vieron las notificaciones (CAE-53), en la hora de Windows (100 ns desde 1601).
     #[serde(default)]
     pub avisos_vistos: i64,
+    /// Las que se descartaron del historial (CAE-55), por la hora en que llegaron.
+    #[serde(default)]
+    pub avisos_descartados: Vec<i64>,
+    #[serde(default)]
+    pub no_molestar: bool,
 }
 
 fn ruta() -> PathBuf {

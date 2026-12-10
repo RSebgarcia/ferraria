@@ -2,11 +2,13 @@
 #![windows_subsystem = "windows"]
 
 mod apps;
+mod avisos;
 mod bandeja;
 mod clima;
 mod config;
 mod estado;
 mod glazewm;
+mod medios;
 mod miniatura;
 mod monitores;
 mod pestanas;
@@ -16,6 +18,7 @@ mod sonido;
 mod teclado;
 mod tema;
 mod ui_arrastre;
+mod ui_avisos;
 mod ui_bandeja;
 mod ui_estado;
 mod ui_mini;
@@ -526,7 +529,14 @@ fn main() -> Result<(), slint::PlatformError> {
     )?;
 
     // Reloj, clima, estado y apagado (CAE-53), con sus minipaneles (CAE-54)
-    let minis = ui_estado::armar(&barras, &bandeja, &mons, &cfg, &activas)?;
+    let (minis, a_sistema) = ui_estado::armar(&barras, &bandeja, &mons, &cfg, &activas)?;
+
+    // Isla y avisos (CAE-55); el historial es otro minipanel
+    let con_avisos: Vec<_> = minis.iter().map(|m| m.as_weak()).collect();
+    let (isla, tostadas) = ui_avisos::armar(&mons, &cfg, move || {
+        ui_mini::repintar_avisos(&con_avisos);
+        let _ = a_sistema.send(sistema::Orden::Avisos);
+    })?;
 
     // Colores Material You (CAE-49): un hilo mira cada 3 s si cambio el fondo o el tema y, si
     // cambio, calcula la paleta nueva y la aplica a todas las ventanas.
@@ -556,6 +566,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     let (alerta, terciario) = (p.de("error"), p.de("tertiary"));
                     color_texto.store(empacar(suave), Ordering::Relaxed);
                     let (minis, flota) = (minis.clone(), flota.clone());
+                    let (isla, tostadas) = (isla.clone(), tostadas.clone());
                     let (marcos, barras, paneles, globos, listas) = (
                         marcos.clone(),
                         barras.clone(),
@@ -589,13 +600,15 @@ fn main() -> Result<(), slint::PlatformError> {
                             g.set_primario(pri);
                             g.set_texto(txt);
                         }
-                        // La miniatura del arrastre usa los mismos colores que los minipaneles
-                        let (minis, flota): (Vec<_>, _) = (
-                            minis.iter().filter_map(|m| m.upgrade()).collect(),
-                            flota.upgrade(),
-                        );
-                        let tintas = minis.iter().map(|m| m.global::<TintaMini>());
-                        for t in tintas.chain(flota.iter().map(|f| f.global::<TintaMini>())) {
+                        // La miniatura del arrastre, la isla y los avisos usan los colores de los minipaneles
+                        let minis: Vec<_> = minis.iter().filter_map(|m| m.upgrade()).collect();
+                        let (flota, isla, tostadas) =
+                            (flota.upgrade(), isla.upgrade(), tostadas.upgrade());
+                        let tintas = (minis.iter().map(|m| m.global::<TintaMini>()))
+                            .chain(flota.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(isla.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(tostadas.iter().map(|v| v.global::<TintaMini>()));
+                        for t in tintas {
                             t.set_superficie(sup);
                             t.set_contenedor(con);
                             t.set_contenedor_alto(p.de("surfaceContainerHigh"));
@@ -609,6 +622,10 @@ fn main() -> Result<(), slint::PlatformError> {
                             t.set_sobre_alerta(p.de("onErrorContainer"));
                             t.set_texto(txt);
                             t.set_texto_suave(suave);
+                            t.set_contenedor_primario(p.de("primaryContainer"));
+                            t.set_sobre_contenedor_primario(p.de("onPrimaryContainer"));
+                            t.set_contenedor_terciario(p.de("tertiaryContainer"));
+                            t.set_contorno(p.de("outline"));
                         }
                         for l in listas.iter().filter_map(|l| l.upgrade()) {
                             l.set_superficie(sup);
@@ -646,6 +663,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 ok += 1;
             }
         }
+        monitores::ubicar(ui_avisos::ISLA, Capa::Arriba);
+        monitores::mostrar(ui_avisos::ISLA, false);
+        monitores::ubicar(ui_avisos::AVISOS, Capa::Aire);
+        monitores::mostrar(ui_avisos::AVISOS, false);
         monitores::ubicar(ui_arrastre::TITULO, Capa::Arriba);
         monitores::mostrar(ui_arrastre::TITULO, false);
         let mut linea = format!(

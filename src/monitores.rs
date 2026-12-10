@@ -10,9 +10,10 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetCursorPos, GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_BOTTOM, HWND_TOPMOST, LWA_ALPHA, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WINDOWPOS,
+    FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
+    GetWindowRect, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    GWL_EXSTYLE, HWND_BOTTOM, HWND_TOPMOST, LWA_ALPHA, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WINDOWPOS,
     WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TRANSPARENT,
 };
@@ -71,6 +72,8 @@ pub fn lista() -> Vec<Monitor> {
 pub enum Capa {
     /// Siempre arriba (la barra).
     Arriba,
+    /// Siempre arriba, pero los clics la atraviesan (los avisos, CAE-55).
+    Aire,
     /// Detras de todas las ventanas y sin atrapar clics (el marco).
     Fondo,
 }
@@ -88,7 +91,7 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
         let mut ex = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
             | (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) as isize)
             & !(WS_EX_APPWINDOW as isize);
-        if capa == Capa::Fondo {
+        if capa != Capa::Arriba {
             // Los clics la atraviesan (si no, tapa el clic derecho del escritorio) y nunca toma el foco
             ex |= (WS_EX_LAYERED | WS_EX_TRANSPARENT) as isize;
         }
@@ -100,7 +103,7 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
             SetWindowSubclass(hwnd, Some(siempre_al_fondo), 1, 0);
         }
         // Recien con la ventana visible se la manda a su capa: si se la muestra despues, Windows la sube.
-        if capa == Capa::Fondo {
+        if capa != Capa::Arriba {
             // Una ventana "layered" no se ve hasta que se le da opacidad
             SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
         }
@@ -119,6 +122,27 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
         );
     }
     true
+}
+
+/// Si la ventana activa ocupa ese monitor entero, sin el marco: un juego o un video (CAE-55).
+pub fn tapado(m: &Monitor) -> bool {
+    unsafe {
+        let h = GetForegroundWindow();
+        let mut r: RECT = zeroed();
+        if h.is_null() || GetWindowRect(h, &mut r) == 0 {
+            return false;
+        }
+        // El escritorio tambien ocupa todo
+        let mut c = [0u16; 32];
+        let n = GetClassNameW(h, c.as_mut_ptr(), c.len() as i32).max(0) as usize;
+        let clase = String::from_utf16_lossy(&c[..n]);
+        // Con 2 px de tolerancia: Edge deja un video en 1079 de 1080
+        r.left <= m.x + 2
+            && r.top <= m.y + 2
+            && r.right >= m.x + m.ancho - 2
+            && r.bottom >= m.y + m.alto - 2
+            && !["Progman", "WorkerW"].contains(&clase.as_str())
+    }
 }
 
 /// La ventana nuestra con ese titulo (0 si no esta).

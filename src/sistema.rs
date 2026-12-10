@@ -2,9 +2,12 @@
 //! red y notificaciones. Un solo hilo lee todo, y solo lo que la barra muestra; avisa cuando algo cambio.
 //! El volumen no se consulta a cada rato: Windows avisa cada cambio.
 
-use crate::red::{self, Tipo};
+use crate::avisos;
+use crate::config::Avisos;
+use crate::red::{self, Tipo as Conexion};
 use crate::sonido::{self, Nivel, Sonido};
 use crate::teclado;
+use crate::ui_avisos::{avisar, Tipo};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use windows::Devices::Radios::{Radio, RadioKind, RadioState};
@@ -12,14 +15,10 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED,
 };
 use windows::Win32::UI::Shell::{IShellDispatch, Shell};
-use windows::UI::Notifications::Management::{
-    UserNotificationListener, UserNotificationListenerAccessStatus,
-};
-use windows::UI::Notifications::NotificationKinds;
 use windows_sys::Win32::Foundation::SYSTEMTIME;
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CAPITAL};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CAPITAL, VK_NUMLOCK};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -93,36 +92,36 @@ pub enum Orden {
     Elegir(String),
     /// Se abrio un minipanel en ese monitor; None = se cerro
     Mirar(Option<(usize, Mirada)>),
-    /// Las notificaciones de hasta ahora ya se vieron
-    AvisosVistos,
+    /// Cambiaron las notificaciones o No molestar: mirar ya
+    Avisos,
 }
 
 /// Arranca el hilo. `partes` son los iconos de estado que se muestran, en orden.
 pub fn arrancar(
     partes: Vec<String>,
     segundos: bool,
+    cfg: Avisos,
     pintar: impl Fn(Vista) + Send + 'static,
 ) -> Sender<Orden> {
     let (tx, rx) = channel();
-    let avisos = tx.clone();
+    let para_sonido = tx.clone();
     std::thread::spawn(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
         let tiene = |p: &str| partes.iter().any(|x| x == p);
-        let mut sonido = (tiene("volumen") || tiene("microfono")).then(|| Sonido::nuevo(avisos));
+        let mut sonido =
+            (tiene("volumen") || tiene("microfono")).then(|| Sonido::nuevo(para_sonido));
         let mut vista = Vista::default();
         let mut layout = 0;
         let mut mirando: Option<(usize, Mirada)> = None;
         let mut medidor = red::Medidor::default();
-        let (mut red, mut bateria, mut bluetooth, mut sin_ver) = (
-            item("red", "\u{e1da}", "Offline".into()),
-            None,
-            None,
-            item("avisos", "\u{e7f4}", "Notifications".into()),
-        );
-        let mut vistos = crate::estado::leer().avisos_vistos;
-        let mut cada = [None::<Instant>; 4];
+        let (mut red, mut bateria, mut bluetooth) =
+            (item("red", "\u{e1da}", "Offline".into()), None, None);
+        // Al arrancar se acomoda todo de a poco: hasta los 5 segundos no se avisa nada
+        let inicio = Instant::now();
+        let mut antes = Vigilado::default();
+        let mut cada = [None::<Instant>; 3];
         // true si ya paso ese tiempo desde la ultima vez (o es la primera)
         let mut toca = |i: usize, s: u64| {
             let si = cada[i].is_none_or(|t| t.elapsed() >= Duration::from_secs(s));
@@ -141,12 +140,25 @@ pub fn arrancar(
             if tiene("bluetooth") && toca(2, 15) {
                 bluetooth = leer_bluetooth();
             }
-            if tiene("avisos") && toca(3, 5) {
-                sin_ver = leer_avisos(vistos);
-            }
             // Las consolas no informan su distribucion: queda la ultima conocida
             if let Some(l) = teclado::actual() {
                 layout = l;
+            }
+            let vigilado = Vigilado {
+                salida: sonido.as_ref().and_then(|s| s.cual(true)),
+                entrada: sonido.as_ref().and_then(|s| s.cual(false)),
+                layout,
+                mayus: prendida(VK_CAPITAL),
+                numeros: prendida(VK_NUMLOCK),
+                bateria: carga(),
+            };
+            if vigilado != antes {
+                if inicio.elapsed() > Duration::from_secs(5) {
+                    for (i, t, m, tipo) in cambios(&antes, &vigilado, &cfg) {
+                        avisar(i, &t, &m, tipo);
+                    }
+                }
+                antes = vigilado;
             }
             let t = ahora();
             let nueva = Vista {
@@ -164,7 +176,7 @@ pub fn arrancar(
                         Some(match p.as_str() {
                             "teclado" => item_teclado(&teclado::idioma(layout)),
                             "mayus" => Item {
-                                visible: unsafe { GetKeyState(VK_CAPITAL as i32) } & 1 != 0,
+                                visible: antes.mayus,
                                 ..item("mayus", "\u{f7de}", "Caps Lock is on".into())
                             },
                             "microfono" => microfono(sonido.as_ref()?.leer(false)),
@@ -172,7 +184,7 @@ pub fn arrancar(
                             "bluetooth" => bluetooth.clone().unwrap_or_else(|| falta(p)),
                             "bateria" => bateria.clone().unwrap_or_else(|| falta(p)),
                             "red" => red.clone(),
-                            "avisos" => sin_ver.clone(),
+                            "avisos" => campana(avisos::cuenta(), avisos::no_molestar()),
                             _ => return None,
                         })
                     })
@@ -198,11 +210,8 @@ pub fn arrancar(
             // Todas las que haya juntas: al arrastrar un deslizador llegan muchas
             while let Some(o) = orden {
                 match o {
-                    Orden::AvisosVistos => {
-                        vistos = ahora_universal();
-                        crate::estado::cambiar(|e| e.avisos_vistos = vistos);
-                        sin_ver = leer_avisos(vistos);
-                    }
+                    // Con volver a mirar alcanza
+                    Orden::Avisos => {}
                     Orden::Mirar(m) => {
                         mirando = m;
                         medidor.soltar();
@@ -350,9 +359,9 @@ fn microfono(n: Option<Nivel>) -> Item {
 fn leer_red() -> Item {
     match red::leer() {
         None => item("red", "\u{e1da}", "Offline".into()),
-        Some((Tipo::Vpn, _)) => item("red", "\u{e62f}", "VPN connected".into()),
-        Some((Tipo::Cable, _)) => item("red", "\u{eb2f}", "Ethernet connected".into()),
-        Some((Tipo::Wifi(b), n)) => item("red", wifi(b), format!("Wi-Fi: {n}")),
+        Some((Conexion::Vpn, _)) => item("red", "\u{e62f}", "VPN connected".into()),
+        Some((Conexion::Cable, _)) => item("red", "\u{eb2f}", "Ethernet connected".into()),
+        Some((Conexion::Wifi(b), n)) => item("red", wifi(b), format!("Wi-Fi: {n}")),
     }
 }
 
@@ -382,7 +391,7 @@ fn leer_bluetooth() -> Option<Item> {
     })
 }
 
-fn leer_bateria() -> Option<Item> {
+fn estado_de_bateria() -> Option<SYSTEM_POWER_STATUS> {
     let mut s: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
     // 128 = no hay bateria; 255 = no se sabe
     if unsafe { GetSystemPowerStatus(&mut s) } == 0
@@ -391,6 +400,16 @@ fn leer_bateria() -> Option<Item> {
     {
         return None;
     }
+    Some(s)
+}
+
+/// El porcentaje y si esta enchufada.
+fn carga() -> Option<(usize, bool)> {
+    estado_de_bateria().map(|s| (s.BatteryLifePercent as usize, s.ACLineStatus == 1))
+}
+
+fn leer_bateria() -> Option<Item> {
+    let s = estado_de_bateria()?;
     Some(bateria(
         s.BatteryLifePercent as usize,
         s.BatteryFlag & 8 != 0,
@@ -438,43 +457,105 @@ fn bateria(por: usize, cargando: bool, minutos: Option<u32>) -> Item {
 
 // --- Notificaciones ---
 
-/// La hora de ahora como la de las notificaciones: pasos de 100 ns desde 1601.
-fn ahora_universal() -> i64 {
-    let d = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
-    d.as_nanos() as i64 / 100 + 116_444_736_000_000_000
-}
-
-/// Las del centro de notificaciones de Windows. Solo se cuentan: no se lee lo que dicen.
-fn leer_avisos(vistos: i64) -> Item {
-    let horas = || -> windows::core::Result<Vec<i64>> {
-        let l = UserNotificationListener::Current()?;
-        if l.GetAccessStatus()? != UserNotificationListenerAccessStatus::Allowed {
-            return Ok(Vec::new());
-        }
-        let lista = l.GetNotificationsAsync(NotificationKinds::Toast)?.join()?;
-        lista
-            .into_iter()
-            .map(|n| Ok(n.CreationTime()?.UniversalTime))
-            .collect()
+/// La campana, como en Stellaria. Lo que dicen las notificaciones esta en `avisos`.
+fn campana((nuevas, todas): (usize, usize), callada: bool) -> Item {
+    let icono = match () {
+        _ if callada => "\u{e7f8}",    // notifications_paused
+        _ if nuevas > 0 => "\u{f4fe}", // notifications_unread
+        _ => "\u{e7f4}",
     };
-    let nuevas = horas()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|&h| h > vistos)
-        .count();
-    if nuevas == 0 {
-        return item("avisos", "\u{e7f4}", "Notifications".into());
+    let mut ayuda = match nuevas {
+        0 => "Notifications".to_string(),
+        n => format!("Notifications ({n} unread)"),
+    };
+    if callada {
+        ayuda += " · Do not disturb";
     }
     Item {
         contador: nuevas,
-        ..item(
-            "avisos",
-            "\u{f4fe}",
-            format!("Notifications ({nuevas} unread)"),
-        )
+        tono: if callada || todas == 0 {
+            Tono::Suave
+        } else {
+            Tono::Normal
+        },
+        ..item("avisos", icono, ayuda)
     }
+}
+
+// --- Avisos de cambios (CAE-55) ---
+
+/// Lo que se vigila para avisar cuando cambia.
+#[derive(Clone, PartialEq, Default)]
+struct Vigilado {
+    /// Id y nombre
+    salida: Option<(String, String)>,
+    entrada: Option<(String, String)>,
+    layout: isize,
+    mayus: bool,
+    numeros: bool,
+    /// Porcentaje y si esta enchufada
+    bateria: Option<(usize, bool)>,
+}
+
+/// Icono, titulo, detalle y tipo.
+type Dicho = (&'static str, String, String, Tipo);
+
+/// Que hay para avisar entre una lectura y la siguiente.
+fn cambios(a: &Vigilado, b: &Vigilado, cfg: &Avisos) -> Vec<Dicho> {
+    let mut v: Vec<Dicho> = Vec::new();
+    if cfg.sistema {
+        let mut dice = |i, t: &str, m: &str| v.push((i, t.to_string(), m.to_string(), Tipo::Comun));
+        // Solo si habia uno y hay otro: desenchufar el unico no es un cambio
+        let otro = |a: &Option<(String, String)>, b: &Option<(String, String)>| match (a, b) {
+            (Some(a), Some(b)) if a.0 != b.0 => Some(b.1.clone()),
+            _ => None,
+        };
+        if let Some(n) = otro(&a.salida, &b.salida) {
+            dice("\u{e32d}", "Audio output", &n);
+        }
+        if let Some(n) = otro(&a.entrada, &b.entrada) {
+            dice("\u{e029}", "Audio input", &n);
+        }
+        if a.layout != b.layout && a.layout != 0 {
+            let n = teclado::nombre_completo(b.layout);
+            dice("\u{e312}", "Keyboard layout", &n);
+        }
+        if a.mayus != b.mayus {
+            let t = ["Caps Lock off", "Caps Lock on"][b.mayus as usize];
+            dice("\u{e318}", t, "");
+        }
+        if a.numeros != b.numeros {
+            let t = ["Num Lock off", "Num Lock on"][b.numeros as usize];
+            dice("\u{e0bc}", t, "");
+        }
+        if let (Some((_, antes)), Some((por, ahora))) = (a.bateria, b.bateria) {
+            if antes != ahora {
+                let (i, t) = if ahora {
+                    ("\u{e63c}", "Charger plugged in")
+                } else {
+                    ("\u{e646}", "Charger unplugged")
+                };
+                dice(i, t, &format!("{por} %"));
+            }
+        }
+    }
+    if let (true, Some((antes, _)), Some((por, false))) = (cfg.bateria, a.bateria, b.bateria) {
+        // El mas bajo que se haya cruzado
+        if let Some(n) = [5, 10, 20].into_iter().find(|&n| antes > n && por <= n) {
+            let (t, tipo) = if n == 5 {
+                ("Very low battery", Tipo::Urgente)
+            } else {
+                ("Low battery", Tipo::Alerta)
+            };
+            let m = format!("Only {por} % left, plug in the charger");
+            v.push(("\u{e19c}", t.to_string(), m, tipo));
+        }
+    }
+    v
+}
+
+fn prendida(tecla: u16) -> bool {
+    unsafe { GetKeyState(tecla as i32) & 1 != 0 }
 }
 
 // --- Abrir cosas de Windows ---
@@ -534,6 +615,43 @@ mod tests {
         assert!(bateria(50, false, Some(125))
             .ayuda
             .ends_with("2 h 05 min left"));
+    }
+
+    #[test]
+    fn campana_callada_y_sin_ver() {
+        assert_eq!(campana((2, 3), false).icono, "\u{f4fe}");
+        assert_eq!(campana((2, 3), true).icono, "\u{e7f8}");
+        assert_eq!(campana((2, 3), true).contador, 2);
+        assert_eq!(campana((0, 3), false).ayuda, "Notifications");
+    }
+
+    #[test]
+    fn avisa_bateria_y_cargador() {
+        let con = |p, e| Vigilado {
+            bateria: Some((p, e)),
+            ..Default::default()
+        };
+        let dice = |a, b| -> Vec<String> {
+            let v = cambios(&a, &b, &Avisos::default());
+            v.into_iter().map(|d| d.1).collect()
+        };
+        assert_eq!(dice(con(21, false), con(20, false)), ["Low battery"]);
+        assert!(dice(con(20, false), con(19, false)).is_empty());
+        assert_eq!(dice(con(6, false), con(5, false)), ["Very low battery"]);
+        assert!(dice(con(21, true), con(20, true)).is_empty());
+        assert_eq!(dice(con(50, false), con(50, true)), ["Charger plugged in"]);
+        assert!(dice(Vigilado::default(), con(4, false)).is_empty());
+    }
+
+    #[test]
+    fn avisa_el_cambio_de_salida() {
+        let con = |s: &str| Vigilado {
+            salida: Some((s.into(), format!("Parlante {s}"))),
+            ..Default::default()
+        };
+        let v = cambios(&con("a"), &con("b"), &Avisos::default());
+        assert_eq!((v.len(), v[0].2.as_str()), (1, "Parlante b"));
+        assert!(cambios(&Vigilado::default(), &con("b"), &Avisos::default()).is_empty());
     }
 
     #[test]

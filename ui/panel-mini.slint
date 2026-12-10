@@ -16,6 +16,10 @@ export global TintaMini {
     in property <color> sobre-realce: #ffdada;      // onSecondaryContainer
     in property <color> alerta: #93000a;            // errorContainer
     in property <color> sobre-alerta: #ffdad6;      // onErrorContainer
+    in property <color> contenedor-primario: #733335;        // primaryContainer
+    in property <color> sobre-contenedor-primario: #ffdada;  // onPrimaryContainer
+    in property <color> contenedor-terciario: #5c421a;       // tertiaryContainer
+    in property <color> contorno: #9f8c8d;          // outline
     in property <color> texto: #ecdfe0;             // onSurface
     in property <color> texto-suave: #d7c1c2;       // onSurfaceVariant
 }
@@ -36,6 +40,22 @@ export struct AppMini {
     icono: image,
     volumen: int,
     mudo: bool,
+}
+
+export struct AvisoMini {
+    id: string,
+    titulo: string,
+    cuerpo: string,
+    hace: string,
+}
+
+// Las notificaciones de un programa; `avisos` trae hasta 5 de las `cuantos` que tiene
+export struct GrupoAvisos {
+    app: string,
+    nombre: string,
+    icono: image,
+    cuantos: int,
+    avisos: [AvisoMini],
 }
 
 export struct DatoMini {
@@ -259,9 +279,11 @@ export component PanelMini inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
     in property <length> radio: 25px;
-    // "volumen", "red", "teclado" o "ventana"
+    // "volumen", "red", "teclado", "ventana" o "avisos"
     in property <string> tipo: "volumen";
     out property <length> ancho: tipo == "volumen" ? 364px : tipo == "red" ? 344px : tipo == "teclado" ? 324px : 392px;
+    // El alto del monitor: la lista de notificaciones ocupa hasta el 62 %
+    in property <length> pantalla: 1080px;
     // Lo que mide el contenido; el programa ajusta la ventana
     out property <length> alto: caja.preferred-height;
     callback alto-cambio();
@@ -301,6 +323,15 @@ export component PanelMini inherits Window {
     // Teclado
     in property <[OpcionMini]> teclados;
     callback elegir-teclado(string);
+
+    // Notificaciones
+    in property <[GrupoAvisos]> avisos;
+    in property <int> avisos-cuantos;
+    in property <bool> no-molestar;
+    // "" = todas
+    callback aviso-descartar(string);
+    callback aviso-abrir(string);
+    callback alternar-no-molestar();
 
     // Ventana: la vista previa la dibuja Windows encima de este recuadro
     in property <string> ventana-titulo;
@@ -571,6 +602,219 @@ export component PanelMini inherits Window {
                             texto: "Language and keyboard";
                             clic => {
                                 root.ajustes();
+                            }
+                        }
+                    }
+
+                    if tipo == "avisos": VerticalLayout {
+                        spacing: 10px;
+                        Rectangle {
+                            height: 82px;
+                            border-radius: 24px;
+                            background: @linear-gradient(120deg, TintaMini.contenedor-primario 0%, TintaMini.contenedor-alto 55%, TintaMini.contenedor-terciario 130%);
+                            clip: true;
+                            Image {
+                                x: parent.width - 160px;
+                                y: -70px;
+                                width: 220px;
+                                height: 220px;
+                                source: @image-url("formas/flor.png");
+                                colorize: TintaMini.primario;
+                                opacity: 0.1;
+                            }
+                            Image {
+                                x: 16px;
+                                width: 54px;
+                                height: 54px;
+                                source: @image-url("formas/galleta.png");
+                                colorize: TintaMini.primario;
+                            }
+                            Simbolo {
+                                x: 16px;
+                                width: 54px;
+                                text: no-molestar ? "\u{e7f8}" : "\u{e7f4}";
+                                font-size: 26px;
+                                color: TintaMini.sobre-primario;
+                            }
+                            Text {
+                                x: 84px;
+                                y: 20px;
+                                text: "Notifications";
+                                font-size: 18px;
+                                font-weight: 500;
+                                color: TintaMini.texto;
+                            }
+                            Text {
+                                x: 84px;
+                                y: 45px;
+                                text: avisos-cuantos == 0 ? "All quiet" : avisos-cuantos == 1 ? "1 notification" : avisos-cuantos + " notifications";
+                                font-size: 12.5px;
+                                color: TintaMini.texto-suave;
+                            }
+                        }
+                        if avisos-cuantos == 0: Rectangle {
+                            height: 52px;
+                            border-radius: 20px;
+                            background: TintaMini.contenedor;
+                            Simbolo {
+                                x: 12px;
+                                width: 24px;
+                                text: "\u{e7f8}";
+                                font-size: 22px;
+                                color: TintaMini.primario;
+                            }
+                            Text {
+                                x: 48px;
+                                text: "No notifications for now";
+                                font-size: 13px;
+                                color: TintaMini.texto-suave;
+                            }
+                        }
+                        // Si son muchas, se desplaza con la rueda
+                        if avisos-cuantos > 0: Flickable {
+                            height: min(lista-avisos.preferred-height, pantalla * 0.62);
+                            interactive: false;
+                            content-width: self.width;
+                            content-height: lista-avisos.preferred-height;
+                            lista-avisos := VerticalLayout {
+                                width: root.ancho - 32px;
+                                spacing: 12px;
+                                for g in avisos: Rectangle {
+                                    border-radius: 20px;
+                                    background: TintaMini.contenedor;
+                                    VerticalLayout {
+                                        padding: 8px;
+                                        spacing: 4px;
+                                        Rectangle {
+                                            height: 34px;
+                                            Rectangle {
+                                                x: 4px;
+                                                y: 2px;
+                                                width: 28px;
+                                                height: 28px;
+                                                border-radius: 14px;
+                                                background: TintaMini.realce;
+                                                Image {
+                                                    width: 18px;
+                                                    height: 18px;
+                                                    source: g.icono;
+                                                }
+                                                if g.icono.width == 0: Simbolo {
+                                                    text: "\u{e5c3}";  // apps
+                                                    font-size: 17px;
+                                                    color: TintaMini.sobre-realce;
+                                                }
+                                            }
+                                            Text {
+                                                x: 42px;
+                                                y: 0px;
+                                                width: parent.width - 84px;
+                                                height: 32px;
+                                                text: g.nombre;
+                                                font-size: 12.5px;
+                                                font-weight: 600;
+                                                color: TintaMini.texto;
+                                                overflow: elide;
+                                                vertical-alignment: center;
+                                            }
+                                            if g.cuantos > 1: Rectangle {
+                                                x: parent.width - 32px;
+                                                y: 7px;
+                                                width: 28px;
+                                                height: 18px;
+                                                border-radius: 9px;
+                                                background: TintaMini.realce;
+                                                Text {
+                                                    text: g.cuantos;
+                                                    font-size: 11px;
+                                                    color: TintaMini.sobre-realce;
+                                                }
+                                            }
+                                        }
+                                        for a in g.avisos: Rectangle {
+                                            border-radius: 14px;
+                                            background: TintaMini.contenedor-alto;
+                                            Rectangle {
+                                                border-radius: 14px;
+                                                background: TintaMini.texto.transparentize(toque-v.pressed ? 0.86 : toque-v.has-hover ? 0.92 : 1);
+                                                animate background { duration: 200ms; }
+                                            }
+                                            // Clic: abrir el programa
+                                            toque-v := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => {
+                                                    root.aviso-abrir(g.app);
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                width: root.ancho - 48px;
+                                                padding-left: 12px;
+                                                padding-right: 42px;
+                                                padding-top: 10px;
+                                                padding-bottom: 10px;
+                                                spacing: 2px;
+                                                Text {
+                                                    text: a.titulo;
+                                                    font-size: 13px;
+                                                    font-weight: 600;
+                                                    color: TintaMini.texto;
+                                                    overflow: elide;
+                                                }
+                                                if a.cuerpo != "": Text {
+                                                    text: a.cuerpo;
+                                                    font-size: 12px;
+                                                    color: TintaMini.texto-suave;
+                                                    wrap: word-wrap;
+                                                    overflow: elide;
+                                                    height: min(47px, self.preferred-height);
+                                                }
+                                                Text {
+                                                    text: a.hace;
+                                                    font-size: 11px;
+                                                    color: TintaMini.contorno;
+                                                }
+                                            }
+                                            Rectangle {
+                                                x: parent.width - 34px;
+                                                y: 8px;
+                                                width: 26px;
+                                                height: 26px;
+                                                border-radius: 13px;
+                                                background: TintaMini.texto.transparentize(toque-x.pressed ? 0.8 : toque-x.has-hover ? 0.88 : 1);
+                                                Simbolo {
+                                                    text: "\u{e5cd}";
+                                                    font-size: 16px;
+                                                    color: TintaMini.texto-suave;
+                                                }
+                                                toque-x := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => {
+                                                        root.aviso-descartar(a.id);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Boton {
+                                icono: no-molestar ? "\u{e644}" : "\u{e643}";
+                                texto: "Do not disturb";
+                                fondo: no-molestar ? TintaMini.primario : TintaMini.realce;
+                                tinta: no-molestar ? TintaMini.sobre-primario : TintaMini.sobre-realce;
+                                clic => {
+                                    root.alternar-no-molestar();
+                                }
+                            }
+                            if avisos-cuantos > 0: Boton {
+                                icono: "\u{e0b8}";
+                                texto: "Clear all";
+                                clic => {
+                                    root.aviso-descartar("");
+                                }
                             }
                         }
                     }

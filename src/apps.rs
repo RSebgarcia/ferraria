@@ -6,12 +6,18 @@ use std::collections::HashMap;
 use std::mem::zeroed;
 use std::ptr::null_mut;
 use std::sync::Mutex;
+use windows::core::{Interface, HSTRING};
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
+use windows::Win32::UI::Shell::{
+    IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY,
+    SIIGBF_ICONONLY,
+};
 use windows_sys::Win32::Foundation::{CloseHandle, HWND};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, BITMAPINFO,
-    BITMAPINFOHEADER, DIB_RGB_COLORS,
+    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDIBits, SelectObject,
+    BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -27,6 +33,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 /// Lado del icono en pixeles (se dibuja a 22 px logicos en la barra).
 const LADO: u32 = 32;
+/// El de las apps en las notificaciones: en la isla va a 40 px logicos.
+const LADO_APP: u32 = 48;
 
 /// Los navegadores de los que se sabe leer las pestanas (los de la familia de Chrome).
 const NAVEGADORES: [&str; 5] = ["msedge", "chrome", "brave", "vivaldi", "chromium"];
@@ -104,6 +112,66 @@ pub fn de_ruta(ruta: &str) -> Option<App> {
     };
     cache.insert(ruta.to_string(), app.clone());
     Some(app)
+}
+
+/// Una app por su identidad, como la conoce el menu Inicio (CAE-55). Si no esta ahi, queda sin nombre.
+pub fn de_identidad(id: &str) -> App {
+    let clave = format!("inicio:{id}");
+    let sabida = || CACHE.lock().ok()?.as_ref()?.get(&clave).cloned();
+    if let Some(a) = sabida() {
+        return a;
+    }
+    let mut app = App {
+        clave: id.to_string(),
+        nombre: String::new(),
+        icono: None,
+        navegador: false,
+    };
+    let ruta = HSTRING::from(format!(r"shell:AppsFolder\{id}"));
+    if let Ok(i) = unsafe { SHCreateItemFromParsingName::<_, _, IShellItem>(&ruta, None) } {
+        unsafe {
+            if let Ok(n) = i.GetDisplayName(SIGDN_NORMALDISPLAY) {
+                app.nombre = n.to_string().unwrap_or_default();
+                CoTaskMemFree(Some(n.0 as *const _));
+            }
+        }
+        app.icono = imagen(&i);
+    }
+    if let Ok(mut c) = CACHE.lock() {
+        c.get_or_insert_with(HashMap::new)
+            .insert(clave, app.clone());
+    }
+    app
+}
+
+/// La imagen que el Explorador muestra para eso.
+fn imagen(i: &IShellItem) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+    unsafe {
+        let lado = LADO_APP as i32;
+        let f: IShellItemImageFactory = i.cast().ok()?;
+        let t = windows::Win32::Foundation::SIZE { cx: lado, cy: lado };
+        let bmp = f.GetImage(t, SIIGBF_ICONONLY).ok()?;
+        let mut info: BITMAPINFO = zeroed();
+        info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = lado;
+        info.bmiHeader.biHeight = -lado; // de arriba hacia abajo
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        let mut px = vec![0u8; (LADO_APP * LADO_APP * 4) as usize];
+        let dc = CreateCompatibleDC(null_mut());
+        let filas = GetDIBits(
+            dc,
+            bmp.0 as _,
+            0,
+            LADO_APP,
+            px.as_mut_ptr().cast(),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+        DeleteDC(dc);
+        DeleteObject(bmp.0 as _);
+        (filas == lado).then(|| a_rgba(&px, LADO_APP))
+    }
 }
 
 /// La identidad de la app (AppUserModelID) que la ventana declara, si declara una.
@@ -243,38 +311,38 @@ fn dibujar(icono: HICON) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
             );
             SelectObject(dc, viejo);
             let px = std::slice::from_raw_parts(bits as *const u8, (LADO * LADO * 4) as usize);
-            // Los iconos viejos no traen transparencia: lo dibujado pasa a opaco
-            let sin_alfa = px.chunks(4).all(|c| c[3] == 0);
-            let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(LADO, LADO);
-            for (d, c) in buf.make_mut_slice().iter_mut().zip(px.chunks(4)) {
-                let a = if sin_alfa {
-                    if c[0] | c[1] | c[2] != 0 {
-                        255
-                    } else {
-                        0
-                    }
-                } else {
-                    c[3]
-                };
-                // Windows guarda BGRA premultiplicado; Slint quiere RGBA comun
-                let des = |v: u8| {
-                    if a == 0 || sin_alfa {
-                        v
-                    } else {
-                        ((v as u32 * 255) / a as u32).min(255) as u8
-                    }
-                };
-                *d = Rgba8Pixel {
-                    r: des(c[2]),
-                    g: des(c[1]),
-                    b: des(c[0]),
-                    a,
-                };
-            }
-            res = Some(buf);
+            res = Some(a_rgba(px, LADO));
             DeleteObject(bmp);
         }
         DeleteDC(dc);
         res
     }
+}
+
+/// Windows guarda BGRA premultiplicado; Slint quiere RGBA comun.
+fn a_rgba(px: &[u8], lado: u32) -> SharedPixelBuffer<Rgba8Pixel> {
+    // Los iconos viejos no traen transparencia: lo dibujado pasa a opaco
+    let sin_alfa = px.chunks(4).all(|c| c[3] == 0);
+    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(lado, lado);
+    for (d, c) in buf.make_mut_slice().iter_mut().zip(px.chunks(4)) {
+        let a = match sin_alfa {
+            false => c[3],
+            true if c[0] | c[1] | c[2] != 0 => 255,
+            true => 0,
+        };
+        let des = |v: u8| {
+            if a == 0 || sin_alfa {
+                v
+            } else {
+                ((v as u32 * 255) / a as u32).min(255) as u8
+            }
+        };
+        *d = Rgba8Pixel {
+            r: des(c[2]),
+            g: des(c[1]),
+            b: des(c[0]),
+            a,
+        };
+    }
+    buf
 }

@@ -40,6 +40,11 @@ pub fn idioma(id: isize) -> String {
     String::from_utf16_lossy(&b[..(n as usize).saturating_sub(1)])
 }
 
+/// Como se llama, para mostrar.
+pub fn nombre_completo(id: isize) -> String {
+    nombre(id).unwrap_or_else(|| idioma(id))
+}
+
 /// Las instaladas.
 pub fn lista(actual: isize) -> Vec<Distribucion> {
     let mut ids = [null_mut(); 32];
