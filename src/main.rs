@@ -85,7 +85,8 @@ fn main() -> Result<(), slint::PlatformError> {
         .with_winit_window_attributes_hook(|a| a.with_active(false))
         .select()?;
 
-    // Un marco por monitor (CAE-14), del tamano de la pantalla, detras de las ventanas.
+    // Un marco por monitor (CAE-14), del tamano de la pantalla. Va arriba de las ventanas sin atrapar clics: una
+    // ventana maximizada dibuja 8 px mas alla del lugar reservado y, con el marco detras, lo tapaba (CAE-83).
     let mut marcos = Vec::new();
     for (i, m) in mons.iter().enumerate() {
         let f = Marco::new()?;
@@ -754,7 +755,7 @@ fn main() -> Result<(), slint::PlatformError> {
     slint::Timer::single_shot(Duration::from_millis(30), move || {
         let mut ok = 0;
         for i in 0..ubicadas.len() {
-            let marco = monitores::ubicar(&format!("ferraria-marco-{i}"), Capa::Fondo);
+            let marco = monitores::ubicar(&format!("ferraria-marco-{i}"), Capa::Aire);
             monitores::ubicar(&ui_reloj::titulo(i), Capa::Fondo);
             let panel = format!("ferraria-modo-{i}");
             let mut panel_ok = monitores::ubicar(&panel, Capa::Arriba);
@@ -772,6 +773,10 @@ fn main() -> Result<(), slint::PlatformError> {
             {
                 ok += 1;
             }
+            monitores::debajo_de(
+                &format!("ferraria-marco-{i}"),
+                &format!("ferraria-barra-{i}"),
+            );
         }
         for t in [
             ui_sesion::TITULO,

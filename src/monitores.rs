@@ -191,6 +191,36 @@ pub fn mostrar(titulo: &str, visible: bool) {
     }
 }
 
+/// Deja una ventana de la capa Aire siempre justo debajo de otra: el marco pinta la franja de la barra y, arriba de
+/// ella, la taparia (CAE-83).
+pub fn debajo_de(titulo: &str, de: &str) {
+    let (h, d) = (ventana(titulo) as HWND, ventana(de) as HWND);
+    if h.is_null() || d.is_null() {
+        return;
+    }
+    unsafe {
+        SetWindowSubclass(h, Some(siempre_debajo), 2, d as usize);
+        SetWindowPos(h, d, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+    }
+}
+
+unsafe extern "system" fn siempre_debajo(
+    hwnd: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    _: usize,
+    de: usize,
+) -> LRESULT {
+    if msg == WM_WINDOWPOSCHANGING {
+        let pos = &mut *(lp as *mut WINDOWPOS);
+        if pos.flags & SWP_NOZORDER == 0 {
+            pos.hwndInsertAfter = de as HWND;
+        }
+    }
+    DefSubclassProc(hwnd, msg, wp, lp)
+}
+
 /// Ve cada cambio de posicion de la ventana del marco antes de que pase y la deja al fondo.
 unsafe extern "system" fn siempre_al_fondo(
     hwnd: HWND,

@@ -55,6 +55,8 @@ pub fn arrancar(mons: Vec<Monitor>) {
 /// Los paneles grandes miran solos si su monitor esta tapado.
 fn cambiar(i: usize, m: &Monitor, tapado: bool) {
     monitores::mostrar(&format!("ferraria-barra-{i}"), !tapado);
+    // Arriba de las ventanas, taparia el juego o el video (CAE-83)
+    monitores::mostrar(&format!("ferraria-marco-{i}"), !tapado);
     if !tapado {
         return;
     }
