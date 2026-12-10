@@ -85,8 +85,11 @@ pub struct GlazeWmRutas {
     pub cli: String,
     /// Puede llevar %VARIABLES% de Windows, como %USERPROFILE%.
     pub config: String,
-    /// Los espacios que muestra la barra, por su nombre en GlazeWM.
-    pub espacios: Vec<String>,
+    /// Abrir GlazeWM junto con Ferraria (CAE-70).
+    #[serde(default)]
+    pub abrir: bool,
+    /// Los espacios de cada monitor, en el orden de monitores de GlazeWM, por su nombre.
+    pub espacios: Vec<Vec<String>>,
 }
 
 /// Reemplaza las %VARIABLES% de Windows por su valor (las que no existen quedan como estan).

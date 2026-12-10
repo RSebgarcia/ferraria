@@ -1,14 +1,24 @@
-//! Lo que Ferraria le pide a GlazeWM (CAE-18): leer y cambiar el modo de las ventanas.
+//! Lo que Ferraria le pide a GlazeWM: abrirlo con su configuracion y sus espacios por monitor
+//! (CAE-70), y leer y cambiar el modo de las ventanas (CAE-18).
 //!
 //! El modo de las ventanas nuevas es `initial_state` en la configuracion de GlazeWM; las que ya
 //! estan abiertas se convierten una por una con su linea de comandos.
 
+use crate::ventanas;
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::os::windows::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
+use std::ptr::{null, null_mut};
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE;
 
 /// Sin ventana de consola que aparezca y desaparezca.
 const SIN_CONSOLA: u32 = 0x0800_0000;
+
+/// La configuracion de GlazeWM que trae Ferraria.
+const CONFIG: &str = include_str!("../glazewm.yaml");
 
 pub struct GlazeWm {
     pub cli: String,
@@ -16,6 +26,51 @@ pub struct GlazeWm {
 }
 
 impl GlazeWm {
+    /// Si la configuracion todavia no existe, la crea con la que trae Ferraria. Nunca pisa una que ya este.
+    pub fn preparar(&self) -> Result<(), String> {
+        let ruta = Path::new(&self.config);
+        if ruta.exists() {
+            return Ok(());
+        }
+        if let Some(d) = ruta.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(ruta, CONFIG).map_err(|e| e.to_string())
+    }
+
+    /// Abre GlazeWM con la configuracion de Ferraria, si esta instalado y no estaba abierto.
+    pub fn abrir(&self) -> Result<(), String> {
+        if abierto() {
+            return Ok(());
+        }
+        // El programa esta una carpeta mas arriba que su linea de comandos
+        let exe = Path::new(&self.cli)
+            .parent()
+            .and_then(Path::parent)
+            .map(|d| d.join("glazewm.exe"))
+            .filter(|p| p.is_file())
+            .ok_or("no encontre GlazeWM: quedan los escritorios de Windows")?;
+        let ancho = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
+        let (verbo, exe) = (ancho("open"), ancho(&exe.to_string_lossy()));
+        let args = ancho(&format!("start --config=\"{}\"", self.config));
+        // Por el shell: GlazeWM pide permisos (uiAccess) que un proceso comun no puede darle
+        let r = unsafe {
+            ShellExecuteW(
+                null_mut(),
+                verbo.as_ptr(),
+                exe.as_ptr(),
+                args.as_ptr(),
+                null(),
+                SW_SHOWNOACTIVATE,
+            )
+        };
+        if r as isize > 32 {
+            Ok(())
+        } else {
+            Err(format!("no pude abrir GlazeWM (error {})", r as isize))
+        }
+    }
+
     /// "tiling" o "floating", segun la configuracion. Si no se puede leer, "tiling" (lo de fabrica).
     pub fn modo(&self) -> String {
         std::fs::read_to_string(&self.config)
@@ -57,7 +112,12 @@ impl GlazeWm {
         let salida = self.correr(&["query", "monitors"]).ok()?;
         let json: serde_json::Value = serde_json::from_str(&salida).ok()?;
         let mut e = Escritorios::default();
-        for m in json["data"]["monitors"].as_array()? {
+        for (indice, m) in json["data"]["monitors"].as_array()?.iter().enumerate() {
+            let hijos = m["children"].as_array().into_iter().flatten();
+            let abiertos: Vec<String> = hijos
+                .filter_map(|w| w["name"].as_str().map(String::from))
+                .collect();
+            juntar_ventanas(m, &mut e.ventanas);
             let (x, y) = (m["x"].as_i64()? as i32, m["y"].as_i64()? as i32);
             for w in m["children"].as_array().into_iter().flatten() {
                 let nombre = w["name"].as_str().unwrap_or_default().to_string();
@@ -69,6 +129,8 @@ impl GlazeWm {
                         esquina: (x, y),
                         foco: tiene(w, &|c| c["hasFocus"] == true),
                         espacio: nombre,
+                        indice,
+                        abiertos: abiertos.clone(),
                     });
                 }
             }
@@ -125,6 +187,21 @@ impl GlazeWm {
         let _ = self.correr(&todo);
     }
 
+    /// Le avisa a GlazeWM que la ventana esta maximizada (CAE-70). Con bordes reservados no se da
+    /// cuenta: la toma por flotante y la recorta al empezar a manejarla o al cambiar de espacio.
+    /// A una `nueva` se la mira varias veces, porque el recorte puede tardar. Va en un hilo aparte.
+    pub fn respetar_maximizada(&self, hwnd: isize, id: &str, nueva: bool) {
+        let esperas: &[u64] = if nueva { &[0, 300, 700] } else { &[0] };
+        for &ms in esperas {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            // El recorte solo cuenta en las nuevas: despues puede ser que la hayan restaurado a mano
+            if ventanas::maximizada(hwnd) || (nueva && ventanas::recortada(hwnd)) {
+                self.ordenar(&["--id", id, "set-fullscreen", "--maximized=true"]);
+                return;
+            }
+        }
+    }
+
     fn correr(&self, args: &[&str]) -> Result<String, String> {
         let s = Command::new(&self.cli)
             .args(args)
@@ -163,6 +240,16 @@ pub struct Escritorios {
     pub monitores: Vec<Pantalla>,
     /// Nombres de los espacios que tienen alguna ventana.
     pub ocupados: Vec<String>,
+    /// Las ventanas que maneja GlazeWM, por la de Windows.
+    pub ventanas: HashMap<isize, Manejada>,
+}
+
+/// Una ventana que maneja GlazeWM.
+#[derive(Clone)]
+pub struct Manejada {
+    pub id: String,
+    /// Si para GlazeWM es flotante (y no mosaico, minimizada o maximizada).
+    pub flotante: bool,
 }
 
 /// Un monitor de GlazeWM y lo que muestra.
@@ -173,6 +260,39 @@ pub struct Pantalla {
     pub espacio: String,
     /// Si el foco esta en este monitor.
     pub foco: bool,
+    /// Que numero de monitor es para GlazeWM.
+    pub indice: usize,
+    /// Los espacios que GlazeWM tiene abiertos en este monitor.
+    pub abiertos: Vec<String>,
+}
+
+impl Pantalla {
+    /// Los espacios de su barra: los configurados para el monitor y, ademas, cualquier otro que
+    /// GlazeWM tenga abierto ahi (por ejemplo, al desconectar el otro monitor).
+    pub fn espacios(&self, configurados: &[Vec<String>]) -> Vec<String> {
+        let mut v = configurados.get(self.indice).cloned().unwrap_or_default();
+        for n in &self.abiertos {
+            if !v.contains(n) {
+                v.push(n.clone());
+            }
+        }
+        v
+    }
+}
+
+fn juntar_ventanas(c: &serde_json::Value, v: &mut HashMap<isize, Manejada>) {
+    if let (Some(h), Some(id)) = (c["handle"].as_i64(), c["id"].as_str()) {
+        if c["type"] == "window" {
+            let m = Manejada {
+                id: id.to_string(),
+                flotante: c["state"]["type"] == "floating",
+            };
+            v.insert(h as isize, m);
+        }
+    }
+    for h in c["children"].as_array().into_iter().flatten() {
+        juntar_ventanas(h, v);
+    }
 }
 
 /// Si el contenedor o alguno de los de adentro cumple la condicion.
@@ -181,4 +301,30 @@ fn tiene(c: &serde_json::Value, cond: &dyn Fn(&serde_json::Value) -> bool) -> bo
         || c["children"]
             .as_array()
             .is_some_and(|h| h.iter().any(|x| tiene(x, cond)))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn cada_monitor_muestra_lo_suyo() {
+        let conf = vec![vec!["6".to_string(), "7".into()], vec!["1".into()]];
+        let p = |indice, abiertos: &[&str]| Pantalla {
+            esquina: (0, 0),
+            espacio: String::new(),
+            foco: false,
+            indice,
+            abiertos: abiertos.iter().map(|s| s.to_string()).collect(),
+        };
+        assert_eq!(p(0, &["6"]).espacios(&conf), ["6", "7"]);
+        // Un espacio del monitor que se desconecto no desaparece
+        assert_eq!(p(0, &["6", "1"]).espacios(&conf), ["6", "7", "1"]);
+        assert_eq!(p(2, &["3"]).espacios(&conf), ["3"]);
+    }
+
+    #[test]
+    fn la_config_propia_arranca_en_flotante() {
+        assert_eq!(buscar_modo(CONFIG).unwrap().1, "floating");
+    }
 }

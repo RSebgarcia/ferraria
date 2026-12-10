@@ -13,10 +13,12 @@ mod ventanas;
 mod vertical;
 
 use monitores::Capa;
+use slint::Model;
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 slint::include_modules!();
@@ -75,6 +77,13 @@ fn main() -> Result<(), slint::PlatformError> {
         cli: config::expandir(&cfg.glazewm.cli),
         config: config::expandir(&cfg.glazewm.config),
     });
+    // GlazeWM con la configuracion de Ferraria (CAE-70): espacios independientes por monitor
+    let mut aviso = aviso;
+    if cfg.glazewm.abrir {
+        if let Err(e) = glaze.preparar().and_then(|_| glaze.abrir()) {
+            aviso = Some(aviso.map_or(e.clone(), |a| format!("{a}; {e}")));
+        }
+    }
     let modo = glaze.modo();
     // Si GlazeWM contesta (CAE-52): el logo abre el panel del modo y los espacios son los suyos
     let usando_glaze = Arc::new(AtomicBool::new(false));
@@ -197,6 +206,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let color_texto = Arc::new(AtomicU32::new(empacar(config::color(&cfg.colores.texto))));
     let color_nombre = color_texto.clone();
     let nombres = cfg.glazewm.espacios.clone();
+    // Las ventanas que maneja GlazeWM, para traerlas al frente a traves de el
+    let manejadas = Arc::new(Mutex::new(HashMap::<isize, glazewm::Manejada>::new()));
     let destinos: Vec<slint::Weak<Barra>> = barras.iter().map(|b| b.as_weak()).collect();
     // true = el aviso vino de GlazeWM (hay que volver a preguntarle); false = de Windows
     let (cambio, avisos) = std::sync::mpsc::channel::<bool>();
@@ -213,6 +224,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let _ = cambio.send(false);
     {
         let (glaze, usando) = (glaze.clone(), usando_glaze.clone());
+        let manejadas = manejadas.clone();
         std::thread::spawn(move || {
             let mut de_glaze: Option<glazewm::Escritorios> = None;
             // El orden en que aparecio cada ventana: los botones no saltan de lugar al usarlas
@@ -225,6 +237,20 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
                 if preguntar {
                     de_glaze = glaze.escritorios();
+                    if let Ok(mut m) = manejadas.lock() {
+                        let ahora = de_glaze
+                            .as_mut()
+                            .map(|e| std::mem::take(&mut e.ventanas))
+                            .unwrap_or_default();
+                        for (&h, v) in ahora.iter().filter(|(_, v)| v.flotante) {
+                            let nueva = !m.contains_key(&h);
+                            if nueva || ventanas::maximizada(h) {
+                                let (g, id) = (glaze.clone(), v.id.clone());
+                                std::thread::spawn(move || g.respetar_maximizada(h, &id, nueva));
+                            }
+                        }
+                        *m = ahora;
+                    }
                 }
                 usando.store(de_glaze.is_some(), Ordering::Relaxed);
                 let windows = ventanas::escritorios();
@@ -276,21 +302,23 @@ fn main() -> Result<(), slint::PlatformError> {
                         let espacios: Vec<(String, i32)> = match &de_glaze {
                             Some(e) => {
                                 let visto = e.monitores.iter().find(|p| &p.esquina == esq);
-                                nombres
-                                    .iter()
+                                visto
+                                    .map(|p| p.espacios(&nombres))
+                                    .unwrap_or_default()
+                                    .into_iter()
                                     .map(|n| {
                                         let estado = match visto {
-                                            Some(p) if &p.espacio == n => {
+                                            Some(p) if p.espacio == n => {
                                                 if p.foco {
                                                     2
                                                 } else {
                                                     3
                                                 }
                                             }
-                                            _ if e.ocupados.contains(n) => 1,
+                                            _ if e.ocupados.contains(&n) => 1,
                                             _ => 0,
                                         };
-                                        (n.clone(), estado)
+                                        (n, estado)
                                     })
                                     .collect()
                             }
@@ -347,26 +375,39 @@ fn main() -> Result<(), slint::PlatformError> {
                 std::thread::spawn(move || ventanas::ir_a(i));
             }
         });
-        let (g, u) = (glaze.clone(), usando_glaze.clone());
+        let (g, u, yo) = (glaze.clone(), usando_glaze.clone(), b.as_weak());
         b.on_rueda(move |siguiente| {
-            let g = g.clone();
             if !u.load(Ordering::Relaxed) {
                 ventanas::al_lado(siguiente);
                 return;
             }
-            std::thread::spawn(move || {
-                g.ordenar(&[
-                    "focus",
-                    if siguiente {
-                        "--next-active-workspace"
-                    } else {
-                        "--prev-active-workspace"
-                    },
-                ])
-            });
+            // Al espacio de al lado dentro de los de este monitor; en las puntas no hace nada
+            let Some(b) = yo.upgrade() else { return };
+            let destino = b.get_foco() + if siguiente { 1 } else { -1 };
+            if let Some(p) = usize::try_from(destino)
+                .ok()
+                .and_then(|i| b.get_espacios().row_data(i))
+            {
+                let g = g.clone();
+                std::thread::spawn(move || g.ordenar(&["focus", "--workspace", &p.nombre]));
+            }
         });
-        b.on_tarea_clic(|id| {
-            std::thread::spawn(move || ventanas::activar(id as isize));
+        let (g, manejadas) = (glaze.clone(), manejadas.clone());
+        b.on_tarea_clic(move |id| {
+            let hwnd = id as isize;
+            let en_glaze = manejadas.lock().ok().and_then(|m| m.get(&hwnd).cloned());
+            let g = g.clone();
+            std::thread::spawn(move || {
+                // Si la maneja GlazeWM se la pide a el: si no, a veces le devuelve el foco a la anterior
+                if let Some(v) = en_glaze.filter(|_| !ventanas::minimizada(hwnd)) {
+                    g.ordenar(&["focus", "--container-id", &v.id]);
+                    std::thread::sleep(Duration::from_millis(60));
+                    if ventanas::activa() == hwnd {
+                        return;
+                    }
+                }
+                ventanas::activar(hwnd);
+            });
         });
         b.on_tarea_cerrar(|id| ventanas::cerrar(id as isize));
     }
