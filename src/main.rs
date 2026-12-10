@@ -15,6 +15,7 @@ mod sistema;
 mod sonido;
 mod teclado;
 mod tema;
+mod ui_arrastre;
 mod ui_bandeja;
 mod ui_estado;
 mod ui_mini;
@@ -508,7 +509,9 @@ fn main() -> Result<(), slint::PlatformError> {
         })
     };
     // Las tareas agrupadas y el cajon con su lista (CAE-71)
-    let listas = ui_tareas::armar(&barras, &mons, &cfg, grupos, traer, mover)?;
+    let flotante = std::rc::Rc::new(ui_arrastre::Flotante::nuevo()?);
+    let flota = flotante.panel();
+    let listas = ui_tareas::armar(&barras, &mons, &cfg, grupos, traer, mover, flotante)?;
 
     // Bandeja del sistema (CAE-21), con su panel por monitor
     let bandeja = ui_bandeja::armar(
@@ -552,7 +555,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     let realce = p.de("secondaryContainer");
                     let (alerta, terciario) = (p.de("error"), p.de("tertiary"));
                     color_texto.store(empacar(suave), Ordering::Relaxed);
-                    let minis = minis.clone();
+                    let (minis, flota) = (minis.clone(), flota.clone());
                     let (marcos, barras, paneles, globos, listas) = (
                         marcos.clone(),
                         barras.clone(),
@@ -586,8 +589,13 @@ fn main() -> Result<(), slint::PlatformError> {
                             g.set_primario(pri);
                             g.set_texto(txt);
                         }
-                        for m in minis.iter().filter_map(|m| m.upgrade()) {
-                            let t = m.global::<TintaMini>();
+                        // La miniatura del arrastre usa los mismos colores que los minipaneles
+                        let (minis, flota): (Vec<_>, _) = (
+                            minis.iter().filter_map(|m| m.upgrade()).collect(),
+                            flota.upgrade(),
+                        );
+                        let tintas = minis.iter().map(|m| m.global::<TintaMini>());
+                        for t in tintas.chain(flota.iter().map(|f| f.global::<TintaMini>())) {
                             t.set_superficie(sup);
                             t.set_contenedor(con);
                             t.set_contenedor_alto(p.de("surfaceContainerHigh"));
@@ -638,6 +646,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 ok += 1;
             }
         }
+        monitores::ubicar(ui_arrastre::TITULO, Capa::Arriba);
+        monitores::mostrar(ui_arrastre::TITULO, false);
         let mut linea = format!(
             "arranque: {} ms, {ok}/{} monitores con marco y barra",
             inicio.elapsed().as_millis(),

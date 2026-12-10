@@ -32,12 +32,13 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW,
-    GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-    IsWindow, IsWindowVisible, IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos,
-    ShowWindow, ShowWindowAsync, GA_ROOT, GWL_EXSTYLE, GW_OWNER, MSG, SM_CXPADDEDBORDER,
-    SM_CXSIZEFRAME, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE,
-    SW_RESTORE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WS_EX_APPWINDOW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetWindow, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW,
+    SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindow, ShowWindowAsync, GA_ROOT,
+    GWL_EXSTYLE, GW_OWNER, MSG, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SWP_ASYNCWINDOWPOS,
+    SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE,
+    WINDOWPLACEMENT, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE,
+    WPF_ASYNCWINDOWPLACEMENT, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 const CLAVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
@@ -421,6 +422,30 @@ pub fn acoplar(hwnd: isize, izquierda: bool) {
             SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
         );
     });
+}
+
+/// Si esta minimizada, cambia la pantalla donde va a reaparecer (CAE-75): Windows se acuerda de la
+/// vieja aunque GlazeWM ya la haya pasado a un espacio de la otra. `de` y `a` son sus esquinas.
+pub fn mudar_minimizada(hwnd: isize, de: (i32, i32), a: (i32, i32)) {
+    if de == a || !minimizada(hwnd) {
+        return;
+    }
+    unsafe {
+        let mut p: WINDOWPLACEMENT = zeroed();
+        p.length = size_of::<WINDOWPLACEMENT>() as u32;
+        if GetWindowPlacement(hwnd as HWND, &mut p) == 0 {
+            return;
+        }
+        let r = &mut p.rcNormalPosition;
+        r.left += a.0 - de.0;
+        r.right += a.0 - de.0;
+        r.top += a.1 - de.1;
+        r.bottom += a.1 - de.1;
+        p.showCmd = SW_SHOWMINNOACTIVE as u32;
+        // "Async": una ventana colgada no nos cuelga
+        p.flags |= WPF_ASYNCWINDOWPLACEMENT;
+        SetWindowPlacement(hwnd as HWND, &p);
+    }
 }
 
 static AVISO: OnceLock<Sender<bool>> = OnceLock::new();

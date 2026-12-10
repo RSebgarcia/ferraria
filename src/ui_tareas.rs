@@ -4,6 +4,7 @@
 use crate::config::{self, Config};
 use crate::monitores::{self, Monitor};
 use crate::pestanas::{Fila, Pestanas, Ventana};
+use crate::ui_arrastre::Flotante;
 use crate::{ventanas, Barra, FilaTarea, PanelTareas};
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::cell::{Cell, RefCell};
@@ -210,6 +211,13 @@ fn espacio_bajo_el_mouse(
     usize::try_from(e).ok().map(|e| (i, e))
 }
 
+/// La pantalla donde esta el mouse.
+fn pantalla_bajo_el_mouse(mons: &[Monitor]) -> Option<usize> {
+    let (x, y) = monitores::mouse();
+    mons.iter()
+        .position(|m| (m.x..m.x + m.ancho).contains(&x) && (m.y..m.y + m.alto).contains(&y))
+}
+
 fn resaltar(barras: &[Weak<Barra>], destino: Option<(usize, usize)>) {
     for (i, b) in barras.iter().enumerate() {
         if let Some(b) = b.upgrade() {
@@ -243,6 +251,7 @@ pub fn armar(
     grupos: Grupos,
     traer: Arc<dyn Fn(isize) + Send + Sync>,
     mover: Arc<dyn Fn(Vec<isize>, String) + Send + Sync>,
+    flotante: Rc<Flotante>,
 ) -> Result<Vec<PanelTareas>, slint::PlatformError> {
     let pestanas = Rc::new(Pestanas::arrancar(traer.clone()));
     let series = Rc::new(Cell::new(0));
@@ -288,34 +297,69 @@ pub fn armar(
                 std::thread::spawn(move || t(v.hwnd));
             }
         });
-        // Arrastrarla hasta un espacio, de esta barra o de la otra, lleva ahi sus ventanas (CAE-74)
-        let (l, todas1, lugares, mover) =
-            (lista.clone(), todas.clone(), lugares.clone(), mover.clone());
+        // Arrastrarla hasta un espacio, de esta barra o de la otra, lleva ahi sus ventanas (CAE-74).
+        // En cualquier otra parte de la otra pantalla, al espacio que se ve ahi (CAE-75)
+        let (l, todas1, lugares) = (lista.clone(), todas.clone(), lugares.clone());
+        let (mover, traer1, flota) = (mover.clone(), traer.clone(), flotante.clone());
         let ancho = cfg.medidas.barra;
         b.on_tarea_arrastre(move |clave, soltar| {
             if l.abierto() {
                 l.cerrar();
             }
+            let visible = |i: usize| usize::try_from(todas1[i].upgrade()?.get_foco()).ok();
             // El que se ve en esta barra no cuenta: las ventanas ya estan ahi
-            let destino = espacio_bajo_el_mouse(&todas1, &lugares, ancho).filter(|&(i, e)| {
-                let foco = todas1[i].upgrade().map_or(-1, |b| b.get_foco());
-                i != l.indice || foco != e as i32
-            });
-            if !soltar {
-                resaltar(&todas1, destino);
-                return;
-            }
-            resaltar(&todas1, None);
+            let destino = espacio_bajo_el_mouse(&todas1, &lugares, ancho)
+                .or_else(|| {
+                    let i = pantalla_bajo_el_mouse(&lugares)?;
+                    Some((i, visible(i)?))
+                })
+                .filter(|&(i, e)| i != l.indice || visible(i) != Some(e));
             let espacio = destino
                 .and_then(|(i, e)| todas1[i].upgrade()?.get_espacios().row_data(e))
                 .map(|p| p.nombre.to_string());
+            if !soltar {
+                resaltar(&todas1, destino);
+                // Adentro de su barra ya se ve el icono en la mano; afuera lo sigue la miniatura
+                let en_su_barra = {
+                    let (m, x) = (&lugares[l.indice], monitores::mouse().0);
+                    (m.x..m.x + (ancho * m.escala) as i32).contains(&x)
+                };
+                match (pantalla_bajo_el_mouse(&lugares), l.grupo(&clave)) {
+                    (Some(i), Some(g)) if !en_su_barra => flota.seguir(&g, &lugares[i], espacio),
+                    _ => flota.esconder(),
+                }
+                return;
+            }
+            resaltar(&todas1, None);
+            flota.esconder();
             if let (Some(n), Some(g)) = (espacio, l.grupo(&clave)) {
-                let (mover, v) = (mover.clone(), g.ventanas.iter().map(|v| v.hwnd).collect());
-                std::thread::spawn(move || mover(v, n));
+                let (mover, traer) = (mover.clone(), traer1.clone());
+                let v: Vec<isize> = g.ventanas.iter().map(|v| v.hwnd).collect();
+                // Si va a un espacio que se esta viendo, la ultima usada queda al frente
+                let frente = destino
+                    .filter(|&(i, e)| visible(i) == Some(e))
+                    .and(v.first().copied());
+                let esquina = |i: usize| (lugares[i].x, lugares[i].y);
+                let (de, a) = (
+                    esquina(l.indice),
+                    esquina(destino.map_or(l.indice, |d| d.0)),
+                );
+                std::thread::spawn(move || {
+                    for &h in &v {
+                        ventanas::mudar_minimizada(h, de, a);
+                    }
+                    mover(v, n);
+                    if let Some(h) = frente {
+                        traer(h);
+                    }
+                });
             }
         });
-        let todas2 = todas.clone();
-        b.on_tarea_arrastre_cortado(move || resaltar(&todas2, None));
+        let (todas2, flota) = (todas.clone(), flotante.clone());
+        b.on_tarea_arrastre_cortado(move || {
+            resaltar(&todas2, None);
+            flota.esconder();
+        });
         // Clic del medio: la cierra si es la unica; con varias, se elige en la lista
         let l = lista.clone();
         b.on_tarea_cerrar(move |clave| {
