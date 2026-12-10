@@ -197,6 +197,13 @@ fn espacio_bajo_el_mouse(
     usize::try_from(e).ok().map(|e| (i, e))
 }
 
+/// La pantalla donde esta el mouse.
+fn pantalla_bajo_el_mouse(mons: &[Monitor]) -> Option<usize> {
+    let (x, y) = monitores::mouse();
+    mons.iter()
+        .position(|m| (m.x..m.x + m.ancho).contains(&x) && (m.y..m.y + m.alto).contains(&y))
+}
+
 fn resaltar(barras: &[Weak<Barra>], destino: Option<(usize, usize)>) {
     for (i, b) in barras.iter().enumerate() {
         if let Some(b) = b.upgrade() {
@@ -280,19 +287,23 @@ pub fn armar(
                 std::thread::spawn(move || t(v.hwnd));
             }
         });
-        // Arrastrarla hasta un espacio, de esta barra o de la otra, lleva ahi sus ventanas (CAE-74)
-        let (l, todas1, lugares, mover) =
-            (lista.clone(), todas.clone(), lugares.clone(), mover.clone());
+        // Arrastrarla hasta un espacio, de esta barra o de la otra, lleva ahi sus ventanas (CAE-74).
+        // En cualquier otra parte de la otra pantalla, al espacio que se ve ahi (CAE-75)
+        let (l, todas1, lugares) = (lista.clone(), todas.clone(), lugares.clone());
+        let (mover, traer1) = (mover.clone(), traer.clone());
         let ancho = cfg.medidas.barra;
         b.on_tarea_arrastre(move |clave, soltar| {
             if l.abierto() {
                 l.cerrar();
             }
+            let visible = |i: usize| usize::try_from(todas1[i].upgrade()?.get_foco()).ok();
             // El que se ve en esta barra no cuenta: las ventanas ya estan ahi
-            let destino = espacio_bajo_el_mouse(&todas1, &lugares, ancho).filter(|&(i, e)| {
-                let foco = todas1[i].upgrade().map_or(-1, |b| b.get_foco());
-                i != l.indice || foco != e as i32
-            });
+            let destino = espacio_bajo_el_mouse(&todas1, &lugares, ancho)
+                .or_else(|| {
+                    let i = pantalla_bajo_el_mouse(&lugares)?;
+                    Some((i, visible(i)?))
+                })
+                .filter(|&(i, e)| i != l.indice || visible(i) != Some(e));
             if !soltar {
                 resaltar(&todas1, destino);
                 return;
@@ -302,8 +313,18 @@ pub fn armar(
                 .and_then(|(i, e)| todas1[i].upgrade()?.get_espacios().row_data(e))
                 .map(|p| p.nombre.to_string());
             if let (Some(n), Some(g)) = (espacio, l.grupo(&clave)) {
-                let (mover, v) = (mover.clone(), g.ventanas.iter().map(|v| v.hwnd).collect());
-                std::thread::spawn(move || mover(v, n));
+                let (mover, traer) = (mover.clone(), traer1.clone());
+                let v: Vec<isize> = g.ventanas.iter().map(|v| v.hwnd).collect();
+                // Si va a un espacio que se esta viendo, la ultima usada queda al frente
+                let frente = destino
+                    .filter(|&(i, e)| visible(i) == Some(e))
+                    .and(v.first().copied());
+                std::thread::spawn(move || {
+                    mover(v, n);
+                    if let Some(h) = frente {
+                        traer(h);
+                    }
+                });
             }
         });
         let todas2 = todas.clone();
