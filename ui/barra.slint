@@ -9,6 +9,15 @@ export struct Pastilla {
     estado: int,
 }
 
+// Una ventana abierta en este monitor (CAE-52), como las tareas de Stellaria.
+export struct Tarea {
+    id: int,
+    titulo: string,
+    icono: image,
+    activa: bool,
+    minimizada: bool,
+}
+
 // Un icono de la bandeja del sistema (CAE-21).
 export struct IconoBandeja {
     id: string,
@@ -30,8 +39,15 @@ export component Barra inherits Window {
     in property <color> texto: #ecdfe0;         // onSurface
     in property <color> texto-suave: #d7c1c2;   // onSurfaceVariant
     in property <color> contorno: #524344;      // outlineVariant
-    // Las partes, de arriba hacia abajo: "logo", "espacios", "app", "bandeja"; "|" empuja lo que sigue al pie
-    in property <[string]> orden: ["logo", "espacios", "app", "|", "bandeja"];
+    in property <color> realce: #5c3f41;        // secondaryContainer: la tarea activa
+    // Las partes, de arriba hacia abajo: "logo", "espacios", "tareas", "app", "bandeja"; "|" empuja lo que
+    // sigue al pie
+    in property <[string]> orden: ["logo", "espacios", "tareas", "app", "|", "bandeja"];
+    // Las ventanas abiertas en este monitor (CAE-52)
+    in property <[Tarea]> tareas;
+    // Clic en una tarea: traerla al frente; clic del medio: cerrarla
+    callback tarea-clic(int);
+    callback tarea-cerrar(int);
     in property <[Pastilla]> espacios: [
         { nombre: "1", estado: 1 },
         { nombre: "2", estado: 2 },
@@ -202,9 +218,66 @@ export component Barra inherits Window {
                     }
                 }
 
-                // La app activa (CAE-20): su icono (o el simbolo de ventana) y el nombre, que se lee de
-                // arriba hacia abajo. El nombre llega como imagen ya girada (ver src/vertical.rs).
-                if e == "app": VerticalLayout {
+                // Las ventanas abiertas de este monitor (CAE-52): botones de 30 px con el icono; la
+                // activa, resaltada y con una rayita de primary al costado; las minimizadas, tenues.
+                if e == "tareas" && tareas.length > 0: Rectangle {
+                    height: 10px + tareas.length * 30px + (tareas.length - 1) * 4px;
+                    Rectangle {
+                        x: (parent.width - 36px) / 2;
+                        width: 36px;
+                        border-radius: 18px;
+                        background: contenedor;
+                        animate background { duration: 400ms; }
+                        for t[i] in tareas: Rectangle {
+                            x: 3px;
+                            y: 5px + i * 34px;
+                            width: 30px;
+                            height: 30px;
+                            border-radius: 12px;
+                            background: t.activa ? realce : transparent;
+                            opacity: t.minimizada ? 0.55 : 1;
+                            animate background, opacity { duration: 400ms; }
+                            // La capa de estado al pasar el mouse
+                            Rectangle {
+                                border-radius: 12px;
+                                background: texto-suave.transparentize(toque-t.pressed ? 0.86 : toque-t.has-hover ? 0.92 : 1);
+                                animate background { duration: 200ms; }
+                            }
+                            Rectangle {
+                                x: -3px;
+                                y: (parent.height - self.height) / 2;
+                                width: 3px;
+                                height: t.activa ? 16px : 0px;
+                                border-radius: 1.5px;
+                                background: primario;
+                                animate height { duration: 500ms; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
+                            }
+                            Image {
+                                x: (parent.width - 20px) / 2;
+                                y: (parent.height - 20px) / 2;
+                                width: 20px;
+                                height: 20px;
+                                source: t.icono;
+                            }
+                            toque-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.tarea-clic(t.id);
+                                }
+                                pointer-event(ev) => {
+                                    if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.middle {
+                                        root.tarea-cerrar(t.id);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // La ventana activa (CAE-20, CAE-52): su icono (o el simbolo de ventana) y su titulo, que se
+                // lee de arriba hacia abajo. El titulo llega como imagen ya girada (ver src/vertical.rs).
+                // Sin ventanas en el monitor no se muestra, como en Stellaria.
+                if e == "app" && app-nombre-img.width > 0: VerticalLayout {
                     spacing: 8px;
                     Rectangle {
                         height: 20px;

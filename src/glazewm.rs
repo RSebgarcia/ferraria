@@ -68,9 +68,6 @@ impl GlazeWm {
                     e.monitores.push(Pantalla {
                         esquina: (x, y),
                         foco: tiene(w, &|c| c["hasFocus"] == true),
-                        ventana: activa(w)
-                            .and_then(|v| v["handle"].as_i64())
-                            .map(|h| h as isize),
                         espacio: nombre,
                     });
                 }
@@ -163,18 +160,6 @@ pub struct Pantalla {
     pub espacio: String,
     /// Si el foco esta en este monitor.
     pub foco: bool,
-    /// La ventana activa de ese espacio (la que tiene o tuvo el foco ultima), si hay alguna.
-    pub ventana: Option<isize>,
-}
-
-/// La ventana activa de un contenedor: se sigue el orden de foco hacia adentro hasta una ventana.
-fn activa(c: &serde_json::Value) -> Option<&serde_json::Value> {
-    if c["type"] == "window" {
-        return Some(c);
-    }
-    let id = c["childFocusOrder"].as_array()?.first()?;
-    let hijo = c["children"].as_array()?.iter().find(|h| &h["id"] == id)?;
-    activa(hijo)
 }
 
 /// Si el contenedor o alguno de los de adentro cumple la condicion.

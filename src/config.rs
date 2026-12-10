@@ -66,7 +66,7 @@ pub struct BarraOrden {
 impl Default for BarraOrden {
     fn default() -> Self {
         BarraOrden {
-            orden: ["logo", "espacios", "app", "|", "bandeja"]
+            orden: ["logo", "espacios", "tareas", "app", "|", "bandeja"]
                 .map(String::from)
                 .to_vec(),
         }

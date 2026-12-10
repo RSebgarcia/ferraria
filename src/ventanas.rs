@@ -1,0 +1,365 @@
+//! Escritorios virtuales y ventanas abiertas de Windows (CAE-52), lo que muestra la barra de Stellaria
+//! cuando no esta GlazeWM.
+//!
+//! - Los escritorios virtuales se leen del registro (Windows guarda ahi la lista y el actual) y para
+//!   cambiar se usa el mismo atajo de Windows (Ctrl+Win+flechas): no hace falta la API interna, que
+//!   cambia con cada version de Windows.
+//! - Las tareas son las ventanas que Windows mostraria en su barra de tareas, en el escritorio actual.
+//! - Windows avisa cada cambio (ventanas que se abren, cierran, activan o cambian de titulo, y el
+//!   registro de los escritorios) y `vigilar` lo pasa como un aviso.
+
+use std::mem::{size_of, zeroed};
+use std::ptr::null_mut;
+use std::sync::mpsc::Sender;
+use std::sync::OnceLock;
+use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT, TRUE};
+use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows_sys::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
+use windows_sys::Win32::System::Registry::{
+    RegCloseKey, RegGetValueW, RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER,
+    KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, RRF_RT_REG_BINARY, RRF_RT_REG_SZ,
+};
+use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+    VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_LWIN, VK_MENU, VK_RIGHT,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW,
+    GetWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    PostMessageW, SetForegroundWindow, ShowWindow, GA_ROOT, GWL_EXSTYLE, GW_OWNER, MSG, SW_RESTORE,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW,
+};
+
+const CLAVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
+
+fn anchos(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+
+/// Un valor binario del registro de los escritorios virtuales.
+fn binario(sub: &str, valor: &str) -> Option<Vec<u8>> {
+    let (clave, valor) = (anchos(sub), anchos(valor));
+    unsafe {
+        let mut largo = 0u32;
+        let r = RegGetValueW(
+            HKEY_CURRENT_USER,
+            clave.as_ptr(),
+            valor.as_ptr(),
+            RRF_RT_REG_BINARY,
+            null_mut(),
+            null_mut(),
+            &mut largo,
+        );
+        if r != 0 || largo == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; largo as usize];
+        let r = RegGetValueW(
+            HKEY_CURRENT_USER,
+            clave.as_ptr(),
+            valor.as_ptr(),
+            RRF_RT_REG_BINARY,
+            null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut largo,
+        );
+        (r == 0).then(|| {
+            buf.truncate(largo as usize);
+            buf
+        })
+    }
+}
+
+/// El nombre que el usuario le puso a un escritorio, si le puso uno.
+fn nombre_puesto(id: &[u8]) -> Option<String> {
+    let d1 = u32::from_le_bytes(id[0..4].try_into().ok()?);
+    let d2 = u16::from_le_bytes(id[4..6].try_into().ok()?);
+    let d3 = u16::from_le_bytes(id[6..8].try_into().ok()?);
+    let guid = format!(
+        "{{{d1:08X}-{d2:04X}-{d3:04X}-{:02X}{:02X}-{}}}",
+        id[8],
+        id[9],
+        id[10..16]
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect::<String>()
+    );
+    let (clave, valor) = (anchos(&format!(r"{CLAVE}\Desktops\{guid}")), anchos("Name"));
+    let mut buf = [0u16; 256];
+    let mut largo = (buf.len() * 2) as u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            clave.as_ptr(),
+            valor.as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut largo,
+        )
+    };
+    let n = String::from_utf16_lossy(&buf[..(largo as usize / 2).saturating_sub(1)]);
+    (r == 0 && !n.trim().is_empty()).then_some(n)
+}
+
+/// Los escritorios virtuales (sus nombres, "Desktop N" si no tienen) y cual es el actual.
+pub fn escritorios() -> (Vec<String>, usize) {
+    let ids = binario(CLAVE, "VirtualDesktopIDs").unwrap_or_default();
+    let actual = binario(CLAVE, "CurrentVirtualDesktop");
+    let lista = ids.as_chunks::<16>().0;
+    if lista.is_empty() {
+        // Nunca se uso mas de un escritorio: Windows todavia no escribio nada
+        return (vec!["Desktop 1".into()], 0);
+    }
+    let i = actual
+        .and_then(|a| lista.iter().position(|id| id.as_slice() == a.as_slice()))
+        .unwrap_or(0);
+    let nombres = lista
+        .iter()
+        .enumerate()
+        .map(|(n, id)| nombre_puesto(id).unwrap_or_else(|| format!("Desktop {}", n + 1)))
+        .collect();
+    (nombres, i)
+}
+
+fn tecla(vk: VIRTUAL_KEY, soltar: bool) -> INPUT {
+    let mut flags = if soltar { KEYEVENTF_KEYUP } else { 0 };
+    if vk == VK_LEFT || vk == VK_RIGHT || vk == VK_LWIN {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+
+fn apretar(teclas: &[VIRTUAL_KEY]) {
+    let mut v: Vec<INPUT> = teclas.iter().map(|&k| tecla(k, false)).collect();
+    v.extend(teclas.iter().rev().map(|&k| tecla(k, true)));
+    unsafe {
+        SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32);
+    }
+}
+
+/// Pasa al escritorio `destino` con Ctrl+Win+flecha, una vez por cada escritorio de distancia.
+pub fn ir_a(destino: usize) {
+    let (_, actual) = escritorios();
+    let flecha = if destino > actual { VK_RIGHT } else { VK_LEFT };
+    for _ in 0..destino.abs_diff(actual) {
+        apretar(&[VK_CONTROL, VK_LWIN, flecha]);
+        std::thread::sleep(std::time::Duration::from_millis(60));
+    }
+}
+
+/// Al escritorio de al lado: true = siguiente.
+pub fn al_lado(siguiente: bool) {
+    apretar(&[
+        VK_CONTROL,
+        VK_LWIN,
+        if siguiente { VK_RIGHT } else { VK_LEFT },
+    ]);
+}
+
+/// Una ventana abierta, de las que irian en la barra de tareas.
+pub struct Tarea {
+    pub hwnd: isize,
+    /// La esquina de arriba a la izquierda de su monitor, para saber en que barra va.
+    pub monitor: (i32, i32),
+    pub titulo: String,
+    pub minimizada: bool,
+}
+
+fn titulo(hwnd: HWND) -> String {
+    let mut buf = [0u16; 512];
+    let n = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+fn clase(hwnd: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+/// Si Windows la mostraria en la barra de tareas del escritorio que se ve.
+fn va_en_la_barra(hwnd: HWND) -> bool {
+    unsafe {
+        if IsWindowVisible(hwnd) == 0 {
+            return false;
+        }
+        // La misma regla que las tareas de Stellaria: las ventanas de herramientas, las que no se
+        // activan y las que tienen dueno no van, salvo que se marquen como ventana de app
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_APPWINDOW == 0
+            && (ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) != 0
+                || !GetWindow(hwnd, GW_OWNER).is_null())
+        {
+            return false;
+        }
+        // Las de otros escritorios virtuales (y las que GlazeWM esconde) estan "tapadas"
+        let mut tapada = 0u32;
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED as u32,
+            (&mut tapada as *mut u32).cast(),
+            4,
+        );
+        if tapada != 0 {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == GetCurrentProcessId() {
+            return false;
+        }
+    }
+    // Las barras y widgets de Zebar (Stellaria incluida) se marcan como ventanas de app: Stellaria
+    // las saca por el nombre del programa, y aca igual
+    let zebar = crate::apps::ruta_del_exe(hwnd).is_some_and(|r| {
+        std::path::Path::new(&r)
+            .file_stem()
+            .is_some_and(|n| n.eq_ignore_ascii_case("zebar"))
+    });
+    !zebar
+        && !titulo(hwnd).is_empty()
+        && !matches!(
+            clase(hwnd).as_str(),
+            "Progman"
+                | "WorkerW"
+                | "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "Windows.UI.Core.CoreWindow"
+        )
+}
+
+unsafe extern "system" fn juntar(hwnd: HWND, datos: LPARAM) -> BOOL {
+    let lista = &mut *(datos as *mut Vec<Tarea>);
+    if va_en_la_barra(hwnd) {
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi);
+        let r: RECT = mi.rcMonitor;
+        lista.push(Tarea {
+            hwnd: hwnd as isize,
+            monitor: (r.left, r.top),
+            titulo: titulo(hwnd),
+            minimizada: IsIconic(hwnd) != 0,
+        });
+    }
+    TRUE
+}
+
+/// Las ventanas abiertas, de la de mas arriba a la de mas abajo: la primera de cada monitor es la
+/// que esta en uso ahi.
+pub fn tareas() -> Vec<Tarea> {
+    let mut v: Vec<Tarea> = Vec::new();
+    unsafe {
+        EnumWindows(Some(juntar), &mut v as *mut Vec<Tarea> as LPARAM);
+    }
+    v
+}
+
+/// La ventana que tiene el teclado.
+pub fn activa() -> isize {
+    unsafe { GetForegroundWindow() as isize }
+}
+
+/// Trae la ventana al frente (la restaura si estaba minimizada).
+pub fn activar(hwnd: isize) {
+    let h = hwnd as HWND;
+    unsafe {
+        if IsIconic(h) != 0 {
+            ShowWindow(h, SW_RESTORE);
+        }
+        // Windows solo deja pasar el frente a otra ventana a quien acaba de tocar el teclado:
+        // un Alt suelto alcanza (no abre nada) y evita AttachThreadInput (AGENTS.md).
+        apretar(&[VK_MENU]);
+        SetForegroundWindow(h);
+    }
+}
+
+/// Le pide a la ventana que se cierre, como la X (el programa puede preguntar antes).
+pub fn cerrar(hwnd: isize) {
+    unsafe {
+        PostMessageW(hwnd as HWND, WM_CLOSE, 0, 0);
+    }
+}
+
+static AVISO: OnceLock<Sender<bool>> = OnceLock::new();
+
+unsafe extern "system" fn evento(
+    _: HWINEVENTHOOK,
+    _: u32,
+    hwnd: HWND,
+    objeto: i32,
+    hijo: i32,
+    _: u32,
+    _: u32,
+) {
+    // Solo las ventanas de verdad (no sus botones ni sus partes)
+    if objeto == 0 && hijo == 0 && !hwnd.is_null() && GetAncestor(hwnd, GA_ROOT) == hwnd {
+        if let Some(a) = AVISO.get() {
+            let _ = a.send(false);
+        }
+    }
+}
+
+/// Avisa por `aviso` cada vez que cambian las ventanas o los escritorios virtuales. Corre en sus
+/// propios hilos para siempre.
+pub fn vigilar(aviso: Sender<bool>) {
+    let registro = aviso.clone();
+    let _ = AVISO.set(aviso);
+    std::thread::spawn(|| unsafe {
+        // Activar, minimizar y restaurar, terminar de mover, aparecer y desaparecer, cambiar el
+        // titulo, y pasar a otro escritorio (tapar y destapar)
+        for (desde, hasta) in [
+            (0x0003, 0x0003),
+            (0x000B, 0x000B),
+            (0x0016, 0x0017),
+            (0x8000, 0x8003),
+            (0x800C, 0x800C),
+            (0x8017, 0x8018),
+        ] {
+            SetWinEventHook(
+                desde,
+                hasta,
+                null_mut(),
+                Some(evento),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            );
+        }
+        let mut msg: MSG = zeroed();
+        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            DispatchMessageW(&msg);
+        }
+    });
+    std::thread::spawn(move || unsafe {
+        let clave = anchos(CLAVE);
+        let mut h: HKEY = null_mut();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, clave.as_ptr(), 0, KEY_NOTIFY, &mut h) != 0 {
+            return;
+        }
+        // Espera (sin gastar nada) hasta que cambie algo de los escritorios
+        while RegNotifyChangeKeyValue(h, 1, REG_NOTIFY_CHANGE_LAST_SET, null_mut(), 0) == 0 {
+            if registro.send(false).is_err() {
+                break;
+            }
+        }
+        RegCloseKey(h);
+    });
+}
