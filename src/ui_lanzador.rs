@@ -300,6 +300,9 @@ impl Lanzador {
         let mia = monitores::ventana(TITULO);
         if ventanas::activa() == mia {
             self.tuvo.set(true);
+            // Slint le saca el foco al campo si llega una tecla antes de que se vea, y al abrir con Win esa tecla
+            // sigue apretada (CAE-79). Si ya lo tiene, esto no hace nada
+            self.panel.invoke_enfocar();
         } else if self.tuvo.get() {
             self.cerrar(false);
         } else {
