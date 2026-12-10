@@ -319,7 +319,15 @@ pub fn armar(
                 let frente = destino
                     .filter(|&(i, e)| visible(i) == Some(e))
                     .and(v.first().copied());
+                let esquina = |i: usize| (lugares[i].x, lugares[i].y);
+                let (de, a) = (
+                    esquina(l.indice),
+                    esquina(destino.map_or(l.indice, |d| d.0)),
+                );
                 std::thread::spawn(move || {
+                    for &h in &v {
+                        ventanas::mudar_minimizada(h, de, a);
+                    }
                     mover(v, n);
                     if let Some(h) = frente {
                         traer(h);
