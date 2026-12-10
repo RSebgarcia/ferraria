@@ -101,7 +101,8 @@ unsafe extern "system" fn gancho(codigo: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 win.tecla(vk, baja)
                     && si(Opcion::TeclaWin)
                     && atajos::es_mio()
-                    && !mons.iter().any(monitores::tapado)
+                    // Jugando, la tecla es del juego; con un video en el otro monitor, no
+                    && !mons.iter().any(|m| monitores::cubre(crate::ventanas::activa(), m))
             });
         if abrir {
             crate::ventanas::apretar(&[NADIE]);

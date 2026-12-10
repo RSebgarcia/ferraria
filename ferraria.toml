@@ -59,6 +59,11 @@ letras = true   # la letra de lo que suena: le manda el titulo y el artista a lr
 tecla_win = true                        # la tecla Win sola abre el lanzador; false = el menu Inicio de siempre
 fondos    = '%USERPROFILE%\Pictures'    # las imagenes para elegir si Wallpaper Engine no esta abierto
 
+# La barra de tareas de Windows se esconde mientras Ferraria esta abierta, y vuelve sola si se cierra o se cae
+# (CAE-61). En el menu Inicio queda "Ferraria - Restore the taskbar", por las dudas.
+[windows]
+esconder_barra = true
+
 # Los paneles salen como cajones de Stellaria (CAE-51). false = aparecen de una, sin animarse.
 [movimiento]
 animaciones = true

@@ -333,6 +333,23 @@ pub fn minimizada(hwnd: isize) -> bool {
     unsafe { IsIconic(hwnd as HWND) != 0 }
 }
 
+/// Si es la ventana de un programa, a la vista en este escritorio (ni de Ferraria ni de Windows).
+pub fn es_de_app(hwnd: isize) -> bool {
+    let h = hwnd as HWND;
+    !minimizada(hwnd)
+        && !["XamlExplorerHostIslandWindow", "MultitaskingViewFrame"].contains(&clase(h).as_str())
+        && va_en_la_barra(h)
+}
+
+/// El centro de la ventana, en pixeles del escritorio.
+pub fn centro(hwnd: isize) -> Option<(i32, i32)> {
+    unsafe {
+        let mut r: RECT = zeroed();
+        (GetWindowRect(hwnd as HWND, &mut r) != 0)
+            .then(|| ((r.left + r.right) / 2, (r.top + r.bottom) / 2))
+    }
+}
+
 /// La ventana que tiene el teclado.
 pub fn activa() -> isize {
     unsafe { GetForegroundWindow() as isize }

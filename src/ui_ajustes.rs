@@ -597,6 +597,12 @@ impl Ventana {
                         "In the clocks of the bar and the dashboard",
                     ),
                     llave(
+                        "barra_windows",
+                        "\u{f7e6}",
+                        "Replace the Windows taskbar",
+                        "Hides it while Ferraria is open; it comes back by itself",
+                    ),
+                    llave(
                         "glazewm",
                         "\u{e9b0}",
                         "Open GlazeWM with Ferraria",

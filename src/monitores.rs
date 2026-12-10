@@ -11,11 +11,11 @@ use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
-    GetWindowRect, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    GWL_EXSTYLE, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, LWA_ALPHA, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WINDOWPOS,
-    WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT,
+    GetWindowRect, IsZoomed, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, GWL_EXSTYLE, GWL_STYLE, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, LWA_ALPHA,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
+    SW_SHOWNOACTIVATE, WINDOWPOS, WM_WINDOWPOSCHANGING, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 
 /// Un monitor, en pixeles fisicos.
@@ -136,10 +136,16 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
     true
 }
 
-/// Si la ventana activa ocupa ese monitor entero, sin el marco: un juego o un video (CAE-55).
+/// Si hay un juego o un video ocupando ese monitor entero, sin el marco (CAE-55, CAE-61).
 pub fn tapado(m: &Monitor) -> bool {
+    cubre(unsafe { GetForegroundWindow() } as isize, m) || crate::completa::tapado(m)
+}
+
+/// Si esa ventana ocupa el monitor entero. Maximizada no cuenta, aunque no haya bordes reservados (CAE-61); un
+/// video puede seguir maximizado, pero pierde la barra de titulo.
+pub fn cubre(h: isize, m: &Monitor) -> bool {
     unsafe {
-        let h = GetForegroundWindow();
+        let h = h as HWND;
         let mut r: RECT = zeroed();
         if h.is_null() || GetWindowRect(h, &mut r) == 0 {
             return false;
@@ -150,6 +156,8 @@ pub fn tapado(m: &Monitor) -> bool {
             && r.top <= m.y + 2
             && r.right >= m.x + m.ancho - 2
             && r.bottom >= m.y + m.alto - 2
+            && !(IsZoomed(h) != 0
+                && GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION)
             && !["Progman", "WorkerW"].contains(&clase(h).as_str())
     }
 }
