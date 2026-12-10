@@ -218,6 +218,31 @@ fn pantalla_bajo_el_mouse(mons: &[Monitor]) -> Option<usize> {
         .position(|m| (m.x..m.x + m.ancho).contains(&x) && (m.y..m.y + m.alto).contains(&y))
 }
 
+/// Dibuja los espacios de la barra: el que se ve y los que tienen ventanas (CAE-77). Los vacios, solo
+/// mientras se arrastra una tarea. De los escritorios de Windows no se sabe si estan en uso: van todos.
+pub fn poner_espacios(b: &Barra) {
+    let vacios = b.get_con_vacios() || !b.get_tareas_movibles();
+    let lista: Vec<_> = b
+        .get_espacios_todos()
+        .iter()
+        .filter(|p| vacios || p.estado > 0)
+        .collect();
+    let foco = lista.iter().position(|p| p.estado >= 2);
+    b.set_foco_tenue(foco.is_some_and(|i| lista[i].estado == 3));
+    b.set_foco(foco.map_or(-1, |i| i as i32));
+    b.set_espacios(slint::ModelRc::new(slint::VecModel::from(lista)));
+}
+
+/// Muestra u oculta los espacios vacios en todas las barras.
+fn con_vacios(barras: &[Weak<Barra>], v: bool) {
+    for b in barras.iter().filter_map(|b| b.upgrade()) {
+        if b.get_con_vacios() != v {
+            b.set_con_vacios(v);
+            poner_espacios(&b);
+        }
+    }
+}
+
 fn resaltar(barras: &[Weak<Barra>], destino: Option<(usize, usize)>) {
     for (i, b) in barras.iter().enumerate() {
         if let Some(b) = b.upgrade() {
@@ -306,6 +331,9 @@ pub fn armar(
             if l.abierto() {
                 l.cerrar();
             }
+            if !soltar {
+                con_vacios(&todas1, true);
+            }
             let visible = |i: usize| usize::try_from(todas1[i].upgrade()?.get_foco()).ok();
             // El que se ve en esta barra no cuenta: las ventanas ya estan ahi
             let destino = espacio_bajo_el_mouse(&todas1, &lugares, ancho)
@@ -354,10 +382,13 @@ pub fn armar(
                     }
                 });
             }
+            // Recien aca: `destino` y `visible` cuentan los vacios
+            con_vacios(&todas1, false);
         });
         let (todas2, flota) = (todas.clone(), flotante.clone());
         b.on_tarea_arrastre_cortado(move || {
             resaltar(&todas2, None);
+            con_vacios(&todas2, false);
             flota.esconder();
         });
         // Clic del medio: la cierra si es la unica; con varias, se elige en la lista

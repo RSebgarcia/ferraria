@@ -62,7 +62,8 @@ animaciones = true
 cli    = 'C:\Program Files\glzr.io\GlazeWM\cli\glazewm.exe'
 config = '%USERPROFILE%\.glzr\glazewm\ferraria.yaml'  # si no existe, se crea con el glazewm.yaml de Ferraria
 abrir  = true   # abrir GlazeWM junto con Ferraria. false = escritorios de Windows, que cambian en todos los monitores
-# Los espacios que muestra la barra de cada monitor, de izquierda a derecha, con su nombre en GlazeWM
+# Los espacios de cada monitor, de izquierda a derecha, con su nombre en GlazeWM. La barra muestra el
+# actual y los que tienen ventanas; los vacios aparecen al arrastrar una tarea
 espacios = [
   ['6', '7', '8', '9', '10'],
   ['1', '2', '3', '4', '5'],
