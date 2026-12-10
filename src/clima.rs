@@ -1,14 +1,10 @@
 //! El clima de la barra (CAE-53), con los mismos servicios que Stellaria: Open-Meteo y, si no se puso
 //! la ubicacion en ferraria.toml, ipinfo.io para saber la ciudad aproximada. Se apaga en [clima].
 
+use crate::web::pedir;
 use serde::Deserialize;
 use std::time::{Duration, Instant};
 use windows_sys::core::w;
-use windows_sys::Win32::Networking::WinHttp::{
-    WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpReadData,
-    WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
-    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
-};
 
 #[derive(Deserialize, Clone)]
 #[serde(default)]
@@ -42,6 +38,25 @@ pub struct Clima {
     pub icono: &'static str,
     pub temperatura: String,
     pub ayuda: String,
+    pub ciudad: String,
+    pub estado: &'static str,
+    /// "06:12"; vacio si no vino
+    pub amanecer: String,
+    pub atardecer: String,
+    pub humedad: i32,
+    pub sensacion: i32,
+    pub viento: i32,
+    pub dias: Vec<Dia>,
+}
+
+/// El pronostico de un dia (CAE-57).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dia {
+    /// "2026-12-10"
+    pub fecha: String,
+    pub icono: &'static str,
+    pub minima: i32,
+    pub maxima: i32,
 }
 
 /// Lo pide cada 15 minutos. Si falla, deja lo ultimo que se supo y prueba de nuevo en 2.
@@ -69,7 +84,7 @@ pub fn arrancar(a: Ajustes, pintar: impl Fn(Clima) + Send + 'static) {
             let clima = lugar.and_then(|l| {
                 // Con dos decimales (1 km) alcanza para el clima
                 let ruta = format!(
-                    "/v1/forecast?latitude={:.2}&longitude={:.2}&current=temperature_2m,is_day,weather_code",
+                    "/v1/forecast?latitude={:.2}&longitude={:.2}&current=temperature_2m,is_day,weather_code,relative_humidity_2m,apparent_temperature,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=7",
                     l.latitud, l.longitud
                 );
                 leer(&pedir(w!("api.open-meteo.com"), &ruta)?, &l.ciudad)
@@ -95,14 +110,40 @@ fn ubicacion(json: &str) -> Option<Lugar> {
 
 fn leer(json: &str, ciudad: &str) -> Option<Clima> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
-    let v = &v["current"];
+    let (v, d) = (&v["current"], &v["daily"]);
+    let entero = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0).round() as i32;
     let grados = v["temperature_2m"].as_f64()?.round() as i32;
+    // "2026-12-10T05:34"
+    let hora = |v: &serde_json::Value| {
+        v[0].as_str()
+            .and_then(|t| t.get(11..16))
+            .unwrap_or("")
+            .into()
+    };
+    let dias = d["time"].as_array().into_iter().flatten().enumerate();
     let (nombre, icono) = describir(v["weather_code"].as_i64()?, v["is_day"].as_i64() != Some(0));
     let ciudad = if ciudad.is_empty() { "Weather" } else { ciudad };
     Some(Clima {
         icono,
         temperatura: format!("{grados}°"),
         ayuda: format!("{ciudad}: {nombre}, {grados} °C"),
+        ciudad: ciudad.into(),
+        estado: nombre,
+        amanecer: hora(&d["sunrise"]),
+        atardecer: hora(&d["sunset"]),
+        humedad: entero(&v["relative_humidity_2m"]),
+        sensacion: entero(&v["apparent_temperature"]),
+        viento: entero(&v["wind_speed_10m"]),
+        dias: dias
+            .filter_map(|(i, f)| {
+                Some(Dia {
+                    fecha: f.as_str()?.into(),
+                    icono: describir(d["weather_code"][i].as_i64()?, true).1,
+                    minima: entero(&d["temperature_2m_min"][i]),
+                    maxima: entero(&d["temperature_2m_max"][i]),
+                })
+            })
+            .collect(),
     })
 }
 
@@ -145,57 +186,6 @@ fn describir(codigo: i64, de_dia: bool) -> (&'static str, &'static str) {
     }
 }
 
-/// GET por HTTPS con lo que trae Windows. Como mucho 256 KB.
-fn pedir(servidor: *const u16, ruta: &str) -> Option<String> {
-    struct Manija(*mut std::ffi::c_void);
-    impl Drop for Manija {
-        fn drop(&mut self) {
-            unsafe { WinHttpCloseHandle(self.0) };
-        }
-    }
-    let abierta = |h: *mut std::ffi::c_void| (!h.is_null()).then_some(Manija(h));
-    let ruta: Vec<u16> = ruta.encode_utf16().chain([0]).collect();
-    let nada = std::ptr::null();
-    unsafe {
-        let sesion = abierta(WinHttpOpen(
-            w!("Ferraria"),
-            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-            nada,
-            nada,
-            0,
-        ))?;
-        WinHttpSetTimeouts(sesion.0, 10_000, 10_000, 10_000, 10_000);
-        let conexion = abierta(WinHttpConnect(sesion.0, servidor, 443, 0))?;
-        let pedido = abierta(WinHttpOpenRequest(
-            conexion.0,
-            w!("GET"),
-            ruta.as_ptr(),
-            nada,
-            nada,
-            std::ptr::null(),
-            WINHTTP_FLAG_SECURE,
-        ))?;
-        if WinHttpSendRequest(pedido.0, nada, 0, std::ptr::null(), 0, 0, 0) == 0
-            || WinHttpReceiveResponse(pedido.0, std::ptr::null_mut()) == 0
-        {
-            return None;
-        }
-        let mut todo = Vec::new();
-        let mut parte = [0u8; 4096];
-        loop {
-            let mut n = 0;
-            if WinHttpReadData(pedido.0, parte.as_mut_ptr().cast(), 4096, &mut n) == 0 {
-                return None;
-            }
-            if n == 0 || todo.len() > 256 * 1024 {
-                break;
-            }
-            todo.extend_from_slice(&parte[..n as usize]);
-        }
-        String::from_utf8(todo).ok()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,7 +198,17 @@ mod tests {
             (c.icono, c.temperatura.as_str(), c.ayuda.as_str()),
             ("\u{f159}", "22°", "Rosario: clear sky, 22 °C")
         );
+        assert!(c.dias.is_empty());
         assert_eq!(leer(r#"{"error":true}"#, ""), None);
+        let j = r#"{"current":{"temperature_2m":9,"is_day":1,"weather_code":3,"relative_humidity_2m":71},
+            "daily":{"time":["2026-12-10"],"weather_code":[61],"temperature_2m_max":[24.6],
+            "temperature_2m_min":[-0.4],"sunrise":["2026-12-10T05:34"],"sunset":["2026-12-10T19:58"]}}"#;
+        let c = leer(j, "").unwrap();
+        assert_eq!(
+            (c.amanecer.as_str(), c.atardecer.as_str(), c.humedad),
+            ("05:34", "19:58", 71)
+        );
+        assert_eq!((c.dias[0].minima, c.dias[0].maxima), (0, 25));
     }
 
     #[test]

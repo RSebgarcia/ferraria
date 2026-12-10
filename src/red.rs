@@ -28,6 +28,11 @@ fn placa() -> Option<MIB_IF_ROW2> {
     }
 }
 
+/// La placa en uso y cuantos bytes bajo y subio (CAE-57).
+pub fn octetos() -> Option<(u32, u64, u64)> {
+    placa().map(|f| (f.InterfaceIndex, f.InOctets, f.OutOctets))
+}
+
 /// El tipo de conexion y, si es Wi-Fi, el nombre de la red.
 pub fn leer() -> Option<(Tipo, String)> {
     Some(describir(&placa()?))
@@ -192,15 +197,20 @@ unsafe fn texto(p: *const u16) -> String {
     String::from_utf16_lossy(std::slice::from_raw_parts(p, n))
 }
 
-/// Bytes por segundo, como Stellaria: un decimal hasta 100.
-fn velocidad(mut v: f64) -> String {
+/// Bytes por segundo.
+pub fn velocidad(v: f64) -> String {
+    cantidad(v) + "/s"
+}
+
+/// Como Stellaria: un decimal hasta 100.
+pub fn cantidad(mut v: f64) -> String {
     let mut u = 0;
-    while v >= 1024.0 && u < 3 {
+    while v >= 1024.0 && u < 4 {
         v /= 1024.0;
         u += 1;
     }
     let dec = if v >= 100.0 || u == 0 { 0 } else { 1 };
-    format!("{v:.dec$} {}", ["B/s", "KB/s", "MB/s", "GB/s"][u])
+    format!("{v:.dec$} {}", ["B", "KB", "MB", "GB", "TB"][u])
 }
 
 fn enlace(bits: u64) -> String {

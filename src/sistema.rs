@@ -428,7 +428,7 @@ fn carga() -> Option<(usize, bool)> {
     estado_de_bateria().map(|s| (s.BatteryLifePercent as usize, s.ACLineStatus == 1))
 }
 
-fn leer_bateria() -> Option<Item> {
+pub fn leer_bateria() -> Option<Item> {
     let s = estado_de_bateria()?;
     Some(bateria(
         s.BatteryLifePercent as usize,

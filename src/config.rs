@@ -29,12 +29,14 @@ pub struct Config {
     /// Bordes sensibles y panel de volumen (CAE-56).
     #[serde(default)]
     pub bordes: Bordes,
+    #[serde(default)]
+    pub tablero: Tablero,
     /// Colores Material You (CAE-49). Si falta la seccion, valen los de Stellaria.
     #[serde(default)]
     pub tema: crate::tema::Ajustes,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct Medidas {
     /// Ancho de la barra izquierda, en px a 96 ppp.
     pub barra: f32,
@@ -116,6 +118,7 @@ impl Default for Avisos {
 #[derive(Deserialize, Clone)]
 #[serde(default)]
 pub struct Bordes {
+    pub tablero: bool,
     pub volumen: bool,
     pub tareas: bool,
     pub al_cambiar_volumen: bool,
@@ -124,10 +127,24 @@ pub struct Bordes {
 impl Default for Bordes {
     fn default() -> Self {
         Bordes {
+            tablero: true,
             volumen: true,
             tareas: true,
             al_cambiar_volumen: true,
         }
+    }
+}
+
+/// El tablero (CAE-57).
+#[derive(Deserialize, Clone)]
+#[serde(default)]
+pub struct Tablero {
+    pub letras: bool,
+}
+
+impl Default for Tablero {
+    fn default() -> Self {
+        Tablero { letras: true }
     }
 }
 
