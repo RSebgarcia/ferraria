@@ -3,6 +3,7 @@
 
 mod ajustes;
 mod apps;
+mod archivos;
 mod atajos;
 mod avisos;
 mod bandeja;
@@ -581,6 +582,8 @@ fn main() -> Result<(), slint::PlatformError> {
     // El lanzador (CAE-58)
     tema::arrancar(&cfg.tema);
     let lanzador = ui_lanzador::armar(&mons, &cfg, traer)?;
+    // Los archivos de los discos, para el lanzador (CAE-81)
+    archivos::arrancar();
     atajos::arrancar();
     if cfg.lanzador.tecla_win {
         tecla_win::arrancar(mons.clone());
