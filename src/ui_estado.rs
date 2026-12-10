@@ -76,6 +76,7 @@ pub fn armar(
                     pintar_items(&b, &v.items);
                 }
                 ui_osd::niveles(&v.niveles);
+                crate::ui_utilidades::niveles(&v.niveles);
                 if let (Some(p), Some((_, d))) = (panel.and_then(|p| p.upgrade()), v.detalle) {
                     ui_mini::pintar(&p, d);
                 }

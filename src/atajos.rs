@@ -1,6 +1,6 @@
-//! Los atajos de teclado que andan desde cualquier programa (CAE-56 a CAE-58). Los demas llegan con CAE-60.
+//! Los atajos de teclado que andan desde cualquier programa (CAE-56 a CAE-59). Los demas llegan con CAE-60.
 
-use crate::{ui_lanzador, ui_sesion, ui_tablero};
+use crate::{ui_lanzador, ui_sesion, ui_tablero, ui_utilidades};
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_NOREPEAT, MOD_WIN, VK_OEM_PERIOD, VK_SPACE,
@@ -12,7 +12,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 const WIN_ALT: HOT_KEY_MODIFIERS = MOD_WIN | MOD_ALT;
 
 /// Se llaman en el hilo de las ventanas. El primero es el del lanzador.
-const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 7] = [
+const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 8] = [
     (MOD_ALT, VK_SPACE, || ui_lanzador::alternar(None, "")),
     (MOD_ALT, b'E' as u16, || {
         ui_lanzador::alternar(None, ui_lanzador::FONDOS)
@@ -28,6 +28,7 @@ const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 7] = [
     }),
     (WIN_ALT, b'P' as u16, || ui_sesion::alternar(None)),
     (WIN_ALT, b'A' as u16, || ui_tablero::alternar(None, None)),
+    (WIN_ALT, b'U' as u16, || ui_utilidades::alternar(None)),
 ];
 
 static MIO: AtomicBool = AtomicBool::new(false);

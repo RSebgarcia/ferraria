@@ -41,6 +41,7 @@ bateria = true          # avisar al 20, 10 y 5 %
 tablero = true              # centro del borde de arriba: el tablero
 volumen = true              # centro del borde derecho: volumen, microfono y brillo
 tareas  = true              # esquina de arriba a la derecha: Vista de tareas
+utilidades = true           # abajo a la derecha: Wi-Fi, Bluetooth, modo juego, pomodoro y capturas (CAE-59, Win+Alt+U)
 al_cambiar_volumen = true   # mostrar ese panel tambien cada vez que cambia el volumen
 
 # El tablero (CAE-57): inicio, multimedia, rendimiento y tiempo. Clic en el reloj, Win+Alt+A o el borde de arriba.

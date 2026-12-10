@@ -25,6 +25,9 @@ const ALTO_AVISO: f32 = 92.0;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tipo {
     Comun,
+    /// Lo pidio el usuario, como el pomodoro: sale aunque este No molestar, y en el otro monitor si este esta
+    /// tapado
+    Pedido,
     Alerta,
     /// Sale aunque este No molestar
     Urgente,
@@ -38,7 +41,7 @@ thread_local! {
 
 /// Muestra un aviso. Se puede llamar desde cualquier hilo.
 pub fn avisar(icono: &'static str, titulo: &str, mensaje: &str, tipo: Tipo) {
-    if avisos::no_molestar() && tipo != Tipo::Urgente {
+    if avisos::no_molestar() && !matches!(tipo, Tipo::Urgente | Tipo::Pedido) {
         return;
     }
     let (titulo, mensaje) = (titulo.to_string(), mensaje.to_string());
@@ -65,7 +68,9 @@ struct Pila {
 
 impl Pila {
     fn mostrar(self: &Rc<Self>, icono: &'static str, titulo: String, mensaje: String, tipo: Tipo) {
-        let Some(m) = monitor_libre(&self.mons) else {
+        let otro =
+            || (self.mons.iter().copied()).find(|m| tipo == Tipo::Pedido && !monitores::tapado(m));
+        let Some(m) = monitor_libre(&self.mons).or_else(otro) else {
             return;
         };
         if self.modelo.row_count() == 0 {
@@ -85,7 +90,7 @@ impl Pila {
             icono: icono.into(),
             titulo: titulo.into(),
             mensaje: mensaje.into(),
-            alerta: tipo != Tipo::Comun,
+            alerta: matches!(tipo, Tipo::Alerta | Tipo::Urgente),
             sale: false,
         });
         let quedan = self.modelo.iter().filter(|t| !t.sale);

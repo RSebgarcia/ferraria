@@ -21,7 +21,9 @@ mod medios;
 mod miniatura;
 mod monitores;
 mod pestanas;
+mod pomodoro;
 mod portapapeles;
+mod radios;
 mod red;
 mod sistema;
 mod sonido;
@@ -38,6 +40,7 @@ mod ui_osd;
 mod ui_sesion;
 mod ui_tablero;
 mod ui_tareas;
+mod ui_utilidades;
 mod ventanas;
 mod vertical;
 mod web;
@@ -550,6 +553,8 @@ fn main() -> Result<(), slint::PlatformError> {
     // Menu de sesion, panel de volumen y bordes sensibles (CAE-56)
     let sesion = ui_sesion::armar(&mons, &cfg)?;
     let osd = ui_osd::armar(&mons, &cfg, a_sistema.clone())?;
+    // Las utilidades (CAE-59)
+    let utilidades = ui_utilidades::armar(&mons, &cfg, a_sistema.clone())?;
     bordes::arrancar(mons.clone(), cfg.bordes.clone(), cfg.medidas.clone());
     // El tablero (CAE-57)
     let tablero = ui_tablero::armar(&mons, &cfg)?;
@@ -567,6 +572,30 @@ fn main() -> Result<(), slint::PlatformError> {
         ui_mini::repintar_avisos(&con_avisos);
         let _ = a_sistema.send(sistema::Orden::Avisos);
     })?;
+
+    // El modo juego (CAE-59) apaga las animaciones de todos los paneles
+    {
+        let modos: Vec<_> = paneles.iter().map(|p| p.as_weak()).collect();
+        let listas: Vec<_> = listas.iter().map(|p| p.as_weak()).collect();
+        let minis: Vec<_> = minis.iter().map(|p| p.as_weak()).collect();
+        let (isla, tostadas) = (isla.clone(), tostadas.clone());
+        let (sesion, osd) = (sesion.clone(), osd.clone());
+        let (tablero, lanzador) = (tablero.clone(), lanzador.clone());
+        let (utilidades, siempre) = (utilidades.clone(), cfg.movimiento.animaciones);
+        ui_utilidades::al_cambiar_juego(move |v| {
+            let v = v && siempre;
+            modos.iter().for_each(|p| poner(p, |p| p.set_animar(v)));
+            listas.iter().for_each(|p| poner(p, |p| p.set_animar(v)));
+            minis.iter().for_each(|p| poner(p, |p| p.set_animar(v)));
+            poner(&isla, |p| p.set_animar(v));
+            poner(&tostadas, |p| p.set_animar(v));
+            poner(&sesion, |p| p.set_animar(v));
+            poner(&osd, |p| p.set_animar(v));
+            poner(&tablero, |p| p.set_animar(v));
+            poner(&lanzador, |p| p.set_animar(v));
+            poner(&utilidades, |p| p.set_animar(v));
+        });
+    }
 
     // Colores Material You (CAE-49): un hilo mira cada 3 s si cambio el fondo o el tema y, si
     // cambio, calcula la paleta nueva y la aplica a todas las ventanas.
@@ -598,6 +627,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     let (isla, tostadas) = (isla.clone(), tostadas.clone());
                     let (sesion, osd) = (sesion.clone(), osd.clone());
                     let (tablero, lanzador) = (tablero.clone(), lanzador.clone());
+                    let utilidades = utilidades.clone();
                     let (marcos, barras, paneles, globos, listas) = (
                         marcos.clone(),
                         barras.clone(),
@@ -637,6 +667,7 @@ fn main() -> Result<(), slint::PlatformError> {
                             (flota.upgrade(), isla.upgrade(), tostadas.upgrade());
                         let (sesion, osd) = (sesion.upgrade(), osd.upgrade());
                         let (tablero, lanzador) = (tablero.upgrade(), lanzador.upgrade());
+                        let utilidades = utilidades.upgrade();
                         let tintas = (minis.iter().map(|m| m.global::<TintaMini>()))
                             .chain(flota.iter().map(|v| v.global::<TintaMini>()))
                             .chain(isla.iter().map(|v| v.global::<TintaMini>()))
@@ -644,7 +675,8 @@ fn main() -> Result<(), slint::PlatformError> {
                             .chain(sesion.iter().map(|v| v.global::<TintaMini>()))
                             .chain(osd.iter().map(|v| v.global::<TintaMini>()))
                             .chain(tablero.iter().map(|v| v.global::<TintaMini>()))
-                            .chain(lanzador.iter().map(|v| v.global::<TintaMini>()));
+                            .chain(lanzador.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(utilidades.iter().map(|v| v.global::<TintaMini>()));
                         for t in tintas {
                             t.set_superficie(sup);
                             t.set_contenedor(con);
@@ -707,6 +739,7 @@ fn main() -> Result<(), slint::PlatformError> {
             ui_osd::TITULO,
             ui_tablero::TITULO,
             ui_lanzador::TITULO,
+            ui_utilidades::TITULO,
         ] {
             monitores::ubicar(t, Capa::Arriba);
             monitores::mostrar(t, false);
@@ -729,6 +762,13 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     slint::run_event_loop()
+}
+
+/// Le cambia algo a una ventana, si todavia esta.
+fn poner<T: slint::ComponentHandle + 'static>(p: &slint::Weak<T>, f: impl Fn(T)) {
+    if let Some(p) = p.upgrade() {
+        f(p);
+    }
 }
 
 /// Color de Slint -> RGBA en un u32 (el texto vertical va al 80 % de opacidad).

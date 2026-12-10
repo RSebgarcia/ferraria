@@ -1,0 +1,477 @@
+// El panel de utilidades (CAE-59), como el de Stellaria: sale de la esquina de abajo a la derecha. Arriba, la fecha
+// y como esta todo; abajo, una tarjeta por cosa. Las medidas suman 400 x 710 (tambien en src/ui_utilidades.rs).
+import { Cajon } from "cajon.slint";
+import { TintaMini } from "panel-mini.slint";
+import { Forma, Formas } from "formas.slint";
+import { Simbolo, Linea, Destacada } from "panel-tablero.slint";
+
+component Tarjeta inherits Rectangle {
+    x: 16px;
+    width: 368px;
+    border-radius: 20px;
+    background: TintaMini.contenedor;
+}
+
+// El icono redondo y el nombre de una tarjeta
+component Encabezado inherits Rectangle {
+    in property <string> icono;
+    in property <string> titulo;
+    x: 16px;
+    y: 14px;
+    width: 220px;
+    height: 30px;
+    Rectangle {
+        x: 0px;
+        width: 30px;
+        border-radius: 15px;
+        background: TintaMini.realce;
+        Simbolo {
+            text: icono;
+            font-size: 17px;
+            color: TintaMini.sobre-realce;
+        }
+    }
+    Linea {
+        x: 40px;
+        width: parent.width - 40px;
+        text: titulo;
+        font-size: 14px;
+        font-weight: 600;
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> icono;
+    in property <string> texto;
+    width: fila.preferred-width;
+    height: 28px;
+    border-radius: 14px;
+    background: TintaMini.superficie.transparentize(0.45);
+    fila := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 11px;
+        spacing: 6px;
+        Simbolo {
+            text: icono;
+            font-size: 16px;
+            color: TintaMini.primario;
+        }
+        Text {
+            text: texto;
+            font-size: 12px;
+            font-weight: 500;
+            color: TintaMini.texto;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Un boton redondo que, prendido, se vuelve cuadrado y toma color
+component Interruptor inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <bool> prendido;
+    in property <bool> puede: true;
+    in property <bool> animar: true;
+    callback clic();
+    property <color> tinta: prendido ? TintaMini.sobre-primario : TintaMini.sobre-realce;
+    y: 56px;
+    width: 52px;
+    height: 52px;
+    border-radius: toque.pressed ? 12px : prendido ? 16px : 26px;
+    background: prendido ? TintaMini.primario : TintaMini.realce;
+    opacity: puede ? 1 : 0.38;
+    accessible-role: button;
+    accessible-label: nombre;
+    animate border-radius { duration: animar ? 350ms : 0ms; easing: cubic-bezier(0.42, 1.67, 0.21, 0.9); }
+    animate background { duration: animar ? 200ms : 0ms; }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: tinta.transparentize(!puede ? 1 : toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
+        animate background { duration: animar ? 200ms : 0ms; }
+    }
+    Simbolo {
+        text: icono;
+        font-size: 22px;
+        lleno: prendido;
+        color: tinta;
+    }
+    toque := TouchArea {
+        enabled: puede;
+        mouse-cursor: puede ? pointer : default;
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+// Un boton ancho con el icono arriba del nombre
+component Accion inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <bool> peligro;
+    in property <bool> animar: true;
+    callback clic();
+    property <color> tinta: peligro ? TintaMini.sobre-alerta : TintaMini.sobre-realce;
+    height: 70px;
+    border-radius: toque.pressed ? 10px : 16px;
+    background: peligro ? TintaMini.alerta : TintaMini.realce;
+    accessible-role: button;
+    accessible-label: nombre;
+    animate border-radius { duration: animar ? 350ms : 0ms; easing: cubic-bezier(0.42, 1.67, 0.21, 0.9); }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: tinta.transparentize(toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
+        animate background { duration: animar ? 200ms : 0ms; }
+    }
+    Simbolo {
+        y: 12px;
+        height: 24px;
+        text: icono;
+        font-size: 24px;
+        color: tinta;
+    }
+    Text {
+        y: 42px;
+        height: 16px;
+        text: nombre;
+        font-size: 12px;
+        font-weight: 500;
+        color: tinta;
+        vertical-alignment: center;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+export component PanelUtilidades inherits Window {
+    in property <bool> abierto;
+    in property <bool> animar: true;
+    in property <length> radio: 25px;
+    in property <string> fecha: "Thursday, December 10";
+
+    in property <bool> hay-wifi;
+    in property <bool> wifi;
+    in property <bool> hay-bluetooth;
+    in property <bool> bluetooth;
+    in property <bool> hay-mic;
+    in property <bool> mic;
+    in-out property <bool> juego;
+    in-out property <bool> despierta;
+
+    in property <bool> pomodoro-anda;
+    in property <string> pomodoro-titulo: "Timer";
+    in property <string> pomodoro-parte: "Focus";
+    in property <string> pomodoro-reloj: "25:00";
+    in property <float> pomodoro-avance;
+
+    // 0 Wi-Fi, 1 Bluetooth
+    callback radio-clic(int);
+    callback mic-clic();
+    callback juego-clic();
+    callback ajustes-clic();
+    callback despierta-clic();
+    callback pomodoro-clic();
+    callback pomodoro-reiniciar();
+    // 0 una zona, 1 grabar, 2 la carpeta
+    callback captura(int);
+    callback cerrar();
+    public function enfocar() {
+        teclas.focus();
+    }
+
+    title: "ferraria-utilidades";
+    default-font-family: "Google Sans Flex";
+    no-frame: true;
+    background: transparent;
+
+    teclas := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                root.cerrar();
+                return accept;
+            }
+            return reject;
+        }
+
+        Cajon {
+            lado: 3;
+            esquina: true;
+            abierto: root.abierto;
+            animar: root.animar;
+            radio: root.radio;
+            superficie: TintaMini.superficie;
+
+            Destacada {
+                x: 16px;
+                y: 16px;
+                width: 368px;
+                height: 110px;
+                border-radius: 24px;
+                background: TintaMini.contenedor-alto;
+                r1: 240px;
+                r2: 190px;
+                adorno: Formas.flor;
+                adorno-lado: 220px;
+                adorno-x: self.width - 160px;
+                adorno-y: -70px;
+                Forma {
+                    x: 16px;
+                    y: 23px;
+                    width: 64px;
+                    height: 64px;
+                    forma: Formas.estallido;
+                    tinta: TintaMini.primario;
+                    Simbolo {
+                        text: "\u{e1bd}";
+                        font-size: 30px;
+                        lleno: true;
+                        color: TintaMini.sobre-primario;
+                    }
+                }
+                Linea {
+                    x: 94px;
+                    y: 14px;
+                    width: 258px;
+                    height: 24px;
+                    text: "Utilities";
+                    font-size: 18px;
+                    font-weight: 500;
+                }
+                Linea {
+                    x: 94px;
+                    y: 40px;
+                    width: 258px;
+                    height: 18px;
+                    text: root.fecha;
+                    font-size: 12.5px;
+                    color: TintaMini.texto-suave;
+                }
+                sueno := Chip {
+                    x: 94px;
+                    y: 66px;
+                    icono: root.despierta ? "\u{efef}" : "\u{e1f9}";
+                    texto: root.despierta ? "Always awake" : "Sleep allowed";
+                }
+                if root.pomodoro-anda: Chip {
+                    x: sueno.x + sueno.width + 6px;
+                    y: 66px;
+                    icono: "\u{e425}";
+                    texto: root.pomodoro-parte + " · " + root.pomodoro-reloj;
+                }
+            }
+
+            Tarjeta {
+                y: 138px;
+                height: 124px;
+                Encabezado {
+                    icono: "\u{ea0b}";
+                    titulo: "Shortcuts";
+                }
+                Interruptor {
+                    x: 16px;
+                    icono: "\u{e63e}";
+                    nombre: "Wi-Fi";
+                    prendido: root.wifi;
+                    puede: root.hay-wifi;
+                    animar: root.animar;
+                    clic => {
+                        root.radio-clic(0);
+                    }
+                }
+                Interruptor {
+                    x: 87px;
+                    icono: "\u{e1a7}";
+                    nombre: "Bluetooth";
+                    prendido: root.bluetooth;
+                    puede: root.hay-bluetooth;
+                    animar: root.animar;
+                    clic => {
+                        root.radio-clic(1);
+                    }
+                }
+                Interruptor {
+                    x: 158px;
+                    icono: root.mic || !root.hay-mic ? "\u{e029}" : "\u{e02b}";
+                    nombre: "Microphone";
+                    prendido: root.mic;
+                    puede: root.hay-mic;
+                    animar: root.animar;
+                    clic => {
+                        root.mic-clic();
+                    }
+                }
+                Interruptor {
+                    x: 229px;
+                    icono: "\u{e6ec}";
+                    nombre: "Game mode";
+                    prendido: root.juego;
+                    animar: root.animar;
+                    clic => {
+                        root.juego-clic();
+                    }
+                }
+                Interruptor {
+                    x: 300px;
+                    icono: "\u{e8b8}";
+                    nombre: "Windows Settings";
+                    animar: root.animar;
+                    clic => {
+                        root.ajustes-clic();
+                    }
+                }
+            }
+
+            Tarjeta {
+                y: 274px;
+                height: 74px;
+                Rectangle {
+                    x: 16px;
+                    y: 15px;
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 22px;
+                    background: TintaMini.contenedor-terciario;
+                    Simbolo {
+                        text: "\u{efef}";
+                        font-size: 22px;
+                        color: TintaMini.texto;
+                    }
+                }
+                Linea {
+                    x: 74px;
+                    y: 18px;
+                    width: 212px;
+                    height: 19px;
+                    text: "Keep awake";
+                    font-size: 14px;
+                    font-weight: 500;
+                }
+                Linea {
+                    x: 74px;
+                    y: 39px;
+                    width: 212px;
+                    height: 16px;
+                    text: root.despierta ? "The screen and the PC stay on" : "The PC can go to sleep";
+                    font-size: 12px;
+                    color: TintaMini.texto-suave;
+                }
+                Rectangle {
+                    x: 300px;
+                    y: 21px;
+                    width: 52px;
+                    height: 32px;
+                    border-radius: 16px;
+                    border-width: 2px;
+                    border-color: root.despierta ? TintaMini.primario : TintaMini.contorno;
+                    background: root.despierta ? TintaMini.primario : TintaMini.contenedor-alto;
+                    animate background, border-color { duration: root.animar ? 200ms : 0ms; }
+                    Rectangle {
+                        x: root.despierta ? 24px : 8px;
+                        y: (parent.height - self.height) / 2;
+                        width: root.despierta ? 24px : 16px;
+                        height: self.width;
+                        border-radius: self.width / 2;
+                        background: root.despierta ? TintaMini.sobre-primario : TintaMini.contorno;
+                        animate x, width { duration: root.animar ? 350ms : 0ms; easing: cubic-bezier(0.42, 1.67, 0.21, 0.9); }
+                        animate background { duration: root.animar ? 200ms : 0ms; }
+                    }
+                }
+                // Toda la fila lo cambia
+                TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: "Keep awake";
+                    clicked => {
+                        root.despierta-clic();
+                    }
+                }
+            }
+
+            Tarjeta {
+                y: 360px;
+                height: 180px;
+                Encabezado {
+                    y: 15px;
+                    icono: "\u{e425}";
+                    titulo: root.pomodoro-titulo;
+                }
+                Text {
+                    x: parent.width - self.width - 16px;
+                    y: 14px;
+                    height: 32px;
+                    text: root.pomodoro-reloj;
+                    font-size: 26px;
+                    font-weight: 600;
+                    color: TintaMini.primario;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    x: 16px;
+                    y: 66px;
+                    width: 336px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: TintaMini.realce;
+                    Rectangle {
+                        x: 0px;
+                        width: root.pomodoro-avance <= 0 ? 0px : max(6px, parent.width * root.pomodoro-avance);
+                        border-radius: 3px;
+                        background: TintaMini.primario;
+                    }
+                }
+                Accion {
+                    x: 16px;
+                    y: 94px;
+                    width: 164px;
+                    icono: root.pomodoro-anda ? "\u{e034}" : "\u{e037}";
+                    nombre: root.pomodoro-anda ? "Pause" : "Start";
+                    animar: root.animar;
+                    clic => {
+                        root.pomodoro-clic();
+                    }
+                }
+                Accion {
+                    x: 188px;
+                    y: 94px;
+                    width: 164px;
+                    icono: "\u{f053}";
+                    nombre: "Reset";
+                    animar: root.animar;
+                    clic => {
+                        root.pomodoro-reiniciar();
+                    }
+                }
+            }
+
+            Tarjeta {
+                y: 552px;
+                height: 142px;
+                Encabezado {
+                    icono: "\u{f7d2}";
+                    titulo: "Screen capture";
+                }
+                for c[i] in [
+                    { icono: "\u{f7d2}", nombre: "Area" },
+                    { icono: "\u{f679}", nombre: "Record" },
+                    { icono: "\u{e413}", nombre: "My captures" },
+                ]: Accion {
+                    x: 16px + i * 115px;
+                    y: 56px;
+                    width: 106px;
+                    icono: c.icono;
+                    nombre: c.nombre;
+                    peligro: i == 1;
+                    animar: root.animar;
+                    clic => {
+                        root.captura(i);
+                    }
+                }
+            }
+        }
+    }
+}

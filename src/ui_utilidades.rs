@@ -1,0 +1,371 @@
+//! El panel de utilidades (CAE-59), el "utilities" de Stellaria: sale de la esquina de abajo a la derecha al
+//! llevar el mouse ahi o con Win+Alt+U. Wi-Fi, Bluetooth, microfono, modo juego, mantener despierta la PC,
+//! pomodoro y capturas.
+
+use crate::config::Config;
+use crate::monitores::{self, Monitor};
+use crate::pomodoro::{self, Pomodoro};
+use crate::sistema::{self, Niveles, Orden};
+use crate::ui_avisos::{avisar, Tipo};
+use crate::{estado, radios, ui_tablero, ventanas, PanelUtilidades};
+use slint::ComponentHandle;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::UI::Shell::{
+    FOLDERID_Pictures, FOLDERID_Screenshots, SHGetKnownFolderPath, KF_FLAG_DEFAULT,
+};
+use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::System::Power::{
+    SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_MENU, VK_SHIFT};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
+
+pub const TITULO: &str = "ferraria-utilidades";
+/// Medidas del panel en px logicos (como en ui/panel-utilidades.slint).
+pub const ANCHO: f32 = 400.0;
+const ALTO: f32 = 710.0;
+
+type Animar = Box<dyn Fn(bool)>;
+
+struct Utilidades {
+    panel: PanelUtilidades,
+    mons: Vec<Monitor>,
+    borde: f32,
+    radio: f32,
+    donde: Cell<usize>,
+    /// Lo abrio el mouse desde el borde: se va apenas sale
+    con_mouse: Cell<bool>,
+    adentro: Cell<Instant>,
+    /// La ventana que tenia el teclado, para devolverselo
+    antes: Cell<isize>,
+    tuvo: Cell<bool>,
+    pomodoro: Cell<Pomodoro>,
+    /// Pone o saca las animaciones de todos los paneles
+    animar: RefCell<Option<Animar>>,
+    vigia: slint::Timer,
+    cierre: slint::Timer,
+    /// Solo mientras anda el pomodoro
+    segundero: slint::Timer,
+}
+
+thread_local! {
+    static ELLAS: RefCell<Option<Rc<Utilidades>>> = const { RefCell::new(None) };
+}
+
+fn utilidades() -> Option<Rc<Utilidades>> {
+    ELLAS.with_borrow(|u| u.clone())
+}
+
+fn ahora() -> i64 {
+    let t = SystemTime::now().duration_since(UNIX_EPOCH);
+    t.map_or(0, |t| t.as_millis() as i64)
+}
+
+/// Lo abre en ese monitor, o lo cierra si estaba abierto. None = donde esta el mouse.
+pub fn alternar(i: Option<usize>) {
+    let Some(u) = utilidades() else { return };
+    if u.panel.get_abierto() {
+        return u.cerrar();
+    }
+    let i = i.or_else(|| monitores::cual(&u.mons, monitores::mouse()));
+    u.abrir(i.unwrap_or(0), false);
+}
+
+/// Lo pidio el mouse desde el borde de abajo.
+pub fn asomar(i: usize) {
+    if let Some(u) = utilidades() {
+        if !u.panel.get_abierto() {
+            u.abrir(i, true);
+        }
+    }
+}
+
+/// Llegaron los niveles de sonido.
+pub fn niveles(n: &Niveles) {
+    if let Some(u) = utilidades() {
+        u.panel.set_hay_mic(n.entrada.is_some());
+        u.panel.set_mic(n.entrada.is_some_and(|e| !e.1));
+    }
+}
+
+/// El modo juego: los paneles aparecen y se van de una, sin animarse.
+pub fn juego() -> bool {
+    utilidades().is_some_and(|u| u.panel.get_juego())
+}
+
+pub fn alternar_juego() {
+    let Some(u) = utilidades() else { return };
+    let v = !u.panel.get_juego();
+    u.poner_juego(v);
+    estado::cambiar(|e| e.juego = v);
+}
+
+/// Como se apagan las animaciones. Se llama cuando ya estan todos los paneles.
+pub fn al_cambiar_juego(f: impl Fn(bool) + 'static) {
+    if let Some(u) = utilidades() {
+        u.animar.replace(Some(Box::new(f)));
+        u.poner_juego(estado::leer().juego);
+    }
+}
+
+impl Utilidades {
+    fn abrir(self: &Rc<Self>, i: usize, mouse: bool) {
+        let (p, m) = (&self.panel, self.mons[i]);
+        let k = m.escala;
+        self.donde.set(i);
+        self.con_mouse.set(mouse);
+        self.tuvo.set(false);
+        self.adentro.set(Instant::now());
+        self.cierre.stop();
+
+        let (ancho, alto) = (ANCHO + self.radio, ALTO + self.radio);
+        let w = p.window();
+        w.set_size(slint::LogicalSize::new(ancho, alto));
+        w.set_position(slint::PhysicalPosition::new(
+            m.x + m.ancho - ((self.borde + ancho) * k).round() as i32,
+            m.y + m.alto - ((self.borde + alto) * k).round() as i32,
+        ));
+        p.set_fecha(ui_tablero::fecha().into());
+        self.pintar_pomodoro();
+        leer_radios();
+
+        monitores::mostrar(TITULO, true);
+        if !mouse {
+            unsafe {
+                self.antes.set(GetForegroundWindow() as isize);
+                SetForegroundWindow(monitores::ventana(TITULO) as HWND);
+            }
+            p.invoke_enfocar();
+        }
+        p.set_abierto(true);
+        let yo = self.clone();
+        let ms = Duration::from_millis(50);
+        self.vigia
+            .start(slint::TimerMode::Repeated, ms, move || yo.vigilar());
+    }
+
+    fn cerrar(self: &Rc<Self>) {
+        self.vigia.stop();
+        self.panel.set_abierto(false);
+        unsafe {
+            // Solo si todavia lo tiene el panel: si no, ya se eligio otra ventana
+            if !self.con_mouse.get() && GetForegroundWindow() as isize == monitores::ventana(TITULO)
+            {
+                SetForegroundWindow(self.antes.get() as HWND);
+            }
+        }
+        let ms = Duration::from_millis(380);
+        self.cierre.start(slint::TimerMode::SingleShot, ms, || {
+            monitores::mostrar(TITULO, false)
+        });
+    }
+
+    /// Cada 50 ms mientras esta abierto.
+    fn vigilar(self: &Rc<Self>) {
+        let m = self.mons[self.donde.get()];
+        if monitores::tapado(&m) {
+            return self.cerrar();
+        }
+        if self.con_mouse.get() {
+            let (x, y) = monitores::mouse();
+            let lejos = |cuanto: f32| ((cuanto + self.borde + self.radio) * m.escala) as i32;
+            let encima = (m.x + m.ancho - lejos(ANCHO)..m.x + m.ancho).contains(&x)
+                && (m.y + m.alto - lejos(ALTO)..m.y + m.alto).contains(&y);
+            if encima {
+                self.adentro.set(Instant::now());
+            } else if self.adentro.get().elapsed() > Duration::from_millis(150) {
+                self.cerrar();
+            }
+        } else if unsafe { GetForegroundWindow() } as isize == monitores::ventana(TITULO) {
+            self.tuvo.set(true);
+        } else if self.tuvo.get() {
+            self.cerrar();
+        }
+    }
+
+    fn poner_juego(&self, v: bool) {
+        self.panel.set_juego(v);
+        if let Some(f) = &*self.animar.borrow() {
+            f(!v);
+        }
+    }
+
+    /// Mantener despierta la PC. Vale para este hilo, que vive tanto como Ferraria: al cerrarla, se termina.
+    fn despertar(&self, v: bool) {
+        let que = if v {
+            ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+        } else {
+            ES_CONTINUOUS
+        };
+        if unsafe { SetThreadExecutionState(que) } != 0 {
+            self.panel.set_despierta(v);
+        }
+    }
+
+    // --- Pomodoro ---
+
+    fn pintar_pomodoro(&self) {
+        let (p, t, ahora) = (&self.panel, self.pomodoro.get(), ahora());
+        let avance = t.avance(ahora);
+        let parte = if t.pausa { "Break" } else { "Focus" };
+        let empezado = t.pausa || t.anda() || avance > 0.0;
+        p.set_pomodoro_anda(t.anda());
+        p.set_pomodoro_titulo(if empezado { parte } else { "Timer" }.into());
+        p.set_pomodoro_parte(parte.into());
+        p.set_pomodoro_reloj(pomodoro::reloj(t.resta(ahora)).into());
+        p.set_pomodoro_avance(avance);
+    }
+
+    fn cambiar_pomodoro(self: &Rc<Self>, p: Pomodoro) {
+        self.pomodoro.set(p);
+        estado::cambiar(|e| e.pomodoro = Some(p));
+        self.contar();
+    }
+
+    /// Pinta y, si anda, deja el segundero mirando cuando termina.
+    fn contar(self: &Rc<Self>) {
+        self.pintar_pomodoro();
+        if !self.pomodoro.get().anda() {
+            return self.segundero.stop();
+        }
+        let yo = self.clone();
+        let ms = Duration::from_millis(500);
+        self.segundero
+            .start(slint::TimerMode::Repeated, ms, move || yo.segundo());
+    }
+
+    fn segundo(&self) {
+        let mut p = self.pomodoro.get();
+        if p.seguir(ahora()) {
+            self.pomodoro.set(p);
+            estado::cambiar(|e| e.pomodoro = Some(p));
+            let n = pomodoro::minutos(p.pausa);
+            let (titulo, mensaje) = if p.pausa {
+                ("Break time!", format!("{n} minutes to breathe"))
+            } else {
+                ("Back to it", format!("{n} minutes of focus"))
+            };
+            avisar("\u{e425}", titulo, &mensaje, Tipo::Pedido);
+        }
+        if self.panel.get_abierto() {
+            self.pintar_pomodoro();
+        }
+    }
+
+    // --- Capturas ---
+
+    /// 0 una zona, 1 grabar, 2 la carpeta.
+    fn capturar(self: &Rc<Self>, cual: i32) {
+        // Un doble clic no lo pide dos veces
+        if !self.panel.get_abierto() {
+            return;
+        }
+        self.cerrar();
+        // Cuando el panel ya se fue, para que no salga en la captura
+        slint::Timer::single_shot(Duration::from_millis(420), move || match cual {
+            0 => ventanas::apretar(&[VK_LWIN, VK_SHIFT, b'S' as u16]),
+            1 => {
+                ventanas::apretar(&[VK_LWIN, VK_MENU, b'R' as u16]);
+                // Game Bar no contesta si pudo: el aviso no lo da por hecho
+                let como = "Win+Alt+R starts and stops it";
+                avisar("\u{f679}", "Xbox Game Bar", como, Tipo::Comun);
+            }
+            _ => sistema::abrir(&carpeta_de_capturas()),
+        });
+    }
+}
+
+/// Donde las guarda Windows; si todavia no hay ninguna, Imagenes.
+fn carpeta_de_capturas() -> String {
+    let ruta = |id| unsafe {
+        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as _));
+        s.filter(|s| std::path::Path::new(s).is_dir())
+    };
+    ruta(&FOLDERID_Screenshots)
+        .or_else(|| ruta(&FOLDERID_Pictures))
+        .unwrap_or_else(|| "shell:My Pictures".into())
+}
+
+fn leer_radios() {
+    std::thread::spawn(|| {
+        let [w, b] = radios::leer();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(u) = utilidades() else { return };
+            let p = &u.panel;
+            p.set_hay_wifi(w.is_some());
+            p.set_wifi(w == Some(true));
+            p.set_hay_bluetooth(b.is_some());
+            p.set_bluetooth(b == Some(true));
+        });
+    });
+}
+
+pub fn armar(
+    mons: &[Monitor],
+    cfg: &Config,
+    tx: Sender<Orden>,
+) -> Result<slint::Weak<PanelUtilidades>, slint::PlatformError> {
+    let panel = PanelUtilidades::new()?;
+    panel.set_radio(cfg.medidas.cajones);
+    panel.set_animar(cfg.movimiento.animaciones);
+    panel.show()?;
+    let debil = panel.as_weak();
+    let guardado = estado::leer().pomodoro.unwrap_or_default();
+    let u = Rc::new(Utilidades {
+        panel,
+        mons: mons.to_vec(),
+        borde: cfg.medidas.borde,
+        radio: cfg.medidas.cajones,
+        donde: Cell::new(0),
+        con_mouse: Cell::new(false),
+        adentro: Cell::new(Instant::now()),
+        antes: Cell::new(0),
+        tuvo: Cell::new(false),
+        pomodoro: Cell::new(guardado.retomar(ahora())),
+        animar: RefCell::default(),
+        vigia: slint::Timer::default(),
+        cierre: slint::Timer::default(),
+        segundero: slint::Timer::default(),
+    });
+    let p = &u.panel;
+    let yo = u.clone();
+    p.on_cerrar(move || yo.cerrar());
+    p.on_radio_clic(|i| {
+        std::thread::spawn(move || {
+            if !radios::alternar(i as usize).unwrap_or(false) {
+                let cual = ["Wi-Fi", "Bluetooth"][i as usize];
+                let que = "Windows did not allow the change";
+                avisar("\u{e033}", cual, que, Tipo::Alerta);
+            }
+            leer_radios();
+        });
+    });
+    p.on_mic_clic(move || drop(tx.send(Orden::SilenciarMicrofono)));
+    p.on_juego_clic(alternar_juego);
+    let yo = u.clone();
+    p.on_ajustes_clic(move || {
+        yo.cerrar();
+        sistema::abrir("ms-settings:");
+    });
+    let yo = u.clone();
+    p.on_despierta_clic(move || yo.despertar(!yo.panel.get_despierta()));
+    let yo = u.clone();
+    p.on_pomodoro_clic(move || {
+        let mut p = yo.pomodoro.get();
+        p.alternar(ahora());
+        yo.cambiar_pomodoro(p);
+    });
+    let yo = u.clone();
+    p.on_pomodoro_reiniciar(move || yo.cambiar_pomodoro(Pomodoro::default()));
+    let yo = u.clone();
+    p.on_captura(move |i| yo.capturar(i));
+    u.contar();
+    ELLAS.set(Some(u));
+    Ok(debil)
+}

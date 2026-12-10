@@ -123,6 +123,7 @@ pub struct Bordes {
     pub tablero: bool,
     pub volumen: bool,
     pub tareas: bool,
+    pub utilidades: bool,
     pub al_cambiar_volumen: bool,
 }
 
@@ -132,6 +133,7 @@ impl Default for Bordes {
             tablero: true,
             volumen: true,
             tareas: true,
+            utilidades: true,
             al_cambiar_volumen: true,
         }
     }
