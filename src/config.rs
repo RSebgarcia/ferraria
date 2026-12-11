@@ -35,6 +35,9 @@ pub struct Config {
     pub lanzador: Lanzador,
     #[serde(default)]
     pub windows: DeWindows,
+    /// Lo que va sobre el fondo (CAE-62).
+    #[serde(default)]
+    pub escritorio: Escritorio,
     /// Colores Material You (CAE-49). Si falta la seccion, valen los de Stellaria.
     #[serde(default)]
     pub tema: crate::tema::Ajustes,
@@ -69,6 +72,19 @@ impl Default for DeWindows {
         DeWindows {
             esconder_barra: true,
         }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Escritorio {
+    /// El reloj grande abajo a la derecha.
+    pub reloj: bool,
+}
+
+impl Default for Escritorio {
+    fn default() -> Self {
+        Escritorio { reloj: true }
     }
 }
 

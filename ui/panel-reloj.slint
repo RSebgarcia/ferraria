@@ -1,0 +1,103 @@
+// El reloj de escritorio (CAE-62), como el de Stellaria (desktop-clock): HH:MM grande, una raya y la
+// fecha. Vive sobre el fondo, abajo a la derecha de cada monitor, detras de las ventanas y sin atrapar
+// clics. Las medidas estan tambien en src/ui_reloj.rs.
+import { TintaMini } from "panel-mini.slint";
+
+export component PanelReloj inherits Window {
+    in property <string> nombre;
+    in property <string> horas: "00";
+    in property <string> minutos: "00";
+    in property <string> mes;
+    in property <string> dia;
+    in property <string> semana;
+    in property <bool> prendido: true;
+    in property <bool> animar: true;
+
+    title: nombre;
+    no-frame: true;
+    background: transparent;
+    width: 720px;
+    height: 230px;
+    default-font-family: "Rubik";
+
+    Rectangle {
+        y: prendido ? 0px : 12px;
+        opacity: prendido ? 1 : 0;
+        animate y { duration: animar ? 500ms : 0ms; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
+        animate opacity { duration: animar ? 400ms : 0ms; }
+
+        VerticalLayout {
+            alignment: end;
+            padding: 24px;
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 16px;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: horas;
+                        font-size: 104px;
+                        font-weight: 700;
+                        color: TintaMini.primario;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: dos.preferred-width;
+                        dos := Text {
+                            y: -8px;
+                            text: ":";
+                            font-size: 104px;
+                            color: TintaMini.terciario;
+                            opacity: 0.8;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Text {
+                        text: minutos;
+                        font-size: 104px;
+                        font-weight: 700;
+                        color: TintaMini.secundario;
+                        vertical-alignment: center;
+                    }
+                }
+
+                VerticalLayout {
+                    padding-top: 16px;
+                    padding-bottom: 16px;
+                    Rectangle {
+                        width: 4px;
+                        border-radius: 2px;
+                        background: TintaMini.primario;
+                        opacity: 0.8;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    Text {
+                        text: mes;
+                        font-size: 21px;
+                        font-weight: 700;
+                        letter-spacing: 4px;
+                        color: TintaMini.secundario;
+                    }
+                    Text {
+                        text: dia;
+                        font-size: 40px;
+                        font-weight: 500;
+                        letter-spacing: 2px;
+                        color: TintaMini.primario;
+                    }
+                    Text {
+                        text: semana;
+                        font-size: 18px;
+                        letter-spacing: 2px;
+                        color: TintaMini.secundario;
+                    }
+                }
+            }
+        }
+    }
+}

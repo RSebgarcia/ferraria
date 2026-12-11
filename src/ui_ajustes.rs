@@ -11,8 +11,8 @@ use crate::sistema::{self, Orden};
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_lanzador::{self, LISTA_ATAJOS, VARIANTES};
 use crate::{
-    avisos, clima, estado, fondos, inicio, tecla_win, tema, ui_bandeja, ui_tablero, ui_utilidades,
-    ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
+    avisos, clima, estado, fondos, inicio, tecla_win, tema, ui_bandeja, ui_reloj, ui_tablero,
+    ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -486,6 +486,15 @@ impl Ventana {
                     "\u{e71c}",
                     "Animations",
                     "Panels slide out of the edges; off, they just appear",
+                )],
+            ),
+            seccion(
+                "Desktop",
+                vec![llave(
+                    "reloj_escritorio",
+                    "\u{e8b5}",
+                    "Desktop clock",
+                    "The time and date over the wallpaper, bottom right",
                 )],
             ),
         ];
@@ -971,6 +980,7 @@ impl Ventana {
                     Opcion::Clima => clima::despertar(),
                     Opcion::Letras => ui_tablero::con_letra(v),
                     Opcion::Plegar => ui_bandeja::repintar(),
+                    Opcion::Reloj => ui_reloj::repasar(),
                     Opcion::TeclaWin if v => tecla_win::arrancar(self.mons.clone()),
                     _ => {}
                 }

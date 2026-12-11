@@ -68,6 +68,10 @@ esconder_barra = true
 [movimiento]
 animaciones = true
 
+# Sobre el fondo (CAE-62)
+[escritorio]
+reloj = true   # el reloj grande abajo a la derecha, como en Stellaria
+
 # GlazeWM: los espacios de cada monitor (CAE-70) y el modo Mosaico / Flotantes (CAE-18)
 [glazewm]
 cli    = 'C:\Program Files\glzr.io\GlazeWM\cli\glazewm.exe'
