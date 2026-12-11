@@ -147,6 +147,8 @@ pub struct Ajustes {
     pub inteligente: bool,
     /// Barra, marco y paneles semitransparentes, con el tono del fondo (CAE-87).
     pub vidrio: bool,
+    /// Cuanto tapa la superficie en el tema vidrio, en % (100 = opaca).
+    pub opacidad: f32,
 }
 
 impl Default for Ajustes {
@@ -157,6 +159,7 @@ impl Default for Ajustes {
             esquema: String::new(),
             inteligente: true,
             vidrio: true,
+            opacidad: 72.0,
         }
     }
 }
