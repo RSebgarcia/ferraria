@@ -482,8 +482,21 @@ impl Ventana {
                         "vidrio",
                         "\u{e3a5}",
                         "Glass",
-                        "The bar, the frame and the panels let the wallpaper show through",
+                        "The bar and the panels let the wallpaper show through",
                     ),
+                    FilaAjuste {
+                        valor: tema::ajustes().opacidad,
+                        minimo: 20.0,
+                        maximo: 100.0,
+                        unidad: "%".into(),
+                        ..fila(
+                            1,
+                            "opacidad",
+                            "\u{e91c}",
+                            "Glass opacity",
+                            "How much the glass covers",
+                        )
+                    },
                 ],
             ),
             seccion(
@@ -998,6 +1011,10 @@ impl Ventana {
     }
 
     fn numero(self: &Rc<Self>, clave: &str, v: f32) {
+        if clave == "opacidad" {
+            tema::elegir(|a| a.opacidad = v.round());
+            return;
+        }
         let mut m = self.medidas.1.get();
         match clave {
             "barra" => m.barra = v,
