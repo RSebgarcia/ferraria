@@ -1,5 +1,6 @@
 // El marco de cada monitor (CAE-14): todo lo de afuera del rectangulo redondeado se pinta del color
-// de superficie (incluida la franja de la barra). Vive detras de las ventanas y deja pasar los clics.
+// de superficie (incluida la franja de la barra). Va arriba de las ventanas, debajo de la barra, y deja pasar
+// los clics (CAE-83).
 export component Marco inherits Window {
     in property <string> nombre;
     in property <color> superficie: #1b1416;
