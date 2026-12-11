@@ -4,6 +4,7 @@
 //! detras de una flecha. El orden se elige arrastrando y se recuerda.
 
 use crate::ajustes::{si, Opcion};
+use crate::apps;
 use crate::bandeja::{self, Accion, Icono};
 use crate::monitores::{self, Monitor};
 use crate::{estado, Barra, IconoBandeja, PanelBandeja};
@@ -25,13 +26,18 @@ struct Contexto {
     estado: Arc<Mutex<estado::Estado>>,
 }
 
-fn a_slint(i: &Icono) -> IconoBandeja {
+/// `lado`: los pixeles de pantalla que ocupa el icono en esa barra (CAE-86).
+fn a_slint(i: &Icono, lado: u32) -> IconoBandeja {
     IconoBandeja {
         id: i.id.clone().into(),
         clave: i.clave.clone().into(),
         nombre: i.nombre.clone().into(),
         texto: i.texto.clone().into(),
-        imagen: i.imagen.clone().map(Image::from_rgba8).unwrap_or_default(),
+        imagen: i
+            .imagen
+            .as_ref()
+            .map(|img| Image::from_rgba8(apps::achicar(img, lado)))
+            .unwrap_or_default(),
     }
 }
 
@@ -56,9 +62,12 @@ impl Contexto {
 
     /// Redibuja la bandeja de todas las barras; cada una puede estar desplegada o no.
     fn pintar(&self) {
-        let todos: Vec<IconoBandeja> = self.ordenados().iter().map(a_slint).collect();
-        let plegable = todos.len() > A_LA_VISTA && si(Opcion::Plegar);
+        let iconos = self.ordenados();
+        let plegable = iconos.len() > A_LA_VISTA && si(Opcion::Plegar);
         for b in self.barras.iter().filter_map(|b| b.upgrade()) {
+            // Se dibujan a 17 px (ui/barra.slint)
+            let lado = (17.0 * b.get_escala()).round() as u32;
+            let todos: Vec<IconoBandeja> = iconos.iter().map(|i| a_slint(i, lado)).collect();
             let cuantos = if plegable && !b.get_expandida() {
                 A_LA_VISTA
             } else {

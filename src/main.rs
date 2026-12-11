@@ -378,7 +378,8 @@ fn main() -> Result<(), slint::PlatformError> {
                             tareas.push((
                                 a.clave,
                                 v.len() as i32,
-                                a.icono,
+                                a.icono
+                                    .map(|i| apps::achicar(&i, (20.0 * k).round() as u32)),
                                 v.iter().any(|t| t.hwnd == frente),
                                 v.iter().all(|t| t.minimizada),
                             ));
@@ -398,7 +399,9 @@ fn main() -> Result<(), slint::PlatformError> {
                         let (icono, titulo) =
                             match arriba.filter(|_| libre >= 60.0 && ajustes::en_barra("app")) {
                                 Some(t) => (
-                                    apps::de_ventana(t.hwnd).and_then(|a| a.icono),
+                                    apps::de_ventana(t.hwnd)
+                                        .and_then(|a| a.icono)
+                                        .map(|i| apps::achicar(&i, (20.0 * k).round() as u32)),
                                     vertical::dibujar(
                                         &t.titulo,
                                         (12.5 * k).round() as i32,

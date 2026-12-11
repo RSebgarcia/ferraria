@@ -320,6 +320,64 @@ fn dibujar(icono: HICON) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
 }
 
 /// Windows guarda BGRA premultiplicado; Slint quiere RGBA comun.
+/// Achica un icono a `lado` x `lado` promediando cada area, con la transparencia bien pesada (CAE-86).
+/// El dibujo por software de Slint achica salteando pixeles, sin suavizar: por eso cada icono tiene que
+/// llegarle del tamano exacto en que se ve. ponytail: agrandar no se hace; queda como viene.
+pub fn achicar(img: &SharedPixelBuffer<Rgba8Pixel>, lado: u32) -> SharedPixelBuffer<Rgba8Pixel> {
+    let (w, h) = (img.width(), img.height());
+    if lado == 0 || (lado >= w && lado >= h) {
+        return img.clone();
+    }
+    // Para cada pixel nuevo, los viejos que toca y cuanto de cada uno
+    let pesos = |n: u32| -> Vec<Vec<(usize, f32)>> {
+        let paso = n as f32 / lado as f32;
+        (0..lado)
+            .map(|d| {
+                let (a, b) = (d as f32 * paso, (d + 1) as f32 * paso);
+                (a.floor() as u32..(b.ceil() as u32).min(n))
+                    .map(|s| {
+                        let peso = (b.min(s as f32 + 1.0) - a.max(s as f32)) / paso;
+                        (s as usize, peso)
+                    })
+                    .collect()
+            })
+            .collect()
+    };
+    let (px, py) = (pesos(w), pesos(h));
+    let src = img.as_slice();
+    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(lado, lado);
+    let dst = buf.make_mut_slice();
+    for (y, fy) in py.iter().enumerate() {
+        for (x, fx) in px.iter().enumerate() {
+            let mut s = [0f32; 4];
+            for &(sy, wy) in fy {
+                for &(sx, wx) in fx {
+                    let p = src[sy * w as usize + sx];
+                    let peso = wx * wy * p.a as f32;
+                    s[0] += p.r as f32 * peso;
+                    s[1] += p.g as f32 * peso;
+                    s[2] += p.b as f32 * peso;
+                    s[3] += peso;
+                }
+            }
+            let color = |v: f32| {
+                if s[3] > 0.0 {
+                    (v / s[3]).round().min(255.0) as u8
+                } else {
+                    0
+                }
+            };
+            dst[y * lado as usize + x] = Rgba8Pixel {
+                r: color(s[0]),
+                g: color(s[1]),
+                b: color(s[2]),
+                a: s[3].round().min(255.0) as u8,
+            };
+        }
+    }
+    buf
+}
+
 pub fn a_rgba(px: &[u8], lado: u32) -> SharedPixelBuffer<Rgba8Pixel> {
     // Los iconos viejos no traen transparencia: lo dibujado pasa a opaco
     let sin_alfa = px.chunks(4).all(|c| c[3] == 0);
@@ -345,4 +403,43 @@ pub fn a_rgba(px: &[u8], lado: u32) -> SharedPixelBuffer<Rgba8Pixel> {
         };
     }
     buf
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn achicar_promedia_sin_oscurecer_los_bordes() {
+        // 32 x 32: la mitad izquierda roja opaca, la derecha transparente (negra)
+        let mut img = SharedPixelBuffer::<Rgba8Pixel>::new(32, 32);
+        for (i, p) in img.make_mut_slice().iter_mut().enumerate() {
+            if i % 32 < 16 {
+                *p = Rgba8Pixel {
+                    r: 255,
+                    g: 0,
+                    b: 0,
+                    a: 255,
+                };
+            }
+        }
+        let c = achicar(&img, 21);
+        assert_eq!((c.width(), c.height()), (21, 21));
+        let fila = &c.as_slice()[..21];
+        assert_eq!(
+            fila[0],
+            Rgba8Pixel {
+                r: 255,
+                g: 0,
+                b: 0,
+                a: 255
+            }
+        );
+        assert_eq!(fila[20].a, 0);
+        // El pixel del borde queda a medias, pero rojo puro: lo transparente no lo ensucia de negro
+        assert!(fila[10].a > 0 && fila[10].a < 255, "{:?}", fila[10]);
+        assert_eq!((fila[10].r, fila[10].g), (255, 0));
+        // Agrandar no se hace
+        assert_eq!(achicar(&img, 40).width(), 32);
+    }
 }
