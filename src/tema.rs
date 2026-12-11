@@ -145,6 +145,8 @@ pub struct Ajustes {
     pub esquema: String,
     /// Un fondo en blanco y negro da una paleta monocroma, como en Stellaria.
     pub inteligente: bool,
+    /// Barra, marco y paneles semitransparentes, con el tono del fondo (CAE-87).
+    pub vidrio: bool,
 }
 
 impl Default for Ajustes {
@@ -154,6 +156,7 @@ impl Default for Ajustes {
             variante: "tonalspot".into(),
             esquema: String::new(),
             inteligente: true,
+            vidrio: true,
         }
     }
 }

@@ -65,6 +65,9 @@ use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
 slint::include_modules!();
 
+/// Cuanto tapa la superficie en el tema vidrio (CAE-87): 1 = opaca.
+const VIDRIO: f32 = 0.72;
+
 fn main() -> Result<(), slint::PlatformError> {
     // Cuidar o devolver la barra de Windows (CAE-61)
     if barra_windows::recado() {
@@ -644,8 +647,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 let f = tema::firma(&tema::ajustes());
                 if vista.as_ref() != Some(&f) {
                     let p = tema::paleta(&f);
+                    let vidrio = tema::ajustes().vidrio;
                     vista = Some(f);
                     let (sup, pri, txt) = (p.de("surface"), p.de("primary"), p.de("onSurface"));
+                    // El tema vidrio (CAE-87): la superficie deja ver el fondo, con su tono
+                    let sup = if vidrio { sup.with_alpha(VIDRIO) } else { sup };
                     let (con, sec, suave, cont) = (
                         p.de("surfaceContainer"),
                         p.de("secondary"),
@@ -675,6 +681,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         }
                         for b in barras.iter().filter_map(|b| b.upgrade()) {
                             b.set_superficie(sup);
+                            b.set_vidrio(vidrio);
                             b.set_primario(pri);
                             b.set_texto(txt);
                             b.set_contenedor(con);

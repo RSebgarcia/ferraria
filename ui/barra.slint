@@ -60,6 +60,7 @@ export component Barra inherits Window {
     in property <color> contorno: #524344;      // outlineVariant
     in property <color> realce: #5c3f41;        // secondaryContainer: la tarea activa
     in property <color> terciario: #e6c08d;     // tertiary: el calendario del reloj
+    in property <bool> vidrio;
     in property <color> alerta: #ffb4ab;        // error: apagado, silenciado, bateria baja
     // Las partes, de arriba hacia abajo: "logo", "espacios", "tareas", "app", "bandeja", "clima", "reloj",
     // "estado", "apagado"; "|" empuja lo que sigue al pie
@@ -195,7 +196,8 @@ export component Barra inherits Window {
     min-height: 0px;
 
     Rectangle {
-        background: superficie;
+        // En el tema vidrio (CAE-87) la franja de la barra la pinta el marco: dos capas se verian mas oscuras
+        background: vidrio ? transparent : superficie;
         animate background { duration: 400ms; }
 
         columna := VerticalLayout {

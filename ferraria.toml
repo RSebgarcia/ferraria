@@ -91,6 +91,7 @@ espacios = [
 modo     = "oscuro"     # oscuro, claro o auto (sigue el modo de las apps de Windows)
 variante = "tonalspot"  # tonalspot, vibrant, expressive, fidelity, content, fruitsalad, rainbow, neutral, monochrome
 inteligente = true      # un fondo en blanco y negro da una paleta sin color
+vidrio   = true         # barra, marco y paneles semitransparentes, con el tono del fondo (CAE-87)
 esquema  = ""           # vacio = del fondo; o uno fijo: caelestia, catppuccin/mocha, catppuccin/latte,
                         # darkgreen, dracula, everblush, everforest, gruvbox, nord, oldworld, onedark,
                         # rosepine/main, rosepine/dawn, shadotheme, solarized, tokyonight
