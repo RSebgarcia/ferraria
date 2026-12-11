@@ -192,6 +192,7 @@ fn fila(tipo: i32, clave: &str, icono: &str, titulo: &str, detalle: &str) -> Fil
 fn llave(clave: &str, icono: &str, titulo: &str, detalle: &str) -> FilaAjuste {
     let prendido = match clave {
         "inteligente" => tema::ajustes().inteligente,
+        "vidrio" => tema::ajustes().vidrio,
         "juego" => ui_utilidades::juego(),
         "no_molestar" => avisos::no_molestar(),
         c => ajustes::por_nombre(c).is_some_and(si),
@@ -476,6 +477,12 @@ impl Ventana {
                         "\u{e65f}",
                         "Smart scheme",
                         "A black and white wallpaper gives a palette without color",
+                    ),
+                    llave(
+                        "vidrio",
+                        "\u{e3a5}",
+                        "Glass",
+                        "The bar, the frame and the panels let the wallpaper show through",
                     ),
                 ],
             ),
@@ -965,6 +972,7 @@ impl Ventana {
     fn alternar(self: &Rc<Self>, clave: &str, v: bool) {
         match clave {
             "inteligente" => tema::elegir(|a| a.inteligente = v),
+            "vidrio" => tema::elegir(|a| a.vidrio = v),
             "juego" => ui_utilidades::alternar_juego(),
             "no_molestar" => {
                 avisos::poner_no_molestar(v);
