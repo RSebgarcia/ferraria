@@ -120,7 +120,9 @@ export component Cajon inherits Rectangle {
             in {
                 animate mover.x, mover.y {
                     duration: animar ? 500ms : 0ms;
-                    easing: cubic-bezier(0.38, 1.21, 0.22, 1);
+                    // Rebote apenas (CAE-88): con (0.38, 1.21, 0.22, 1) se pasaba el 1,4 % del tamano (5 a 15 px)
+                    // y se veia el corte del borde; este se pasa menos de 1,5 px aun en el tablero
+                    easing: cubic-bezier(0.34, 1.08, 0.32, 1);
                 }
                 animate mover.opacity { duration: animar ? 200ms : 0ms; easing: cubic-bezier(0.34, 0.8, 0.34, 1); }
                 animate contenido.opacity {
