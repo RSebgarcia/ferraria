@@ -648,9 +648,6 @@ fn main() -> Result<(), slint::PlatformError> {
                     vista = Some(f);
                     let (sup, pri, txt) = (p.de("surface"), p.de("primary"), p.de("onSurface"));
                     // El tema vidrio (CAE-87): la superficie deja ver el fondo, con su tono
-                    // El marco queda opaco: va arriba de las ventanas y, transparente, oscureceria el borde
-                    // de la ventana maximizada en vez de mostrar el fondo. La franja de la barra es suya.
-                    let sup_marco = sup;
                     let tapa = (tema::ajustes().opacidad / 100.0).clamp(0.2, 1.0);
                     let sup = if vidrio { sup.with_alpha(tapa) } else { sup };
                     let (con, sec, suave, cont) = (
@@ -678,7 +675,8 @@ fn main() -> Result<(), slint::PlatformError> {
                     );
                     let _ = slint::invoke_from_event_loop(move || {
                         for m in marcos.iter().filter_map(|m| m.upgrade()) {
-                            m.set_superficie(sup_marco);
+                            // Con el marco va la franja de la barra: los dos siguen la perilla
+                            m.set_superficie(sup);
                         }
                         for b in barras.iter().filter_map(|b| b.upgrade()) {
                             b.set_superficie(sup);

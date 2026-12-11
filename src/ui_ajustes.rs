@@ -1013,6 +1013,7 @@ impl Ventana {
     fn numero(self: &Rc<Self>, clave: &str, v: f32) {
         if clave == "opacidad" {
             tema::elegir(|a| a.opacidad = v.round());
+            self.pintar(false);
             return;
         }
         let mut m = self.medidas.1.get();
