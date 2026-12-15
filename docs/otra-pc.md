@@ -138,6 +138,9 @@ emparejan una sola vez:
 
 - **Las notitas están en el tablero** (clic en el reloj de la barra), en la tarjeta de usuario. Si la otra PC está
   apagada, la notita espera y sale sola cuando se prende.
+- **En una reunión o libre (CAE-99).** Cada PC ve en la barra y en la tarjeta si la otra persona está reunida.
+  Cambia solo cuando algún programa abre o cierra el micrófono, y a mano con un clic en el dibujito sobre la foto.
+  Sólo viaja "reunida" o "libre": ni el programa ni con quién.
 - **No se borra `ferraria-notas.dat`.** Ahí están las notitas y la clave, cifradas con la cuenta de Windows: si se
   borra, hay que emparejar de nuevo. Git no lo sigue.
 - **Si dice "Looking for the other PC" y no aparece:** las dos tienen que estar prendidas y en la misma red, y la

@@ -8,6 +8,7 @@ use crate::red::{self, Tipo as Conexion};
 use crate::sonido::{self, Nivel, Sonido};
 use crate::teclado;
 use crate::ui_avisos::{avisar, Tipo};
+use crate::ui_notas;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use windows::Devices::Radios::{Radio, RadioKind, RadioState};
@@ -127,7 +128,7 @@ pub fn arrancar(mut partes: Vec<String>, pintar: impl Fn(Vista) + Send + 'static
         // Al arrancar se acomoda todo de a poco: hasta los 5 segundos no se avisa nada
         let inicio = Instant::now();
         let mut antes = Vigilado::default();
-        let mut cada = [None::<Instant>; 3];
+        let mut cada = [None::<Instant>; 4];
         // true si ya paso ese tiempo desde la ultima vez (o es la primera)
         let mut toca = |i: usize, s: u64| {
             let si = cada[i].is_none_or(|t| t.elapsed() >= Duration::from_secs(s));
@@ -146,6 +147,12 @@ pub fn arrancar(mut partes: Vec<String>, pintar: impl Fn(Vista) + Send + 'static
             }
             if tiene("bluetooth") && toca(2, 15) {
                 bluetooth = leer_bluetooth();
+            }
+            // En una reunion o libre, para la otra PC de la casa (CAE-99)
+            if ui_notas::emparejado() && toca(3, 2) {
+                if let Some(m) = sonido.as_ref().and_then(|s| s.microfono_en_uso()) {
+                    ui_notas::microfono(m);
+                }
             }
             // Las consolas no informan su distribucion: queda la ultima conocida
             if let Some(l) = teclado::actual() {
@@ -197,6 +204,7 @@ pub fn arrancar(mut partes: Vec<String>, pintar: impl Fn(Vista) + Send + 'static
                             _ => return None,
                         })
                     })
+                    .chain([la_otra_pc(ui_notas::otra())])
                     .collect(),
                 niveles: Niveles {
                     salida: sonido.as_ref().and_then(|s| {
@@ -360,6 +368,21 @@ fn volumen(n: Option<Nivel>) -> Item {
     Item {
         tono: if n.2 { Tono::Alerta } else { Tono::Normal },
         ..item("volumen", icono, nivel(&n))
+    }
+}
+
+/// Quien usa la otra PC de la casa (CAE-99). Sin otra PC, o apagada, no se ve.
+fn la_otra_pc(otra: Option<(String, bool)>) -> Item {
+    match otra {
+        None => Item {
+            visible: false,
+            ..item("persona", "\u{e7fd}", String::new())
+        },
+        Some((n, false)) => item("persona", "\u{e7fd}", format!("{n} is free to talk")),
+        Some((n, true)) => Item {
+            tono: Tono::Alerta,
+            ..item("persona", "\u{e311}", format!("{n} is in a meeting"))
+        },
     }
 }
 

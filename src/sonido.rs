@@ -13,8 +13,8 @@ use windows::Win32::Media::Audio::Endpoints::{
     IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
 };
 use windows::Win32::Media::Audio::{
-    eCapture, eMultimedia, eRender, AudioSessionStateExpired, EDataFlow, ERole,
-    IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
+    eCapture, eMultimedia, eRender, AudioSessionStateActive, AudioSessionStateExpired, EDataFlow,
+    ERole, IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
     IMMNotificationClient, IMMNotificationClient_Impl, ISimpleAudioVolume, MMDeviceEnumerator,
     AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, DEVICE_STATE_ACTIVE,
 };
@@ -248,6 +248,26 @@ impl Sonido {
             )
         };
         leer().unwrap_or_default()
+    }
+
+    /// Si algun programa tiene abierto un microfono, cualquiera de los prendidos (CAE-99). No se escucha nada.
+    pub fn microfono_en_uso(&self) -> Option<bool> {
+        unsafe {
+            let l = &self.lista.as_ref()?.0;
+            let todos = l.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE).ok()?;
+            for i in 0..todos.GetCount().ok()? {
+                let m = (todos.Item(i)).and_then(|a| a.Activate(CLSCTX_ALL, None));
+                let Ok(s) = m.and_then(|m: IAudioSessionManager2| m.GetSessionEnumerator()) else {
+                    continue;
+                };
+                for j in 0..s.GetCount().unwrap_or(0) {
+                    if s.GetSession(j).and_then(|s| s.GetState()) == Ok(AudioSessionStateActive) {
+                        return Some(true);
+                    }
+                }
+            }
+        }
+        Some(false)
     }
 
     /// Los programas con sonido en la salida predeterminada, juntos por .exe; Windows va al final.

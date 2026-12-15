@@ -53,9 +53,18 @@ pub enum Cambio {
     Otro,
 }
 
+/// Lo de este momento, que no se guarda.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct Ahora {
+    /// La otra PC esta del otro lado
+    pub conectada: bool,
+    /// Quien usa cada PC esta en una reunion (CAE-99)
+    pub otro_reunido: bool,
+    pub yo_reunido: bool,
+}
+
 pub struct Cuaderno {
-    /// Lo que se guarda, y si la otra PC esta del otro lado ahora
-    datos: Mutex<(Libreta, bool)>,
+    datos: Mutex<(Libreta, Ahora)>,
     ruta: PathBuf,
     al_cambiar: Box<dyn Fn(Cambio) + Send + Sync>,
 }
@@ -73,13 +82,13 @@ impl Cuaderno {
             Err(_) => Libreta::default(),
         };
         Self {
-            datos: Mutex::new((l, false)),
+            datos: Mutex::new((l, Ahora::default())),
             ruta,
             al_cambiar: Box::new(al_cambiar),
         }
     }
 
-    fn datos(&self) -> MutexGuard<'_, (Libreta, bool)> {
+    fn datos(&self) -> MutexGuard<'_, (Libreta, Ahora)> {
         self.datos.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -87,13 +96,37 @@ impl Cuaderno {
         self.datos().0.clone()
     }
 
-    pub fn conectada(&self) -> bool {
+    pub fn ahora(&self) -> Ahora {
         self.datos().1
     }
 
     pub fn poner_conectada(&self, si: bool) {
-        self.datos().1 = si;
-        (self.al_cambiar)(Cambio::Otro);
+        self.poner_ahora(|a| {
+            a.conectada = si;
+            a.otro_reunido = false;
+        });
+    }
+
+    /// Si cambio, avisa.
+    pub fn poner_ahora(&self, f: impl FnOnce(&mut Ahora)) {
+        let mut d = self.datos();
+        let antes = d.1;
+        f(&mut d.1);
+        let cambio = d.1 != antes;
+        drop(d);
+        if cambio {
+            (self.al_cambiar)(Cambio::Otro);
+        }
+    }
+
+    /// Con la otra PC del otro lado: como se llama quien la usa, y si esta en una reunion.
+    pub fn otra(&self) -> Option<(String, bool)> {
+        let d = self.datos();
+        (d.0.clave.is_some() && d.1.conectada).then(|| (d.0.nombre().into(), d.1.otro_reunido))
+    }
+
+    pub fn emparejado(&self) -> bool {
+        self.datos().0.clave.is_some()
     }
 
     /// Cambia algo y lo guarda. Si no se pudo guardar, queda como estaba.

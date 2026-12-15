@@ -441,7 +441,11 @@ component UltimaNota inherits Rectangle {
     in property <string> hace;
     in property <int> nuevas;
     in property <bool> abierta;
+    // En una reunion (CAE-99): la otra persona y uno
+    in property <bool> reunida;
+    in property <bool> yo-reunido;
     callback clic();
+    callback alternar-reunido();
     Rectangle {
         x: 112px;
         y: 50px;
@@ -484,8 +488,10 @@ component UltimaNota inherits Rectangle {
         width: 8px;
         height: 8px;
         border-radius: 4px;
-        background: conectada ? TintaMini.primario : transparent;
-        border-width: conectada ? 0px : 1.5px;
+        // Con el mouse sobre mi estado, habla de mi
+        property <bool> llena: conectada || yo.has-hover;
+        background: !self.llena ? transparent : (yo.has-hover ? yo-reunido : reunida) ? TintaMini.error : TintaMini.terciario;
+        border-width: self.llena ? 0px : 1.5px;
         border-color: TintaMini.contorno;
     }
     Linea {
@@ -493,9 +499,11 @@ component UltimaNota inherits Rectangle {
         y: 66px;
         width: 128px;
         height: 20px;
-        text: hace != "" ? otro + "  ·  " + hace : otro;
+        text: yo.has-hover ? (yo-reunido ? "You: in a meeting" : "You: free to talk")
+            : conectada ? otro + "  ·  " + (reunida ? "in a meeting" : "free to talk")
+            : hace != "" ? otro + "  ·  " + hace : otro;
         font-size: 12.5px;
-        color: TintaMini.texto-suave;
+        color: yo.has-hover ? TintaMini.texto : TintaMini.texto-suave;
     }
     Rectangle {
         x: parent.width - 44px;
@@ -527,12 +535,33 @@ component UltimaNota inherits Rectangle {
         accessible-label: "Notes with " + otro;
         clicked => { root.clic(); }
     }
+    // Sobre la foto: como estoy yo. Un clic lo cambia
+    Forma {
+        x: 12px;
+        y: 8px;
+        width: 46px;
+        height: 46px;
+        forma: yo-reunido ? Formas.gema : Formas.concha;
+        tinta: yo-reunido ? TintaMini.alerta : yo.has-hover ? TintaMini.realce : TintaMini.contenedor-terciario;
+        Simbolo {
+            text: yo-reunido ? "\u{e311}" : "\u{e766}";
+            font-size: 22px;
+            color: yo-reunido ? TintaMini.sobre-alerta : TintaMini.terciario;
+        }
+        yo := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: yo-reunido ? "You are in a meeting. Click to be free" : "You are free to talk. Click to be in a meeting";
+            clicked => { root.alternar-reunido(); }
+        }
+    }
 }
 
 // Todas las notitas, y donde escribir
 component Charla inherits Rectangle {
     in property <string> otro;
     in property <bool> conectada;
+    in property <bool> reunida;
     in property <[NotaTablero]> notas;
     callback escribir(string);
     callback cerrar();
@@ -626,7 +655,7 @@ component Charla inherits Rectangle {
             x: 18px;
             width: parent.width - 36px;
             visible: entrada.text == "";
-            text: conectada ? "Write to " + otro : "Write to " + otro + ". It arrives when that PC is on";
+            text: conectada ? "Write to " + otro + (reunida ? ". In a meeting right now" : "") : "Write to " + otro + ". It arrives when that PC is on";
             font-size: 13.5px;
             color: TintaMini.contorno;
         }
@@ -713,6 +742,9 @@ export component PanelTablero inherits Window {
     in property <bool> con-notas;
     in property <string> nota-otro;
     in property <bool> nota-conectada;
+    in property <bool> nota-reunida;
+    in property <bool> yo-reunido;
+    callback alternar-reunido();
     in property <string> nota-ultima;
     in property <string> nota-hace;
     in property <int> notas-nuevas;
@@ -1002,6 +1034,8 @@ export component PanelTablero inherits Window {
                                 y: 8px;
                                 width: 46px;
                                 height: 46px;
+                                // Con las notitas, ahi va como estoy yo
+                                visible: !con-notas;
                                 forma: Formas.gema;
                                 tinta: TintaMini.contenedor-primario;
                                 Path {
@@ -1078,6 +1112,9 @@ export component PanelTablero inherits Window {
                             if con-notas: UltimaNota {
                                 otro: nota-otro;
                                 conectada: nota-conectada;
+                                reunida: nota-reunida;
+                                yo-reunido: root.yo-reunido;
+                                alternar-reunido => { root.alternar-reunido(); }
                                 ultima: nota-ultima;
                                 hace: nota-hace;
                                 nuevas: notas-nuevas;
@@ -1350,6 +1387,7 @@ export component PanelTablero inherits Window {
                             height: alto-inicio - 110px;
                             otro: nota-otro;
                             conectada: nota-conectada;
+                            reunida: nota-reunida;
                             notas: root.notas;
                             escribir(t) => { root.escribir-nota(t); }
                             cerrar => {

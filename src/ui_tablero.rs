@@ -303,7 +303,9 @@ impl Tablero {
         let Some(v) = v else { return };
         let (texto, hace) = v.ultima.unwrap_or_default();
         p.set_nota_otro(v.otro.into());
-        p.set_nota_conectada(v.conectada);
+        p.set_nota_conectada(v.ahora.conectada);
+        p.set_nota_reunida(v.ahora.otro_reunido);
+        p.set_yo_reunido(v.ahora.yo_reunido);
         p.set_nota_ultima(texto.into());
         p.set_nota_hace(hace.into());
         p.set_notas(ModelRc::new(VecModel::from(v.notas)));
@@ -662,6 +664,7 @@ pub fn armar(
     t.panel.on_otro_disco(move || yo.otro_disco());
     let yo = t.clone();
     t.panel.on_abrir_charla(move |si| yo.charla(si));
+    t.panel.on_alternar_reunido(ui_notas::alternar_reunido);
     t.panel.on_escribir_nota(|t| ui_notas::escribir(&t));
     let yo = t.clone();
     t.panel

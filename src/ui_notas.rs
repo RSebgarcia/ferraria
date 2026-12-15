@@ -1,7 +1,7 @@
 //! Las notitas (CAE-97) en la interfaz: une el cuaderno y la conexion con la tarjeta del tablero, la barra, los avisos
 //! y los ajustes. Sin otra PC emparejada no corre nada.
 
-use crate::notas::{Cambio, Cuaderno};
+use crate::notas::{Ahora, Cambio, Cuaderno};
 use crate::notas_red::{self as red, Enlace};
 use crate::ui_avisos::{avisar, Tipo};
 use crate::{avisos, config, notas, ui_ajustes, ui_tablero, Barra, NotaTablero};
@@ -35,7 +35,7 @@ pub enum Pareja {
 /// Lo que muestra la tarjeta del tablero.
 pub struct Vista {
     pub otro: String,
-    pub conectada: bool,
+    pub ahora: Ahora,
     /// La ultima que llego, y hace cuanto
     pub ultima: Option<(String, String)>,
     pub sin_ver: usize,
@@ -103,7 +103,7 @@ pub fn ver() -> Option<Vista> {
     let ahora = avisos::ahora();
     let ultima = l.notas.iter().rev().find(|n| !n.mia);
     Some(Vista {
-        conectada: c.conectada(),
+        ahora: c.ahora(),
         ultima: ultima.map(|n| (n.texto.clone(), avisos::hace(n.hora, ahora))),
         sin_ver: l.notas.iter().filter(|n| !n.vista).count(),
         notas: (l.notas.iter())
@@ -138,6 +138,61 @@ pub fn escribir(texto: &str) {
     }
 }
 
+// --- En una reunion o libre (CAE-99) ---
+
+/// Lo que se sabe del microfono: lo firme y lo ultimo leido.
+#[derive(Default)]
+struct Oido {
+    firme: bool,
+    ultimo: bool,
+}
+
+impl Oido {
+    /// Recien cambia con dos lecturas iguales: un toque del microfono no es una reunion. Da el cambio, si hubo.
+    fn leer(&mut self, en_uso: bool) -> Option<bool> {
+        let igual = std::mem::replace(&mut self.ultimo, en_uso) == en_uso;
+        (igual && self.firme != en_uso).then(|| {
+            self.firme = en_uso;
+            en_uso
+        })
+    }
+}
+
+static OIDO: Mutex<Oido> = Mutex::new(Oido {
+    firme: false,
+    ultimo: false,
+});
+
+pub fn emparejado() -> bool {
+    CUADERNO.get().is_some_and(|c| c.emparejado())
+}
+
+/// Quien usa la otra PC y si esta en una reunion; None = no esta del otro lado.
+pub fn otra() -> Option<(String, bool)> {
+    CUADERNO.get()?.otra()
+}
+
+/// Cada dos segundos, del hilo de `sistema`. Lo puesto a mano vale hasta que el microfono se abra o se cierre.
+pub fn microfono(en_uso: bool) {
+    let cambio = (OIDO.lock().unwrap_or_else(PoisonError::into_inner)).leer(en_uso);
+    if let Some(si) = cambio {
+        poner_reunido(|_| si);
+    }
+}
+
+/// A mano, desde la tarjeta.
+pub fn alternar_reunido() {
+    poner_reunido(|antes| !antes);
+}
+
+fn poner_reunido(f: impl FnOnce(bool) -> bool) {
+    let Some(c) = CUADERNO.get() else { return };
+    c.poner_ahora(|a| a.yo_reunido = f(a.yo_reunido));
+    if let Some(e) = &*ENLACE.lock().unwrap_or_else(PoisonError::into_inner) {
+        e.despertar();
+    }
+}
+
 // --- Emparejar, desde los ajustes ---
 
 pub fn apodo() -> String {
@@ -159,7 +214,7 @@ pub fn pareja() -> Pareja {
     let l = c.ver();
     match l.clave {
         None => Pareja::Ninguna,
-        Some(_) if !l.otro.is_empty() => Pareja::Con(l.nombre().to_string(), c.conectada()),
+        Some(_) if !l.otro.is_empty() => Pareja::Con(l.nombre().to_string(), c.ahora().conectada),
         Some(_) if l.escucha => Pareja::Espera(l.codigo),
         Some(_) => Pareja::Busca,
     }
@@ -253,5 +308,19 @@ fn permitir() -> bool {
         windows_sys::Win32::System::Threading::GetExitCodeProcess(i.hProcess, &mut codigo);
         CloseHandle(i.hProcess);
         codigo == 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn un_toque_del_microfono_no_es_una_reunion() {
+        let mut o = Oido::default();
+        let v = [false, true, false, true, true, true, false, false];
+        let v: Vec<_> = v.into_iter().map(|m| o.leer(m)).collect();
+        assert_eq!(v[..4], [None; 4]);
+        assert_eq!(v[4..], [Some(true), None, None, Some(false)]);
     }
 }
