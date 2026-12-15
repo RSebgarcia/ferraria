@@ -619,6 +619,14 @@ pub fn abrir(uri: &str) {
     });
 }
 
+/// Abre la carpeta de ese archivo con el archivo elegido (CAE-95).
+pub fn mostrar_en_su_carpeta(ruta: &str) {
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new("explorer.exe")
+        .raw_arg(format!("/select,\"{ruta}\""))
+        .spawn();
+}
+
 /// Lo que se elige en el menu de sesion (CAE-56).
 #[derive(Clone, Copy, Debug)]
 pub enum Energia {

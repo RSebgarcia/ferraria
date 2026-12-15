@@ -137,7 +137,8 @@ pub fn abrir(pagina: Option<usize>) {
 pub fn abrir_en_el_lanzador() {
     if let Some(v) = ventana() {
         v.abrir(Some(PANELES));
-        v.panel.invoke_abajo();
+        // Cuando la pagina ya tiene su alto
+        slint::Timer::single_shot(Duration::from_millis(50), move || v.panel.invoke_abajo());
     }
 }
 
@@ -860,7 +861,7 @@ impl Ventana {
         let nombres = self.apps.borrow();
         let ocultas = estado::leer().lanzador.ocultas;
         if ocultas.is_empty() {
-            let detalle = "In the launcher, Ctrl+F pins an app and Ctrl+H hides it";
+            let detalle = "Ctrl+F pins an app and Ctrl+H hides it. Right click or → for its files and actions";
             v.push(fila(
                 2,
                 "",

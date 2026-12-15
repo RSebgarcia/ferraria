@@ -39,12 +39,12 @@ pub const TITULO: &str = "ferraria-lanzador";
 /// Medidas en px logicos (como en ui/panel-lanzador.slint).
 const ANCHO: f32 = 640.0;
 const ALTO: f32 = 574.0;
-/// Lo que la ventana sigue a la derecha, para el panelcito de cada app (CAE-94).
+/// Cuanto se ensancha hacia la derecha para mostrar lo de una app (CAE-94).
 const FICHA: f32 = 270.0;
 /// Cuanto hay que quedarse sobre una app para que salga.
 const POSADO: Duration = Duration::from_millis(350);
 /// Cuantos archivos recientes muestra.
-const RECIENTES: usize = 6;
+const RECIENTES: usize = 4;
 /// Cuantos resultados entran en la lista.
 const MAXIMO: usize = 40;
 /// Cuantos archivos de los discos (CAE-81).
@@ -153,7 +153,28 @@ enum Accion {
 /// Lo que hace una fila del panelcito de una app.
 #[derive(Clone)]
 enum Paso {
+    /// Un archivo, o una pagina de los ajustes de Windows
     Abrir(String),
+    /// Va arriba de todo en el lanzador, o deja de ir (CAE-95)
+    Anclar(String),
+    Carpeta(String),
+}
+
+/// Lo que se averigua de una app para su panelcito.
+struct DeLaApp {
+    id: String,
+    recientes: Vec<(String, Option<Pixeles>)>,
+    programa: Option<String>,
+    desinstalar: Option<String>,
+}
+
+/// Quien pidio el panelcito.
+#[derive(Clone, Copy, PartialEq)]
+enum Pedido {
+    /// El mouse se quedo arriba: si no hay recientes, no sale
+    Solo,
+    Clic,
+    Teclado,
 }
 
 struct Abierta {
@@ -1093,12 +1114,13 @@ impl Lanzador {
         let yo = self.clone();
         self.posado
             .start(slint::TimerMode::SingleShot, POSADO, move || {
-                yo.ver_ficha(i, false);
+                yo.ver_ficha(i, Pedido::Solo);
             });
     }
 
     /// Busca lo de esa app y lo muestra. Da false si la fila no es una app.
-    fn ver_ficha(self: &Rc<Self>, i: i32, con_teclado: bool) -> bool {
+    fn ver_ficha(self: &Rc<Self>, i: i32, quien: Pedido) -> bool {
+        self.posado.stop();
         let Some(id) = self.app(i) else {
             self.soltar_ficha();
             return false;
@@ -1107,7 +1129,7 @@ impl Lanzador {
         self.ficha.set(numero);
         let lado = (24.0 * self.escala).round() as u32;
         aparte(move || {
-            let v: Vec<_> = recientes::archivos(&id, RECIENTES)
+            let recientes = recientes::archivos(&id, RECIENTES)
                 .into_iter()
                 .map(|r| {
                     // El icono de uno de la red puede tardar
@@ -1117,20 +1139,29 @@ impl Lanzador {
                     (r, i)
                 })
                 .collect();
+            let programa = inicio::programa(&id);
+            let v = DeLaApp {
+                desinstalar: inicio::desinstalar(&id, programa.as_deref()),
+                id,
+                recientes,
+                programa,
+            };
             con_el_lanzador(move |l| {
                 if l.ficha.get() == numero && l.panel.get_abierto() {
-                    l.mostrar_ficha(i, con_teclado, v);
+                    l.mostrar_ficha(i, quien, v);
                 }
             });
         });
         true
     }
 
-    fn mostrar_ficha(&self, i: i32, con_teclado: bool, v: Vec<(String, Option<Pixeles>)>) {
-        if v.is_empty() {
+    fn mostrar_ficha(&self, i: i32, quien: Pedido, v: DeLaApp) {
+        let hay = !v.recientes.is_empty();
+        if !hay && quien == Pedido::Solo {
             return self.soltar_ficha();
         }
-        let (filas, pasos): (Vec<_>, Vec<_>) = v
+        let mut todo: Vec<(FilaFicha, Paso)> = v
+            .recientes
             .into_iter()
             .map(|(ruta, i)| {
                 let p = std::path::Path::new(&ruta);
@@ -1146,21 +1177,49 @@ impl Lanzador {
                     .into(),
                     icono: "\u{e873}".into(),
                     imagen: i.map(Image::from_rgba8).unwrap_or_default(),
+                    ..Default::default()
                 };
                 (f, Paso::Abrir(ruta))
             })
-            .unzip();
+            .collect();
+        let anclada = self.recuerdo.borrow().favoritas.contains(&v.id);
+        let mut accion = |icono: &str, titulo: &str, p: Paso| {
+            let f = FilaFicha {
+                titulo: titulo.into(),
+                icono: icono.into(),
+                accion: true,
+                corte: hay && matches!(p, Paso::Anclar(_)),
+                ..Default::default()
+            };
+            todo.push((f, p));
+        };
+        let (icono, titulo) = if anclada {
+            ("\u{e6f9}", "Unpin from the top")
+        } else {
+            ("\u{e6aa}", "Pin to the top")
+        };
+        accion(icono, titulo, Paso::Anclar(v.id));
+        if let Some(p) = v.programa {
+            accion("\u{e2c8}", "Open its folder", Paso::Carpeta(p));
+        }
+        if let Some(p) = v.desinstalar {
+            accion("\u{e872}", "Uninstall in Windows Settings", Paso::Abrir(p));
+        }
+        let (filas, pasos): (Vec<_>, Vec<_>) = todo.into_iter().unzip();
         let nombre = self
             .filas
             .row_data(i.max(0) as usize)
             .unwrap_or_default()
             .titulo;
-        self.panel
-            .set_ficha_titulo(slint::format!("{nombre}  ·  Recent"));
+        self.panel.set_ficha_titulo(if hay {
+            slint::format!("{nombre}  ·  Recent")
+        } else {
+            nombre
+        });
         self.panel
             .set_ficha_filas(ModelRc::new(VecModel::from(filas)));
         *self.pasos.borrow_mut() = pasos;
-        self.panel.invoke_abrir_ficha(i, con_teclado);
+        self.panel.invoke_abrir_ficha(i, quien == Pedido::Teclado);
     }
 
     fn dar_paso(self: &Rc<Self>, i: i32) {
@@ -1174,7 +1233,23 @@ impl Lanzador {
                 sistema::abrir(&ruta);
                 self.cerrar(false);
             }
+            Some(Paso::Anclar(id)) => self.anclar(id),
+            Some(Paso::Carpeta(ruta)) => {
+                sistema::mostrar_en_su_carpeta(&ruta);
+                self.cerrar(false);
+            }
         }
+    }
+
+    /// La pone arriba de todo, o la saca de ahi.
+    fn anclar(self: &Rc<Self>, id: String) {
+        self.recordar(|r| match r.favoritas.iter().position(|f| *f == id) {
+            Some(n) => {
+                r.favoritas.remove(n);
+            }
+            None => r.favoritas.push(id),
+        });
+        self.pintar(false);
     }
 
     /// Cierra y pega lo copiado en la ventana de antes, cuando ya tiene el teclado.
@@ -1380,7 +1455,11 @@ pub fn armar(
     p.on_a_la_derecha(move |byte| {
         // En el medio de lo escrito, la flecha mueve el cursor
         let p = &yo.panel;
-        byte as usize >= p.get_consulta().len() && yo.ver_ficha(p.get_elegido(), true)
+        byte as usize >= p.get_consulta().len() && yo.ver_ficha(p.get_elegido(), Pedido::Teclado)
+    });
+    let yo = l.clone();
+    p.on_derecho(move |i| {
+        yo.ver_ficha(i, Pedido::Clic);
     });
     let yo = l.clone();
     p.on_ficha_clic(move |i| yo.dar_paso(i));
@@ -1388,14 +1467,9 @@ pub fn armar(
     p.on_fondo_elegido(move || yo.pedir_miniaturas());
     let yo = l.clone();
     p.on_favorita(move |i| {
-        let Some(id) = yo.app(i) else { return };
-        yo.recordar(|r| match r.favoritas.iter().position(|f| *f == id) {
-            Some(n) => {
-                r.favoritas.remove(n);
-            }
-            None => r.favoritas.push(id),
-        });
-        yo.pintar(false);
+        if let Some(id) = yo.app(i) {
+            yo.anclar(id);
+        }
     });
     let yo = l.clone();
     p.on_ocultar(move |i| {
