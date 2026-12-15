@@ -106,6 +106,9 @@ pub fn armar(
         let tx1 = tx.clone();
         b.on_estado_clic(move |clave, derecho| {
             let orden = match (clave.as_str(), derecho) {
+                ("persona", _) => {
+                    return ui_tablero::alternar(Some(i), Some(ui_tablero::INICIO));
+                }
                 ("volumen" | "microfono", true) => return sistema::abrir("ms-settings:sound"),
                 (_, true) => return,
                 ("volumen", _) => Orden::SilenciarSalida,

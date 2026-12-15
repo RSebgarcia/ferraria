@@ -189,9 +189,21 @@ fn en_windows(b: &[u8], tapar: bool) -> Option<Vec<u8>> {
 
 #[derive(Serialize, Deserialize)]
 enum Mensaje {
-    Hola { nombre: String },
-    Nota { id: u64, texto: String, hora: i64 },
-    Recibida { id: u64 },
+    Hola {
+        nombre: String,
+    },
+    Nota {
+        id: u64,
+        texto: String,
+        hora: i64,
+    },
+    Recibida {
+        id: u64,
+    },
+    /// Si quien usa esta PC esta en una reunion (CAE-99). Nada mas: ni con que programa, ni con quien.
+    Estado {
+        reunido: bool,
+    },
     Latido,
 }
 
@@ -453,6 +465,9 @@ impl Casa {
                     }
                 }
                 Mensaje::Recibida { id } => self.cuaderno.entregada(id),
+                Mensaje::Estado { reunido } => {
+                    self.cuaderno.poner_ahora(|a| a.otro_reunido = reunido)
+                }
                 Mensaje::Hola { .. } | Mensaje::Latido => {}
             }
         }
@@ -511,7 +526,13 @@ impl Casa {
     ) -> Option<()> {
         // Cada una sale una vez por conexion; si no la confirman, sale de nuevo en la que sigue
         let mut salieron = HashSet::new();
+        let mut dicho = false;
         loop {
+            let reunido = self.cuaderno.ahora().yo_reunido;
+            if reunido != dicho {
+                dicho = reunido;
+                va.mandar(s, &Mensaje::Estado { reunido })?;
+            }
             for n in self.cuaderno.pendientes() {
                 if salieron.insert(n.id) {
                     let (id, texto, hora) = (n.id, n.texto, n.hora);
@@ -628,10 +649,17 @@ mod tests {
         eb.despertar();
         espera("vuelve", || textos(&a) == ["respuesta"]);
 
+        // En una reunion y libre de nuevo (CAE-99)
+        for si in [true, false, true] {
+            a.poner_ahora(|a| a.yo_reunido = si);
+            ea.despertar();
+            espera("se sabe", || b.otra() == Some(("Ana".into(), si)));
+        }
+
         // La otra se apaga, se le escribe, y al volver le llega una sola vez
         drop(eb);
-        assert!(!b.conectada());
-        espera("se entera", || !a.conectada());
+        assert!(!b.ahora().conectada);
+        espera("se entera", || !a.ahora().conectada);
         a.escribir("mientras no estabas");
         ea.despertar();
         std::thread::sleep(Duration::from_millis(300));
@@ -641,6 +669,8 @@ mod tests {
         espera("se confirma", || a.pendientes().is_empty());
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(textos(&b).len(), 3);
+        // Al volver se entera de que sigue reunida
+        assert!(b.ahora().otro_reunido);
     }
 
     #[test]
@@ -656,13 +686,14 @@ mod tests {
         // Ni aunque sepa adonde conectarse
         let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, 47632)).unwrap();
         assert!(eb.0.saludar(&mut s).is_none());
-        assert!(!a.conectada() && !b.conectada());
+        assert!(!a.ahora().conectada && !b.ahora().conectada);
         assert!(textos(&b).is_empty() && a.pendientes().len() == 1);
     }
 
     /// No es una prueba: hace de la otra PC para mirar las notitas en pantalla. Con Ferraria abierto con
     /// FERRARIA_ENSAYO=1: NOTAS_CODIGO=... cargo test -- --ignored --nocapture otra_pc
-    /// Vive NOTAS_SEGUNDOS, se presenta como Ana y contesta "Got it: ..." a cada una.
+    /// Vive NOTAS_SEGUNDOS, se presenta como Ana y contesta "Got it: ..." a cada una. Con una que diga "meeting",
+    /// entra o sale de una reunion.
     #[test]
     #[ignore]
     fn otra_pc_de_mentira() {
@@ -677,6 +708,9 @@ mod tests {
             for n in &t[vistas..] {
                 println!("llego: {n}");
                 a.escribir(&format!("Got it: {n}"));
+                if n.contains("meeting") {
+                    a.poner_ahora(|a| a.yo_reunido = !a.yo_reunido);
+                }
                 e.despertar();
             }
             vistas = t.len();
