@@ -44,15 +44,17 @@ fn pintar_items(b: &Barra, items: &[Item]) {
     }
 }
 
-/// `globos` son los de la bandeja: el mismo tooltip sirve para todo lo de abajo.
+/// `globos` son los de la bandeja: el mismo tooltip sirve para todo lo de abajo. Los minipaneles van con los
+/// monitores y las medidas de los popups.
 pub fn armar(
     barras: &[Barra],
     globos: &[PanelBandeja],
     mons: &[Monitor],
     cfg: &Config,
+    de_popups: (&[Monitor], &Config),
     activas: &ui_mini::Activas,
 ) -> Result<(Vec<PanelMini>, Sender<Orden>), slint::PlatformError> {
-    let minis = ui_mini::crear(mons, cfg)?;
+    let minis = ui_mini::crear(de_popups.0, de_popups.1)?;
     let todas: Vec<Weak<Barra>> = barras.iter().map(|b| b.as_weak()).collect();
 
     let t = todas.clone();
@@ -129,6 +131,6 @@ pub fn armar(
         b.on_clima_clic(move || ui_tablero::alternar(Some(i), Some(ui_tablero::TIEMPO)));
         b.on_apagar(move || ui_sesion::alternar(Some(i)));
     }
-    ui_mini::conectar(barras, &minis, mons, cfg, &tx, activas);
+    ui_mini::conectar(barras, &minis, de_popups.0, de_popups.1, &tx, activas);
     Ok((minis, tx))
 }

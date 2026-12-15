@@ -5,9 +5,10 @@
 //! vuelve a la misma pagina.
 
 use crate::ajustes::{self, si, Ciudad, Opcion};
-use crate::config::{self, Config, Medidas};
+use crate::config::{self, Config, Medidas, Tamano};
 use crate::monitores::{self, Monitor};
 use crate::sistema::{self, Orden};
+use crate::tamano;
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_lanzador::{self, LISTA_ATAJOS, VARIANTES};
 use crate::ui_notas::Pareja;
@@ -84,6 +85,7 @@ struct Ventana {
     pagina: Cell<usize>,
     /// Con las que arranco Ferraria y las elegidas
     medidas: (Medidas, Cell<Medidas>),
+    tamano: (Tamano, Cell<Tamano>),
     glaze: bool,
     /// Como se llaman las apps, para mostrar las ocultas
     apps: RefCell<HashMap<String, String>>,
@@ -354,7 +356,9 @@ impl Ventana {
         p.set_heroe_texto(h.texto.into());
         p.set_heroe_chips(lista(h.chips));
         p.set_falta_reiniciar(
-            self.medidas.0 != self.medidas.1.get() || self.glaze != si(Opcion::GlazeWm),
+            self.medidas.0 != self.medidas.1.get()
+                || self.tamano.0 != self.tamano.1.get()
+                || self.glaze != si(Opcion::GlazeWm),
         );
         let igual = !desde_cero
             && self.secciones.row_count() == v.len()
@@ -522,6 +526,7 @@ impl Ventana {
                     },
                 ],
             ),
+            self.tamanos(),
             seccion(
                 "Motion",
                 vec![llave(
@@ -542,6 +547,42 @@ impl Ventana {
             ),
         ];
         (h, v)
+    }
+
+    /// El tamano de la interfaz y el de los popups (CAE-92), hasta donde entran en la pantalla.
+    fn tamanos(&self) -> SeccionAjuste {
+        let t = self.tamano.1.get();
+        let topes = tamano::topes(&monitores::lista(), &self.medidas.1.get(), t.interfaz);
+        let regla = |clave, icono, titulo, detalle, valor: f32, maximo| FilaAjuste {
+            valor: valor.clamp(tamano::MINIMO, maximo),
+            minimo: tamano::MINIMO,
+            maximo,
+            unidad: "%".into(),
+            // El 100 se vuelve a encontrar facil
+            paso: 5.0,
+            ..fila(1, clave, icono, titulo, detalle)
+        };
+        seccion(
+            "Size",
+            vec![
+                regla(
+                    "tamano_interfaz",
+                    "\u{f7e5}",
+                    "Interface",
+                    "The bar, the clock, the notifications and this window",
+                    t.interfaz,
+                    topes.0,
+                ),
+                regla(
+                    "tamano_popups",
+                    "\u{e8d0}",
+                    "Popups",
+                    "The launcher, the dashboard and all the panels that slide out",
+                    t.popups,
+                    topes.1,
+                ),
+            ],
+        )
     }
 
     fn fondo(&self) -> (Heroe, Vec<SeccionAjuste>) {
@@ -1040,6 +1081,18 @@ impl Ventana {
             self.pintar(false);
             return;
         }
+        if clave.starts_with("tamano_") {
+            let mut t = self.tamano.1.get();
+            if clave == "tamano_interfaz" {
+                t.interfaz = v;
+            } else {
+                t.popups = v;
+            }
+            self.tamano.1.set(t);
+            ajustes::poner_tamano(t);
+            self.pintar(false);
+            return;
+        }
         let mut m = self.medidas.1.get();
         match clave {
             "barra" => m.barra = v,
@@ -1331,6 +1384,7 @@ pub fn armar(
         secciones,
         pagina: Cell::new(APARIENCIA),
         medidas: (cfg.medidas, Cell::new(cfg.medidas)),
+        tamano: (cfg.tamano, Cell::new(cfg.tamano)),
         glaze: cfg.glazewm.abrir,
         apps: RefCell::default(),
         agarre: Cell::default(),

@@ -10,9 +10,12 @@ use std::path::PathBuf;
 /// Copia del ferraria.toml del repo, metida en el ejecutable: el valor por defecto de todo.
 const POR_DEFECTO: &str = include_str!("../ferraria.toml");
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct Config {
     pub medidas: Medidas,
+    /// En % (CAE-92).
+    #[serde(default)]
+    pub tamano: Tamano,
     pub colores: Colores,
     pub glazewm: GlazeWmRutas,
     /// Animaciones de los cajones (CAE-51).
@@ -56,12 +59,29 @@ pub struct Medidas {
     pub cajones: f32,
 }
 
+/// El de la interfaz y el de lo que se despliega, cada uno por su lado.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
+#[serde(default)]
+pub struct Tamano {
+    pub interfaz: f32,
+    pub popups: f32,
+}
+
+impl Default for Tamano {
+    fn default() -> Self {
+        Tamano {
+            interfaz: 100.0,
+            popups: 100.0,
+        }
+    }
+}
+
 fn radio_cajones() -> f32 {
     25.0
 }
 
 /// La barra de tareas de Windows (CAE-61).
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(default)]
 pub struct DeWindows {
     pub esconder_barra: bool,
@@ -75,7 +95,7 @@ impl Default for DeWindows {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(default)]
 pub struct Escritorio {
     /// El reloj grande abajo a la derecha.
@@ -88,7 +108,7 @@ impl Default for Escritorio {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(default)]
 pub struct Movimiento {
     /// false = los paneles aparecen y desaparecen de una, sin animarse.
@@ -101,7 +121,7 @@ impl Default for Movimiento {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(default)]
 pub struct BarraOrden {
     /// De arriba hacia abajo; "|" empuja lo que sigue al pie. La parte que no esta, no se ve.
@@ -210,14 +230,14 @@ impl Default for Tablero {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct Colores {
     pub superficie: String,
     pub primario: String,
     pub texto: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct GlazeWmRutas {
     pub cli: String,
     /// Puede llevar %VARIABLES% de Windows, como %USERPROFILE%.

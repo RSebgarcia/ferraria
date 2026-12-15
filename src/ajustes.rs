@@ -3,7 +3,7 @@
 //!
 //! Los si o no se leen de cualquier hilo en el momento de usarlos: asi el cambio se nota enseguida.
 
-use crate::config::{Config, Medidas};
+use crate::config::{Config, Medidas, Tamano};
 use crate::estado;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -69,6 +69,7 @@ pub struct Guardados {
     fondos: Option<String>,
     ciudad: Option<Ciudad>,
     medidas: Option<Medidas>,
+    tamano: Option<Tamano>,
     si: BTreeMap<String, bool>,
 }
 
@@ -165,6 +166,9 @@ fn mezclar(c: &mut Config, g: Guardados) {
     if let Some(v) = g.medidas {
         c.medidas = v;
     }
+    if let Some(v) = g.tamano {
+        c.tamano = v;
+    }
 }
 
 pub fn si(o: Opcion) -> bool {
@@ -218,6 +222,10 @@ pub fn poner_ciudad(v: Ciudad) {
 /// Valen al volver a abrir Ferraria.
 pub fn poner_medidas(v: Medidas) {
     estado::cambiar(|e| e.ajustes.medidas = Some(v));
+}
+
+pub fn poner_tamano(v: Tamano) {
+    estado::cambiar(|e| e.ajustes.tamano = Some(v));
 }
 
 #[cfg(test)]

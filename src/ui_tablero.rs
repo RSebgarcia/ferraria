@@ -163,7 +163,7 @@ impl Tablero {
         let ancho = mayor(|p| p.0) + DE_MAS.0 + 2.0 * self.radio;
         let alto = mayor(|p| p.1) + DE_MAS.1;
         let w = p.window();
-        w.set_size(slint::LogicalSize::new(ancho, alto));
+        crate::tamano::medir(w, ancho, alto);
         w.set_position(slint::PhysicalPosition::new(
             (self.centro(&m) - ancho * k / 2.0) as i32,
             m.y + (self.borde * k) as i32,

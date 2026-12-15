@@ -35,6 +35,8 @@ export struct FilaAjuste {
     minimo: float,
     maximo: float,
     unidad: string,
+    // De a cuanto salta (0 = de a 1)
+    paso: float,
     texto: string,
     boton: string,
     boton-icono: string,
@@ -158,6 +160,7 @@ component Regla inherits Rectangle {
     in property <float> minimo;
     in property <float> maximo: 1;
     in property <string> unidad;
+    in property <float> paso: 1;
     in property <string> nombre;
     callback cambia(float);
     property <float> propio;
@@ -206,7 +209,7 @@ component Regla inherits Rectangle {
         width: largo;
         mouse-cursor: pointer;
         function seguir() {
-            propio = round(minimo + max(0, min(1, self.mouse-x / self.width)) * (maximo - minimo));
+            propio = round((minimo + max(0, min(1, self.mouse-x / self.width)) * (maximo - minimo)) / paso) * paso;
         }
         pointer-event(ev) => {
             if ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down {
@@ -343,6 +346,7 @@ component Fila inherits Rectangle {
         minimo: f.minimo;
         maximo: f.maximo;
         unidad: f.unidad;
+        paso: max(1, f.paso);
         nombre: f.titulo;
         cambia(v) => {
             root.numero(f.clave, v);

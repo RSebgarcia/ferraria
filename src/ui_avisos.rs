@@ -150,7 +150,7 @@ impl Isla {
         p.set_modo(modo.into());
         let ancho = ANCHO_ISLA + 2.0 * self.radio;
         let w = p.window();
-        w.set_size(slint::LogicalSize::new(ancho, alto));
+        crate::tamano::medir(w, ancho, alto);
         // Al centro del hueco, que empieza despues de la barra
         let hueco = m.ancho as f32 / k - self.barra - self.borde;
         w.set_position(slint::PhysicalPosition::new(

@@ -44,15 +44,18 @@ pub struct Lugar {
     barra: f32,
     borde: f32,
     radio: f32,
+    /// La altura de un icono la dice la barra, con su escala (CAE-92): por esto se pasa a la de aca
+    de_barra: f32,
 }
 
 impl Lugar {
-    pub fn nuevo(m: Monitor, cfg: &Config) -> Lugar {
+    pub fn nuevo(m: Monitor, cfg: &Config, b: &Barra) -> Lugar {
         Lugar {
             m,
             barra: cfg.medidas.barra,
             borde: cfg.medidas.borde,
             radio: cfg.medidas.cajones,
+            de_barra: b.get_escala() / m.escala,
         }
     }
 
@@ -63,14 +66,14 @@ impl Lugar {
 
     /// Al lado de la barra y centrado con el icono (`y`), sin salirse de la pantalla.
     pub fn poner(&self, w: &slint::Window, ancho: f32, alto: f32, y: f32) {
-        let k = self.m.escala;
+        let (k, y) = (self.m.escala, y * self.de_barra);
         let pantalla = self.m.alto as f32 / k;
         let (desde, hasta) = (self.borde + self.radio, pantalla - self.borde - self.radio);
         let alto = alto.min(hasta - desde);
         let arriba = (y - alto / 2.0).min(hasta - alto).max(desde) - self.radio;
-        w.set_size(slint::LogicalSize::new(ancho, alto + 2.0 * self.radio));
+        crate::tamano::medir(w, ancho, alto + 2.0 * self.radio);
         w.set_position(slint::PhysicalPosition::new(
-            self.m.x + ((self.barra + 2.0) * k).round() as i32,
+            self.m.x + ((self.barra + 2.0 * self.de_barra) * k).round() as i32,
             self.m.y + (arriba * k).round() as i32,
         ));
     }
@@ -269,8 +272,8 @@ fn espacio_bajo_el_mouse(
     let i = mons.iter().position(|m| {
         (m.x..m.x + (ancho * m.escala) as i32).contains(&x) && (m.y..m.y + m.alto).contains(&y)
     })?;
-    let alto = (y - mons[i].y) as f32 / mons[i].escala;
-    let e = barras[i].upgrade()?.invoke_espacio_en(alto);
+    let b = barras[i].upgrade()?;
+    let e = b.invoke_espacio_en((y - mons[i].y) as f32 / b.get_escala());
     usize::try_from(e).ok().map(|e| (i, e))
 }
 
@@ -354,7 +357,7 @@ pub fn armar(
         p.set_texto(config::color(&cfg.colores.texto));
         p.set_radio(cfg.medidas.cajones);
         p.set_animar(cfg.movimiento.animaciones);
-        let lugar = Lugar::nuevo(*m, cfg);
+        let lugar = Lugar::nuevo(*m, cfg, b);
         lugar.ubicar(&p, 0, 1, 0.0);
         p.show()?;
 

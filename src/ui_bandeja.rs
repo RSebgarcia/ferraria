@@ -241,7 +241,7 @@ pub fn ayuda(p: &PanelBandeja, i: usize, m: &Monitor, barra: f32, texto: &str, y
 /// Pone el tooltip al lado de la barra, centrado con el icono, sin salirse de la pantalla.
 fn ubicar(p: &PanelBandeja, m: &Monitor, barra: f32, y: f32) {
     let (ancho, alto) = (p.get_ancho(), p.get_alto());
-    p.window().set_size(slint::LogicalSize::new(ancho, alto));
+    crate::tamano::medir(p.window(), ancho, alto);
     let k = m.escala;
     let arriba = m.y + ((y - alto / 2.0) * k).round() as i32;
     let tope = m.y + m.alto - ((alto + 10.0) * k).round() as i32;

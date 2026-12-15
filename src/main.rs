@@ -35,6 +35,7 @@ mod red;
 mod reserva;
 mod sistema;
 mod sonido;
+mod tamano;
 mod tecla_win;
 mod teclado;
 mod tema;
@@ -80,7 +81,13 @@ fn main() -> Result<(), slint::PlatformError> {
     let pagina = ui_ajustes::esperar_a_la_anterior();
     let (mut cfg, aviso) = config::cargar();
     ajustes::arrancar(&mut cfg);
-    let mons = monitores::lista();
+    // La barra y el marco van a un tamano y lo que se despliega, a otro (CAE-92)
+    let (interfaz, popups) = tamano::grupos(&monitores::lista(), cfg.medidas, cfg.tamano);
+    let (mons, mons_p) = (interfaz.mons, popups.mons);
+    let cfg_p = config::Config {
+        medidas: popups.medidas,
+        ..cfg.clone()
+    };
     // Antes de mostrar nada: el lugar de la barra y del marco (CAE-36)
     reserva::arrancar(&mons, cfg.medidas);
 
@@ -148,20 +155,20 @@ fn main() -> Result<(), slint::PlatformError> {
     // Si GlazeWM contesta (CAE-52): el logo abre el panel del modo y los espacios son los suyos
     let usando_glaze = Arc::new(AtomicBool::new(false));
     let mut paneles = Vec::new();
-    for (i, m) in mons.iter().enumerate() {
+    for (i, m) in mons_p.iter().enumerate() {
         let p = PanelModo::new()?;
         p.set_nombre(format!("ferraria-modo-{i}").into());
         p.set_superficie(config::color(&cfg.colores.superficie));
         p.set_primario(config::color(&cfg.colores.primario));
         p.set_texto(config::color(&cfg.colores.texto));
         p.set_modo(modo.clone().into());
-        p.set_radio(cfg.medidas.cajones);
+        p.set_radio(cfg_p.medidas.cajones);
         p.set_animar(cfg.movimiento.animaciones);
-        let (b, r) = (cfg.medidas.borde, cfg.medidas.cajones);
-        let centro_logo = b + 8.0 + 18.0;
+        let (b, r) = (cfg_p.medidas.borde, cfg_p.medidas.cajones);
+        let centro_logo = b + (8.0 + 18.0) * interfaz.k / popups.k;
         let arriba = (b + r).max(centro_logo - 176.0 / 2.0) - r;
         p.window().set_position(slint::PhysicalPosition::new(
-            m.x + ((cfg.medidas.barra + 2.0) * m.escala).round() as i32,
+            m.x + (cfg_p.medidas.barra * m.escala + 2.0 * mons[i].escala).round() as i32,
             m.y + (arriba * m.escala).round() as i32,
         ));
         p.show()?;
@@ -560,7 +567,15 @@ fn main() -> Result<(), slint::PlatformError> {
     // Las tareas agrupadas y el cajon con su lista (CAE-71)
     let flotante = std::rc::Rc::new(ui_arrastre::Flotante::nuevo()?);
     let flota = flotante.panel();
-    let listas = ui_tareas::armar(&barras, &mons, &cfg, grupos, traer.clone(), mover, flotante)?;
+    let listas = ui_tareas::armar(
+        &barras,
+        &mons_p,
+        &cfg_p,
+        grupos,
+        traer.clone(),
+        mover,
+        flotante,
+    )?;
 
     // Bandeja del sistema (CAE-21), con su panel por monitor
     let bandeja = ui_bandeja::armar(
@@ -575,24 +590,25 @@ fn main() -> Result<(), slint::PlatformError> {
     )?;
 
     // Reloj, clima, estado y apagado (CAE-53), con sus minipaneles (CAE-54)
-    let (minis, a_sistema) = ui_estado::armar(&barras, &bandeja, &mons, &cfg, &activas)?;
+    let (minis, a_sistema) =
+        ui_estado::armar(&barras, &bandeja, &mons, &cfg, (&mons_p, &cfg_p), &activas)?;
 
     // Menu de sesion, panel de volumen y bordes sensibles (CAE-56)
-    let sesion = ui_sesion::armar(&mons, &cfg)?;
-    let osd = ui_osd::armar(&mons, &cfg, a_sistema.clone())?;
+    let sesion = ui_sesion::armar(&mons_p, &cfg_p)?;
+    let osd = ui_osd::armar(&mons_p, &cfg_p, a_sistema.clone())?;
     // Las utilidades (CAE-59)
-    let utilidades = ui_utilidades::armar(&mons, &cfg, a_sistema.clone())?;
+    let utilidades = ui_utilidades::armar(&mons_p, &cfg_p, a_sistema.clone())?;
     let selector = ui_color::armar(&mons)?;
     // La ventana de ajustes (CAE-60)
     let ventana = ui_ajustes::armar(&mons, &cfg, a_sistema.clone(), &barras)?;
-    bordes::arrancar(mons.clone(), cfg.medidas);
+    bordes::arrancar(mons_p.clone(), cfg_p.medidas);
     completa::arrancar(mons.clone());
     barra_windows::arrancar(pedido);
     // El tablero (CAE-57)
-    let tablero = ui_tablero::armar(&mons, &cfg)?;
+    let tablero = ui_tablero::armar(&mons_p, &cfg_p)?;
     // El lanzador (CAE-58)
     tema::arrancar(&cfg.tema);
-    let lanzador = ui_lanzador::armar(&mons, &cfg, traer)?;
+    let lanzador = ui_lanzador::armar(&mons_p, &cfg_p, traer)?;
     // Los archivos de los discos, para el lanzador (CAE-81)
     archivos::arrancar();
     atajos::arrancar();
@@ -634,6 +650,28 @@ fn main() -> Result<(), slint::PlatformError> {
             poner(&utilidades, |p| p.set_animar(v));
         });
     }
+
+    // El tamano de cada ventana (CAE-92)
+    let mut trajes: Vec<Box<dyn Fn()>> = Vec::new();
+    let t = &mut trajes;
+    let (g, p) = (interfaz.k, popups.k);
+    marcos.iter().for_each(|w| traje(t, w.as_weak(), g, true));
+    barras.iter().for_each(|w| traje(t, w.as_weak(), g, true));
+    relojes.iter().for_each(|w| traje(t, w.clone(), g, false));
+    bandeja.iter().for_each(|w| traje(t, w.as_weak(), g, false));
+    traje(t, isla.clone(), g, false);
+    traje(t, tostadas.clone(), g, false);
+    traje(t, selector.clone(), g, false);
+    traje(t, ventana.clone(), g, false);
+    paneles.iter().for_each(|w| traje(t, w.as_weak(), p, false));
+    listas.iter().for_each(|w| traje(t, w.as_weak(), p, false));
+    minis.iter().for_each(|w| traje(t, w.as_weak(), p, false));
+    traje(t, flota.clone(), p, false);
+    traje(t, sesion.clone(), p, false);
+    traje(t, osd.clone(), p, false);
+    traje(t, tablero.clone(), p, false);
+    traje(t, lanzador.clone(), p, false);
+    traje(t, utilidades.clone(), p, false);
 
     // Colores Material You (CAE-49): un hilo mira cada 3 s si cambio el fondo o el tema y, si
     // cambio, calcula la paleta nueva y la aplica a todas las ventanas.
@@ -763,9 +801,10 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // Recien con las ventanas creadas se las puede ubicar en su monitor.
+    // Recien con las ventanas creadas se les da su tamano y se las puede ubicar en su monitor.
     let ubicadas = mons.clone();
     slint::Timer::single_shot(Duration::from_millis(30), move || {
+        trajes.iter().for_each(|f| f());
         let mut ok = 0;
         for i in 0..ubicadas.len() {
             let marco = monitores::ubicar(&format!("ferraria-marco-{i}"), Capa::Aire);
@@ -832,6 +871,18 @@ fn poner<T: slint::ComponentHandle + 'static>(p: &slint::Weak<T>, f: impl Fn(T))
     if let Some(p) = p.upgrade() {
         f(p);
     }
+}
+
+/// Anota una ventana para darle su tamano cuando ya exista.
+fn traje<T: slint::ComponentHandle + 'static>(
+    v: &mut Vec<Box<dyn Fn()>>,
+    w: slint::Weak<T>,
+    k: f32,
+    fija: bool,
+) {
+    v.push(Box::new(move || {
+        poner(&w, |p| tamano::vestir(p.window(), k, fija))
+    }));
 }
 
 /// Color de Slint -> RGBA en un u32 (el texto vertical va al 80 % de opacidad).
