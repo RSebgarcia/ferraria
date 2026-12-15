@@ -44,7 +44,7 @@ const FICHA: f32 = 270.0;
 /// Cuanto hay que quedarse sobre una app para que salga.
 const POSADO: Duration = Duration::from_millis(350);
 /// Cuantos archivos recientes muestra.
-const RECIENTES: usize = 4;
+const RECIENTES: usize = 5;
 /// Cuantos resultados entran en la lista.
 const MAXIMO: usize = 40;
 /// Cuantos archivos de los discos (CAE-81).
@@ -150,7 +150,7 @@ enum Accion {
     Energia(Energia),
 }
 
-/// Lo que hace una fila del panelcito de una app.
+/// Lo que hace cada cosa al costado de una app.
 #[derive(Clone)]
 enum Paso {
     /// Un archivo, o una pagina de los ajustes de Windows
@@ -160,7 +160,7 @@ enum Paso {
     Carpeta(String),
 }
 
-/// Lo que se averigua de una app para su panelcito.
+/// Lo que se averigua de una app para mostrarlo al costado.
 struct DeLaApp {
     id: String,
     recientes: Vec<(String, Option<Pixeles>)>,
@@ -168,7 +168,7 @@ struct DeLaApp {
     desinstalar: Option<String>,
 }
 
-/// Quien pidio el panelcito.
+/// Quien pidio ver lo de una app.
 #[derive(Clone, Copy, PartialEq)]
 enum Pedido {
     /// El mouse se quedo arriba: si no hay recientes, no sale
@@ -211,7 +211,7 @@ struct Lanzador {
     vigia: slint::Timer,
     cierre: slint::Timer,
     posado: slint::Timer,
-    /// Lo que hace cada fila del panelcito, y el numero del ultimo que se pidio
+    /// Lo que hace cada cosa del costado, y el numero del ultimo que se pidio
     pasos: RefCell<Vec<Paso>>,
     ficha: Cell<u32>,
 
@@ -386,7 +386,8 @@ impl Lanzador {
                 yo.filas.set_vec(Vec::new());
                 yo.tira.set_vec(Vec::new());
                 yo.acciones.borrow_mut().clear();
-                yo.panel.set_ficha_filas(ModelRc::default());
+                yo.panel.set_ficha_recientes(ModelRc::default());
+                yo.panel.set_ficha_acciones(ModelRc::default());
                 yo.pasos.borrow_mut().clear();
                 yo.vistos.borrow_mut().clear();
                 yo.minis.borrow_mut().clear();
@@ -1094,7 +1095,7 @@ impl Lanzador {
         }
     }
 
-    // --- El panelcito de una app (CAE-94) ---
+    // --- Lo de una app, al costado (CAE-94, CAE-95) ---
 
     fn soltar_ficha(&self) {
         self.posado.stop();
@@ -1103,7 +1104,7 @@ impl Lanzador {
         self.panel.set_ficha_elegida(-1);
     }
 
-    /// El mouse (o el teclado) esta sobre esa fila. Al salir, el panelcito queda: puede estar yendo hacia el.
+    /// El mouse (o el teclado) esta sobre esa fila. Al salir queda a la vista: puede estar yendo hacia ahi.
     fn posar(self: &Rc<Self>, i: i32) {
         self.posado.stop();
         // Recien abierto, la fila quedo abajo del mouse sin que nadie la eligiera
@@ -1127,7 +1128,7 @@ impl Lanzador {
         };
         let numero = self.ficha.get().wrapping_add(1);
         self.ficha.set(numero);
-        let lado = (24.0 * self.escala).round() as u32;
+        let lado = (28.0 * self.escala).round() as u32;
         aparte(move || {
             let recientes = recientes::archivos(&id, RECIENTES)
                 .into_iter()
@@ -1156,11 +1157,10 @@ impl Lanzador {
     }
 
     fn mostrar_ficha(&self, i: i32, quien: Pedido, v: DeLaApp) {
-        let hay = !v.recientes.is_empty();
-        if !hay && quien == Pedido::Solo {
+        if v.recientes.is_empty() && quien == Pedido::Solo {
             return self.soltar_ficha();
         }
-        let mut todo: Vec<(FilaFicha, Paso)> = v
+        let (recientes, mut pasos): (Vec<_>, Vec<_>) = v
             .recientes
             .into_iter()
             .map(|(ruta, i)| {
@@ -1177,47 +1177,37 @@ impl Lanzador {
                     .into(),
                     icono: "\u{e873}".into(),
                     imagen: i.map(Image::from_rgba8).unwrap_or_default(),
-                    ..Default::default()
                 };
                 (f, Paso::Abrir(ruta))
             })
-            .collect();
+            .unzip();
         let anclada = self.recuerdo.borrow().favoritas.contains(&v.id);
-        let mut accion = |icono: &str, titulo: &str, p: Paso| {
-            let f = FilaFicha {
+        let mut acciones = Vec::new();
+        let mut accion = |icono: &str, titulo: &str, detalle: &str, p: Paso| {
+            acciones.push(FilaFicha {
                 titulo: titulo.into(),
+                detalle: detalle.into(),
                 icono: icono.into(),
-                accion: true,
-                corte: hay && matches!(p, Paso::Anclar(_)),
                 ..Default::default()
-            };
-            todo.push((f, p));
+            });
+            pasos.push(p);
         };
-        let (icono, titulo) = if anclada {
-            ("\u{e6f9}", "Unpin from the top")
+        let (icono, titulo, detalle) = if anclada {
+            ("\u{e6f9}", "Unpin", "Unpin from the top of the launcher")
         } else {
-            ("\u{e6aa}", "Pin to the top")
+            ("\u{e6aa}", "Pin", "Pin to the top of the launcher")
         };
-        accion(icono, titulo, Paso::Anclar(v.id));
+        accion(icono, titulo, detalle, Paso::Anclar(v.id));
         if let Some(p) = v.programa {
-            accion("\u{e2c8}", "Open its folder", Paso::Carpeta(p));
+            accion("\u{e2c8}", "Folder", "Open its folder", Paso::Carpeta(p));
         }
         if let Some(p) = v.desinstalar {
-            accion("\u{e872}", "Uninstall in Windows Settings", Paso::Abrir(p));
+            let detalle = "Uninstall in Windows Settings";
+            accion("\u{e872}", "Uninstall", detalle, Paso::Abrir(p));
         }
-        let (filas, pasos): (Vec<_>, Vec<_>) = todo.into_iter().unzip();
-        let nombre = self
-            .filas
-            .row_data(i.max(0) as usize)
-            .unwrap_or_default()
-            .titulo;
-        self.panel.set_ficha_titulo(if hay {
-            slint::format!("{nombre}  ·  Recent")
-        } else {
-            nombre
-        });
-        self.panel
-            .set_ficha_filas(ModelRc::new(VecModel::from(filas)));
+        let p = &self.panel;
+        p.set_ficha_recientes(ModelRc::new(VecModel::from(recientes)));
+        p.set_ficha_acciones(ModelRc::new(VecModel::from(acciones)));
         *self.pasos.borrow_mut() = pasos;
         self.panel.invoke_abrir_ficha(i, quien == Pedido::Teclado);
     }
