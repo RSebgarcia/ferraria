@@ -61,11 +61,10 @@ pub fn de_ventana(hwnd: isize) -> Option<App> {
         .map(|n| n.to_string_lossy().to_lowercase())
         .unwrap_or_default();
     let navegador = NAVEGADORES.contains(&exe.as_str());
-    // Las apps web (WhatsApp Web) y las de la Tienda comparten el .exe: se distinguen por su identidad
-    let propia = (navegador || exe == "applicationframehost")
-        .then(|| identidad(hwnd))
-        .flatten()
-        .filter(|id| !navegador || id.contains('!') || id.contains("_crx_"));
+    // Las apps web (WhatsApp Web), las de la Tienda y las que otro programa abre con identidad propia
+    // (una app de artifact de Claude, CAE-88) comparten el .exe: se distinguen por esa identidad
+    let propia =
+        identidad(hwnd).filter(|id| !navegador || id.contains('!') || id.contains("_crx_"));
     let clave = propia.clone().unwrap_or_else(|| ruta.clone());
     let mut cache = CACHE.lock().ok()?;
     let cache = cache.get_or_insert_with(HashMap::new);
