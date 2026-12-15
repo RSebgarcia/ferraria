@@ -25,10 +25,13 @@ Abre Ferraria leyendo `ui\*.slint`. Cambiás un color, una medida o un texto, gu
 menos de un segundo, sin recompilar. Ese modo usa ~40 MB; la versión normal (`cargo run --release`)
 queda compilada y usa ~17 MB.
 
-## En otra PC que solo lo usa (CAE-85)
+## En otra PC (CAE-85, CAE-90)
 
-`docs/otra-pc.md`: instalar, actualizar con `.\scripts\actualizar.ps1` y volver atrás. Está escrito para el
-agente de AI de esa PC.
+`docs/otra-pc.md`: instalar, actualizar con `.\scripts\actualizar.ps1`, guardar cambios chicos propios con
+`.\scripts\guardar.ps1` y volver atrás. Está escrito para el agente de AI de esa PC.
+
+Esos cambios quedan en la rama `CAE-90-casa`. Desde la PC de Rodrigo, `.\scripts\casa.ps1` los lista y
+`.\scripts\casa.ps1 -Traer <cambio>` trae los elegidos a la rama de la historia en curso.
 
 ## Correr
 
