@@ -10,6 +10,9 @@ Lo lee toda sesión (Claude, Codex o quien sea) antes de tocar algo. `CLAUDE.md`
 1. **Una historia de Jira = una rama.** El backlog es el proyecto CAE en
    https://in-sait.atlassian.net/jira/software/projects/CAE/boards/3. Para arrancar:
    `.\scripts\nueva-historia.ps1 CAE-<n> <nombre-corto>` (crea la rama `CAE-<n>-<nombre>` y prende los candados).
+   **La única excepción es la otra PC de la casa** (CAE-90): no usa Jira, trabaja siempre en la rama
+   `CAE-90-casa` con `.\scripts\guardar.ps1` y sigue `docs/otra-pc.md`. Esa rama nunca se mergea entera en
+   `main`: Rodrigo elige qué cambios pasan y se traen de a uno con `.\scripts\casa.ps1`, en una rama de historia.
 2. **Nadie commitea en `main`.** `main` sólo recibe ramas terminadas, con merge.
 3. **Cada commit empieza con su clave:** `CAE-12 Mide la RAM al arrancar`.
 4. **Antes de cada commit** tiene que pasar `cargo fmt --check` y `cargo clippy -- -D warnings`

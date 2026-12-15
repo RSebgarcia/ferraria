@@ -1,6 +1,7 @@
-# Actualiza Ferraria en una PC que solo lo usa (CAE-85). Ver docs/otra-pc.md.
+# Actualiza Ferraria en la otra PC (CAE-85, CAE-90). Ver docs/otra-pc.md.
 #
-# Trae main de GitHub, compila aparte (Ferraria sigue andando mientras tanto), cambia el programa y lo abre.
+# Trae lo nuevo de main. Si esa PC tiene cambios propios (rama CAE-90-casa), se lo suma sin perderlos.
+# Compila aparte (Ferraria sigue andando mientras tanto), cambia el programa y lo abre.
 # Si la version nueva no arranca, vuelve a abrir la anterior.
 #
 #   .\scripts\actualizar.ps1            trae lo ultimo y actualiza
@@ -38,9 +39,20 @@ if ($Volver) {
 
 if (-not $SinTraer) {
     if (git status --porcelain) {
-        throw "Hay cambios sin guardar en $repo. Esta PC no desarrolla: avisale a Rodrigo antes de tocar nada."
+        throw "Hay cambios sin guardar en $repo. Guardalos primero con .\scripts\guardar.ps1 `"que hace el cambio`"."
     }
-    if ((Invoke-Nativo 'git switch main') -or (Invoke-Nativo 'git pull --ff-only origin main')) { throw "No se pudo traer main de GitHub. Ferraria sigue como estaba." }
+    if (Invoke-Nativo 'git fetch origin') { throw "No se pudo hablar con GitHub. Ferraria sigue como estaba." }
+    if (git branch --list 'CAE-90-casa') {
+        # Esta PC tiene cambios propios: lo nuevo de main se les suma
+        if (Invoke-Nativo 'git switch CAE-90-casa') { throw "No se pudo pasar a la rama de esta PC. Ferraria sigue como estaba." }
+        if (Invoke-Nativo 'git merge --no-edit origin/main') {
+            Invoke-Nativo 'git merge --abort' | Out-Null
+            throw "Lo nuevo de main choca con un cambio de esta PC. No se toco nada y Ferraria sigue como estaba. Ver 'Si algo choca' en docs/otra-pc.md."
+        }
+    }
+    elseif ((Invoke-Nativo 'git switch main') -or (Invoke-Nativo 'git merge --ff-only origin/main')) {
+        throw "No se pudo traer main de GitHub. Ferraria sigue como estaba."
+    }
 }
 Invoke-Nativo 'git log --oneline -1' | Out-Null
 

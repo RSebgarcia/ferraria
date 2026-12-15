@@ -1,19 +1,33 @@
-# Ferraria en otra PC: instalar y actualizar (CAE-85)
+# Ferraria en otra PC: instalar, actualizar y hacer cambios chicos (CAE-85, CAE-90)
 
-Esto es para el agente de AI (Claude u otro) de una PC que **usa** Ferraria pero no lo desarrolla, por
-ejemplo la de la esposa de Rodrigo: Windows 11, la misma build que la de Rodrigo y menos recursos. El
-trabajo del agente es instalarlo, compilar las actualizaciones cuando se lo pidan y volver atrás si algo
-anda mal. **No programa ni cambia el código.**
+Esto es para el agente de AI (Claude u otro) de la PC de la esposa de Rodrigo: Windows 11, la misma build que
+la de Rodrigo y menos recursos. El trabajo del agente es instalar Ferraria, compilar las actualizaciones
+cuando se lo pidan, hacer los cambios chicos que ella quiera para su PC y volver atrás si algo anda mal.
+
+**En esta PC no se usa Jira.** Donde `AGENTS.md` pide una historia y una rama por historia, acá vale esta guía:
+todo va a una sola rama, `CAE-90-casa`, y la maneja el script. El resto de `AGENTS.md` vale igual.
 
 ## Lo que no se hace en esta PC
 
-- **No se cambia el código ni se commitea ni se pushea.** Si algo falla o falta, se le cuenta a Rodrigo
-  qué se vio y cómo reproducirlo. Él lo carga en Jira (proyecto CAE) y lo arregla en su PC.
+- **Nada se sube a `main`.** Los cambios de esta PC van a su rama, con `guardar.ps1`. Rodrigo elige cuáles
+  pasan a `main` y los trae él.
+- **No se tocan los candados** (`.githooks`, `.claude/settings.json`) ni se los saltea. Si uno frena algo,
+  se le avisa a Rodrigo.
+- **Nada grande.** Un cambio que toca muchas partes o cómo arranca Ferraria se le cuenta a Rodrigo antes.
 - **No se toca `ferraria-estado.toml`.** Ahí quedan los ajustes que ella elige con Win+Alt+S; git no lo
   sigue, así que actualizar no los pisa.
 - **No se borra `%LOCALAPPDATA%\Ferraria\archivos`.** Es el índice del buscador de archivos (CAE-81). Si se
   borra, se rehace solo, pero tarda.
 - **No se cierra Ferraria a mitad de algo que ella esté haciendo:** primero se le pregunta.
+
+## Si PowerShell no deja correr los scripts
+
+Si sale "la ejecución de scripts está deshabilitada en este sistema", se corren así, que vale sólo para esa
+vez y no cambia nada de Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\actualizar.ps1
+```
 
 ## Instalar (una sola vez)
 
@@ -29,7 +43,7 @@ El tercero es el compilador de C++ de Microsoft, que Rust necesita en Windows; t
 abrí una terminal nueva para que tome las rutas y dejá Rust al día con `rustup update stable`.
 
 **El código** está en GitHub, en `RSebgarcia/ferraria`, que es privado. Para clonarlo, Rodrigo tiene que
-sumar como colaboradora a la cuenta de GitHub de ella. La primera vez que git pida iniciar sesión se abre el
+sumar como colaboradora a la cuenta de GitHub de ella, con permiso de escritura. La primera vez que git pida iniciar sesión se abre el
 navegador: eso lo hace ella, no el agente.
 
 ```powershell
@@ -69,7 +83,8 @@ cd C:\Ferraria
 ```
 
 El script hace esto:
-1. Trae `main` de GitHub. Si hay cambios locales, se frena, porque en esta PC no tendría que haberlos.
+1. Trae lo nuevo de `main`. Si esta PC tiene cambios propios, lo suma a su rama y quedan las dos cosas. Si hay
+   algo sin guardar, se frena: primero se guarda (ver abajo).
 2. Compila aparte, en `target\nuevo`. Mientras tanto, Ferraria sigue andando.
 3. Cierra Ferraria, guarda la versión de antes como `ferraria.anterior.exe`, pone la nueva y la abre.
 4. Si la nueva no arranca en 10 segundos, vuelve a abrir la anterior y avisa.
@@ -82,13 +97,43 @@ Ferraria queda cerrado unos 10 segundos: avisale a ella antes.
 .\scripts\actualizar.ps1 -Volver
 ```
 
+## Hacer un cambio para esta PC
+
+1. **Antes de empezar**, actualizá, así se trabaja sobre lo último.
+2. **Hacé el cambio, de a uno.** Los colores, las medidas y los textos están en `ui\*.slint`;
+   `.\scripts\editar.ps1` los muestra mientras se editan, sin recompilar.
+3. **Probalo:** `.\scripts\actualizar.ps1 -SinTraer` lo compila y lo abre. Que ella lo vea y diga si le gusta.
+   Si no, `-Volver` deja la versión de antes.
+4. **Guardalo**, con una frase que diga qué hace:
+
+```powershell
+.\scripts\guardar.ps1 "Agranda el reloj del escritorio"
+```
+
+Eso lo guarda en `CAE-90-casa` y lo sube a GitHub. La clave `CAE-90` la pone el script. La primera vez crea
+la rama.
+
+**Un cambio = un guardado.** Si se juntan dos en uno, Rodrigo no puede llevarse uno sin el otro.
+
+Si git dice que no sabe quién sos, se le pregunta a ella qué nombre y mail quiere que figuren, y se cargan en
+esta carpeta con `git config user.name "..."` y `git config user.email "..."`.
+
+### Si algo choca
+
+Si al actualizar dice que lo nuevo choca con un cambio de esta PC, el script ya dejó todo como estaba. Para
+resolverlo: `git merge origin/main`, arreglar los archivos marcados para que queden las dos cosas, `git add` de
+esos archivos y `git commit --no-edit`. Después, `.\scripts\actualizar.ps1 -SinTraer` para probarlo. Si no está
+claro cuál tiene que quedar, `git merge --abort` y se le pregunta a ella o a Rodrigo. Nunca se descarta el
+cambio de ella sin decírselo.
+
 ## Si algo sale mal
 
 - **Desapareció la barra de Windows y Ferraria no está:** en el menú Inicio está el acceso directo "Ferraria -
   Restore the taskbar". Igual, al cerrarse Ferraria, la barra vuelve sola enseguida.
 - **No compila:** casi siempre falta algo de la instalación (el compilador de C++) o Rust quedó viejo
   (`rustup update stable`). Si no es eso, pasale a Rodrigo el error completo.
-- **Ferraria hace algo raro:** contale a Rodrigo qué se vio, dónde y cómo repetirlo. No lo arregles acá.
+- **Ferraria hace algo raro:** contale a Rodrigo qué se vio, dónde y cómo repetirlo. Si es chico y
+  ella lo quiere ya, se puede arreglar acá y guardarlo como cualquier cambio.
 
 ## En una PC con menos recursos
 
