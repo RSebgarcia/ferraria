@@ -43,7 +43,7 @@ const NAVEGADORES: [&str; 5] = ["msedge", "chrome", "brave", "vivaldi", "chromiu
 pub struct App {
     /// Igual en todas las ventanas del mismo programa.
     pub clave: String,
-    /// Vacio en las apps web: su nombre es el titulo de la ventana.
+    /// Vacio en las apps web y en las que no estan en el menu Inicio: su nombre es el titulo de la ventana.
     pub nombre: String,
     pub icono: Option<SharedPixelBuffer<Rgba8Pixel>>,
     /// Un navegador con pestanas (no una app web abierta con el).
@@ -62,29 +62,40 @@ pub fn de_ventana(hwnd: isize) -> Option<App> {
         .unwrap_or_default();
     let navegador = NAVEGADORES.contains(&exe.as_str());
     // Las apps web (WhatsApp Web), las de la Tienda y las que otro programa abre con identidad propia
-    // (una app de artifact de Claude, CAE-88) comparten el .exe: se distinguen por esa identidad
-    let propia =
+    // (una app de artifact de Claude, CAE-100) comparten el .exe: se distinguen por esa identidad
+    let compartido = navegador || exe == "applicationframehost";
+    let mut propia =
         identidad(hwnd).filter(|id| !navegador || id.contains('!') || id.contains("_crx_"));
-    let clave = propia.clone().unwrap_or_else(|| ruta.clone());
-    let mut cache = CACHE.lock().ok()?;
-    let cache = cache.get_or_insert_with(HashMap::new);
-    if let Some(a) = cache.get(&clave) {
-        return Some(a.clone());
+    let sabida = |clave: &str| CACHE.lock().ok()?.as_ref()?.get(clave).cloned();
+    if let Some(a) = propia.as_deref().and_then(sabida) {
+        return Some(a);
     }
     let de_la_ventana = propia.as_ref().and_then(|_| icono_de_ventana(hwnd as HWND));
+    // En un programa comun, una identidad sin icono propio no dice nada: la ventana sigue siendo de el
+    if !compartido && de_la_ventana.is_none() {
+        propia = None;
+    }
+    let clave = propia.clone().unwrap_or_else(|| ruta.clone());
+    if let Some(a) = sabida(&clave) {
+        return Some(a);
+    }
     // Una app web recien abierta puede no tener su icono todavia: se vuelve a buscar la proxima
     let definitiva = propia.is_none() || de_la_ventana.is_some();
     let app = App {
         clave: clave.clone(),
-        nombre: match propia {
-            Some(_) => String::new(),
+        nombre: match &propia {
+            Some(_) if compartido => String::new(),
+            Some(id) => de_identidad(id).nombre,
             None => descripcion(&ruta).unwrap_or(exe),
         },
         icono: de_la_ventana.or_else(|| icono(&ruta)),
         navegador: navegador && clave == ruta,
     };
     if definitiva {
-        cache.insert(clave, app.clone());
+        if let Ok(mut c) = CACHE.lock() {
+            c.get_or_insert_with(HashMap::new)
+                .insert(clave, app.clone());
+        }
     }
     Some(app)
 }
