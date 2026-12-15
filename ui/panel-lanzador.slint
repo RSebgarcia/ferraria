@@ -1,6 +1,6 @@
 // El lanzador (CAE-58), como el de Stellaria: sale de abajo, al centro. Los resultados van de abajo hacia arriba:
 // el primero queda pegado al cuadro de busqueda. Con los fondos el cajon se achica y la lista es una tira.
-import { Cajon } from "cajon.slint";
+import { Cajon, Curva } from "cajon.slint";
 import { TintaMini } from "panel-mini.slint";
 import { Destacada, Linea, Simbolo } from "panel-tablero.slint";
 import { Forma, Formas } from "formas.slint";
@@ -22,7 +22,7 @@ export struct FilaLanzador {
     cuenta: bool,
 }
 
-// Una fila del panelcito de una app (CAE-94): un archivo reciente
+// Lo de una app: un archivo reciente (CAE-94) o una accion (CAE-95). `detalle` de una accion es lo que hace, entero
 export struct FilaFicha { titulo: string, detalle: string, icono: string, imagen: image }
 
 // `chica` mide 165 x 93 y `grande` 256 x 144: cada una ya viene de su tamano
@@ -35,8 +35,8 @@ component PuntosEngranaje inherits Rectangle {
     in property <color> tinta;
     in property <color> fondo;
     for k in 8: Rectangle {
-        property <length> r: 2.5px + 0.6px * avance;
-        property <length> lejos: (Math.mod(k, 2) == 0 ? 7.5px : 10.6px) * (1 - avance) + 10.6px * avance;
+        property <length> r: 2.5px + 1.3px * avance;
+        property <length> lejos: (Math.mod(k, 2) == 0 ? 7.5px : 10.6px) * (1 - avance) + 13px * avance;
         property <angle> giro: k * 45deg + avance * 157.5deg;
         x: parent.width / 2 + lejos * Math.cos(giro) - r;
         y: parent.height / 2 + lejos * Math.sin(giro) - r;
@@ -46,12 +46,12 @@ component PuntosEngranaje inherits Rectangle {
         background: tinta;
     }
     Rectangle {
-        width: 5px + 13px * avance;
+        width: 5px + 17.5px * avance;
         height: self.width;
         border-radius: self.width / 2;
         background: tinta;
         Rectangle {
-            width: 8px * clamp(avance * 2 - 1, 0, 1.2);
+            width: 10px * clamp(avance * 2 - 1, 0, 1.2);
             height: self.width;
             border-radius: self.width / 2;
             background: fondo;
@@ -111,70 +111,115 @@ component BotonFila inherits Rectangle {
     }
 }
 
-// El panelcito que sale al costado de una app (CAE-94), como el de Windows
+// Lo de una app (CAE-94): la fila es la pestana y esto es su hoja, unidas con las mismas curvas que los cajones.
+// Llega desde el borde de la lista; `fila-y` es donde esta la fila, medido desde arriba de la hoja
 component Ficha inherits Rectangle {
-    in property <string> titulo;
-    in property <[FilaFicha]> filas;
-    // Con el teclado; -1 = ninguna
+    in property <[FilaFicha]> recientes;
+    in property <[FilaFicha]> acciones;
+    in property <length> fila-y;
+    // Con el teclado: primero los recientes y despues las acciones; -1 = ninguna
     in property <int> elegida;
     callback clic(int);
-    width: 276px;
-    height: todo.preferred-height;
-    border-radius: 22px;
-    background: TintaMini.superficie;
-    border-width: 1px;
-    border-color: TintaMini.texto.transparentize(0.92);
-    // Los clics no pasan a lo de abajo, que cierra
-    TouchArea { }
-    todo := VerticalLayout {
-        padding: 8px;
-        Rectangle {
-            height: 34px;
-            Linea {
-                x: 12px;
-                width: parent.width - 24px;
-                text: root.titulo;
-                font-size: 12.5px;
-                font-weight: 600;
-                color: TintaMini.primario;
-            }
+
+    property <length> puente: 12px;
+    property <length> desde: max(0px, fila-y);
+    property <length> hasta: min(self.height, fila-y + 56px);
+    // Pegada a una punta no entra la curva entera: se achica hasta quedar derecha
+    property <length> r1: min(puente, desde);
+    property <length> r2: min(puente, self.height - hasta);
+
+    Rectangle {
+        x: 0px;
+        y: desde;
+        width: puente;
+        height: hasta - desde;
+        background: TintaMini.contenedor;
+    }
+    Curva {
+        x: puente - self.width;
+        y: desde - self.height;
+        r: r1;
+        cx: 0px;
+        cy: 0px;
+        tinta: TintaMini.contenedor;
+    }
+    Curva {
+        x: puente - self.width;
+        y: hasta;
+        r: r2;
+        cx: 0px;
+        cy: r2;
+        tinta: TintaMini.contenedor;
+    }
+    Rectangle {
+        x: puente;
+        width: parent.width - puente;
+        height: parent.height;
+        border-radius: 25px;
+        border-top-left-radius: clamp(desde - puente, 0px, 25px);
+        border-bottom-left-radius: clamp(root.height - hasta - puente, 0px, 25px);
+        background: TintaMini.contenedor;
+        // Los clics no pasan a lo de abajo
+        TouchArea { }
+
+        Linea {
+            x: 20px;
+            y: 14px;
+            width: parent.width - 40px;
+            height: 18px;
+            text: "Recent";
+            font-size: 12.5px;
+            font-weight: 600;
+            color: TintaMini.primario;
         }
-        for f[i] in root.filas: Rectangle {
-            height: 46px;
-            border-radius: 16px;
-            background: root.elegida == i ? TintaMini.realce : TintaMini.texto.transparentize(sobre.has-hover ? 0.92 : 1);
+        if recientes.length == 0: Linea {
+            y: 0px;
+            height: parent.height - 76px;
+            text: "No recent files";
+            font-size: 13px;
+            color: TintaMini.contorno;
+            horizontal-alignment: center;
+        }
+        for f[i] in recientes: Rectangle {
+            x: 8px;
+            y: 40px + i * 52px;
+            width: parent.width - 16px;
+            height: 50px;
+            border-radius: 20px;
+            background: root.elegida == i ? TintaMini.realce : TintaMini.texto.transparentize(sobre.has-hover ? 0.94 : 1);
             animate background { duration: 150ms; }
             accessible-role: button;
             accessible-label: f.titulo;
             if f.imagen.width == 0: Simbolo {
                 x: 12px;
-                width: 24px;
+                width: 28px;
                 text: f.icono;
-                font-size: 20px;
+                font-size: 22px;
                 color: TintaMini.texto-suave;
             }
             if f.imagen.width > 0: Image {
                 x: 12px;
-                width: 24px;
-                height: 24px;
+                width: 28px;
+                height: 28px;
                 source: f.imagen;
             }
             Linea {
-                x: 46px;
-                y: f.detalle == "" ? (parent.height - self.height) / 2 : 5px;
-                width: parent.width - 58px;
+                x: 50px;
+                y: 7px;
+                width: parent.width - 62px;
                 height: 19px;
                 text: f.titulo;
-                font-size: 13px;
+                font-size: 13.5px;
+                font-weight: 500;
                 color: root.elegida == i ? TintaMini.sobre-realce : TintaMini.texto;
             }
-            if f.detalle != "": Linea {
-                x: 46px;
-                y: 24px;
-                width: parent.width - 58px;
+            Linea {
+                x: 50px;
+                y: 26px;
+                width: parent.width - 62px;
                 height: 16px;
                 text: f.detalle;
-                font-size: 11px;
+                font-size: 11.5px;
                 color: TintaMini.texto-suave;
             }
             sobre := TouchArea {
@@ -184,27 +229,69 @@ component Ficha inherits Rectangle {
                 }
             }
         }
+        for f[i] in acciones: Rectangle {
+            property <int> n: recientes.length + i;
+            property <bool> marcada: root.elegida == n;
+            x: 10px + i * (self.width + 6px);
+            y: parent.height - 70px;
+            width: (parent.width - 20px - (acciones.length - 1) * 6px) / acciones.length;
+            height: 60px;
+            border-radius: marcada ? 16px : 20px;
+            background: marcada ? TintaMini.primario : encima.has-hover ? TintaMini.realce : TintaMini.contenedor-alto;
+            animate background, border-radius { duration: 200ms; }
+            accessible-role: button;
+            accessible-label: f.detalle;
+            Simbolo {
+                y: 9px;
+                height: 24px;
+                text: f.icono;
+                font-size: 21px;
+                color: marcada ? TintaMini.sobre-primario : TintaMini.primario;
+            }
+            Linea {
+                y: 35px;
+                height: 16px;
+                text: f.titulo;
+                font-size: 11.5px;
+                color: marcada ? TintaMini.sobre-primario : TintaMini.texto-suave;
+                horizontal-alignment: center;
+            }
+            encima := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.clic(n);
+                }
+            }
+        }
     }
 }
 
 component Fila inherits Rectangle {
     in property <FilaLanzador> datos;
     in property <bool> elegida;
-    // Tiene su panelcito abierto
+    // Se ve lo de esta app: la fila es la pestana de esa hoja
     in property <bool> con-ficha;
     out property <bool> encima: toque.has-hover || b1.encima || b2.encima;
     callback clic();
     callback favorita();
     callback ocultar();
+    callback derecho();
     property <bool> con-botones: datos.app && (elegida || toque.has-hover || b1.encima || b2.encima);
     height: 56px;
     border-radius: 25px;
-    background: elegida ? TintaMini.realce : TintaMini.texto.transparentize(toque.has-hover || con-ficha ? 0.94 : 1);
-    animate background { duration: 150ms; }
+    border-top-right-radius: con-ficha ? 0px : 25px;
+    border-bottom-right-radius: con-ficha ? 0px : 25px;
+    background: con-ficha ? TintaMini.contenedor : elegida ? TintaMini.realce : TintaMini.texto.transparentize(toque.has-hover ? 0.94 : 1);
+    animate background { duration: con-ficha ? 0ms : 150ms; }
     accessible-role: list-item;
     accessible-label: datos.titulo;
     toque := TouchArea {
         mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.derecho();
+            }
+        }
         clicked => {
             root.clic();
         }
@@ -377,22 +464,26 @@ export component PanelLanzador inherits Window {
     // Los ajustes del lanzador (CAE-93)
     callback ajustes();
 
-    // El panelcito de una app (CAE-94)
-    in property <string> ficha-titulo;
-    in property <[FilaFicha]> ficha-filas;
+    // Lo de una app, al costado (CAE-94, CAE-95)
+    in property <[FilaFicha]> ficha-recientes;
+    in property <[FilaFicha]> ficha-acciones;
     in-out property <bool> ficha;
     in-out property <int> ficha-elegida: -1;
     private property <int> ficha-de: -1;
     private property <length> ficha-y;
+    // Cuanto se ensancha el lanzador para hacerle lugar
+    property <length> abre: ficha ? 270px : 0px;
+    animate abre { duration: animar ? 320ms : 0ms; easing: cubic-bezier(0.2, 0, 0, 1); }
     // El mouse se poso sobre esa fila, o el teclado la eligio; -1 = salio
     callback posado(int);
-    // Flecha a la derecha con el cursor en ese byte: true si la fila tiene panelcito
+    // Flecha a la derecha con el cursor en ese byte: true si la fila es una app
     callback a-la-derecha(int) -> bool;
     callback ficha-clic(int);
+    callback derecho(int);
     public function abrir-ficha(i: int, con-teclado: bool) {
         ficha-de = i;
         ficha-elegida = con-teclado ? 0 : -1;
-        ficha-y = root.height - 76px - alto-lista + lista.alto-fila(i) + lista.content-y;
+        ficha-y = lista.alto-fila(i) + lista.content-y;
         ficha = true;
     }
 
@@ -443,13 +534,13 @@ export component PanelLanzador inherits Window {
     default-font-family: "Google Sans Flex";
     no-frame: true;
     background: transparent;
-    // A la derecha queda lugar para el panelcito de cada app
+    // A la derecha queda lugar para ensancharse (CAE-94)
     width: 640px + 2 * radio + 270px;
     height: 574px;
 
     // Al achicarse el cajon quedan restos de lo que habia: esto redibuja toda la ventana mientras cambia
     Rectangle {
-        background: root.alto-lista > 0px ? transparent : black;
+        background: root.alto-lista + root.abre > 0px ? transparent : black;
     }
     // Lo que queda arriba del cajon cuando es mas chico que la ventana
     TouchArea {
@@ -458,24 +549,10 @@ export component PanelLanzador inherits Window {
         }
     }
 
-    Ficha {
-        x: 640px + radio + 8px + (root.ficha ? 0px : -14px);
-        y: clamp(root.ficha-y, 8px, root.height - self.height - 34px);
-        opacity: root.ficha && root.abierto ? 1 : 0;
-        visible: self.opacity > 0;
-        animate x, opacity { duration: root.animar ? 200ms : 0ms; easing: cubic-bezier(0.2, 0, 0, 1); }
-        titulo: root.ficha-titulo;
-        filas: root.ficha-filas;
-        elegida: root.ficha-elegida;
-        clic(i) => {
-            root.ficha-clic(i);
-        }
-    }
-
     Cajon {
         x: 0px;
         y: parent.height - self.height;
-        width: 640px + 2 * root.radio;
+        width: 640px + 2 * root.radio + root.abre;
         height: 194px + root.alto-lista;
         lado: 3;
         abierto: root.abierto;
@@ -488,7 +565,7 @@ export component PanelLanzador inherits Window {
         Destacada {
             x: 14px;
             y: 14px;
-            width: 612px;
+            width: 612px + root.abre;
             height: 92px;
             border-radius: 24px;
             background: TintaMini.contenedor-alto;
@@ -577,6 +654,11 @@ export component PanelLanzador inherits Window {
             pure function alto-fila(i: int) -> length {
                 return self.content-height - (i + 1) * 58px + 2px;
             }
+            // Al correrse la lista, la hoja quedaria unida a otra app
+            changed content-y => {
+                root.ficha = false;
+                root.ficha-elegida = -1;
+            }
             visible: !root.con-fondos;
             x: 14px;
             y: 118px;
@@ -604,6 +686,26 @@ export component PanelLanzador inherits Window {
                 ocultar => {
                     root.ocultar(i);
                 }
+                derecho => {
+                    root.derecho(i);
+                }
+            }
+        }
+
+        Ficha {
+            x: lista.x + lista.width;
+            y: lista.y;
+            width: 270px;
+            height: lista.height;
+            visible: self.opacity > 0;
+            opacity: root.ficha ? 1 : 0;
+            animate opacity { duration: root.animar && !root.ficha ? 120ms : 0ms; }
+            recientes: root.ficha-recientes;
+            acciones: root.ficha-acciones;
+            fila-y: root.ficha-y;
+            elegida: root.ficha-elegida;
+            clic(i) => {
+                root.ficha-clic(i);
             }
         }
 
@@ -667,7 +769,7 @@ export component PanelLanzador inherits Window {
         Rectangle {
             x: 14px;
             y: parent.height - 64px;
-            width: 612px;
+            width: 612px + root.abre;
             height: 52px;
             border-radius: 26px;
             background: TintaMini.contenedor;
@@ -711,9 +813,9 @@ export component PanelLanzador inherits Window {
                         root.escrito();
                     }
                     key-pressed(e) => {
-                        // Adentro del panelcito de una app
+                        // Adentro de lo de una app: los recientes van de arriba abajo y las acciones, de costado
                         if (root.ficha && root.ficha-elegida >= 0) {
-                            if (e.text == Key.Escape || e.text == Key.LeftArrow) {
+                            if (e.text == Key.Escape || (e.text == Key.LeftArrow && root.ficha-elegida <= root.ficha-recientes.length)) {
                                 root.ficha = false;
                                 root.ficha-elegida = -1;
                                 return accept;
@@ -722,10 +824,19 @@ export component PanelLanzador inherits Window {
                                     root.ficha-clic(root.ficha-elegida);
                                 }
                                 return accept;
-                            } else if (e.text == Key.DownArrow || e.text == Key.Tab) {
-                                root.ficha-elegida = min(root.ficha-elegida + 1, root.ficha-filas.length - 1);
+                            } else if (e.text == Key.Tab || e.text == Key.RightArrow || (e.text == Key.DownArrow && root.ficha-elegida < root.ficha-recientes.length)) {
+                                if (e.text != Key.RightArrow || root.ficha-elegida >= root.ficha-recientes.length) {
+                                    root.ficha-elegida = min(root.ficha-elegida + 1, root.ficha-recientes.length + root.ficha-acciones.length - 1);
+                                }
                                 return accept;
-                            } else if (e.text == Key.UpArrow || e.text == Key.Backtab) {
+                            } else if (e.text == Key.DownArrow) {
+                                return accept;
+                            } else if (e.text == Key.UpArrow) {
+                                if (root.ficha-recientes.length > 0) {
+                                    root.ficha-elegida = max(min(root.ficha-elegida, root.ficha-recientes.length) - 1, 0);
+                                }
+                                return accept;
+                            } else if (e.text == Key.Backtab || e.text == Key.LeftArrow) {
                                 root.ficha-elegida = max(root.ficha-elegida - 1, 0);
                                 return accept;
                             }

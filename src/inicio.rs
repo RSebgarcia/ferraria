@@ -2,10 +2,11 @@
 
 use crate::apps;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
-use windows::core::HSTRING;
+use windows::core::{Interface, HSTRING};
+use windows::Win32::Storage::EnhancedStorage::PKEY_Link_TargetParsingPath;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{
-    BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName, SIGDN,
+    BHID_EnumItems, IEnumShellItems, IShellItem, IShellItem2, SHCreateItemFromParsingName, SIGDN,
     SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
 };
 
@@ -81,6 +82,32 @@ pub fn de_la_tienda(id: &str) -> bool {
     id.contains('!')
 }
 
+/// El archivo del programa (CAE-95). None en las apps de la Tienda y en lo que no es un archivo.
+pub fn programa(id: &str) -> Option<String> {
+    let ruta = HSTRING::from(format!(r"shell:AppsFolder\{id}"));
+    unsafe {
+        let i: IShellItem = SHCreateItemFromParsingName(&ruta, None).ok()?;
+        let i: IShellItem2 = i.cast().ok()?;
+        let p = i.GetString(&PKEY_Link_TargetParsingPath).ok()?;
+        let t = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as *const _));
+        t.filter(|t| std::path::Path::new(t).is_file())
+    }
+}
+
+/// La pagina de Windows donde se desinstala: lo hace y lo confirma Windows, nunca Ferraria (CAE-95). None en lo
+/// que es parte de Windows y en lo que no es un programa instalado.
+pub fn desinstalar(id: &str, programa: Option<&str>) -> Option<String> {
+    if let Some((familia, _)) = id.split_once('!') {
+        // Con esa firma van los componentes de Windows
+        return (!familia.ends_with("_cw5n1h2txyewy"))
+            .then(|| format!("ms-settings:appsfeatures-app?{familia}"));
+    }
+    let windows = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
+    let de_windows = format!("{}\\", windows.to_lowercase());
+    (!programa?.to_lowercase().starts_with(&de_windows)).then(|| "ms-settings:appsfeatures".into())
+}
+
 pub fn abrir(id: &str) {
     crate::sistema::abrir(&format!(r"shell:AppsFolder\{id}"));
 }
@@ -94,6 +121,20 @@ mod tests {
         assert!(sobra("Uninstall Git", "x"));
         assert!(sobra("Manual", r"{GUID}\Cosa\manual.pdf"));
         assert!(!sobra("Microsoft Edge", "MSEdge"));
+    }
+
+    #[test]
+    fn que_se_desinstala() {
+        let tienda = desinstalar("Claude_pzs8sxrjxfjjc!Claude", None);
+        assert_eq!(
+            tienda.as_deref(),
+            Some("ms-settings:appsfeatures-app?Claude_pzs8sxrjxfjjc")
+        );
+        assert!(desinstalar("windows.immersivecontrolpanel_cw5n1h2txyewy!x", None).is_none());
+        assert!(desinstalar("x", Some(r"C:\Program Files\Git\git.exe")).is_some());
+        assert!(desinstalar("steam://rungameid/1", None).is_none());
+        let w = std::env::var("WINDIR").unwrap();
+        assert!(desinstalar("x", Some(&format!(r"{w}\System32\cmd.exe"))).is_none());
     }
 
     #[test]
