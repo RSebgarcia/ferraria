@@ -8,7 +8,7 @@ use crate::equipo::{self, Disco, Ficha, Lectura};
 use crate::letras::{self, Linea};
 use crate::medios::{self, Ahora, Pedido};
 use crate::monitores::{self, Monitor};
-use crate::{red, sistema, DiaClima, DiaMes, LectorTablero, PanelTablero};
+use crate::{red, sistema, ui_notas, DiaClima, DiaMes, LectorTablero, PanelTablero};
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -187,6 +187,7 @@ impl Tablero {
             p.invoke_enfocar();
         }
         p.set_abierto(true);
+        self.ver_notas();
         let yo = self.clone();
         let ms = Duration::from_millis(50);
         self.vigia
@@ -230,6 +231,7 @@ impl Tablero {
         self.vigia.stop();
         self.abierto.replace(None);
         self.panel.set_abierto(false);
+        self.panel.set_charla(false);
         self.cerrado.set(Some(Instant::now()));
         if !self.con_mouse.get() {
             unsafe {
@@ -277,10 +279,49 @@ impl Tablero {
     fn mostrar(self: &Rc<Self>, pestana: i32) {
         self.panel.set_pestana(pestana);
         self.pestana.store(pestana as u32, Ordering::Relaxed);
+        self.panel.set_charla(false);
+        self.ver_notas();
         self.buscar_letra();
     }
 
     // --- Inicio ---
+
+    /// Con el inicio a la vista, las notitas ya se vieron: queda marcado cuantas eran nuevas.
+    fn ver_notas(&self) {
+        if !self.panel.get_abierto() || self.panel.get_pestana() != INICIO {
+            return;
+        }
+        let v = ui_notas::ver();
+        (self.panel).set_notas_nuevas(v.as_ref().map_or(0, |v| v.sin_ver as i32));
+        self.pintar_notas(v);
+        ui_notas::marcar_vistas();
+    }
+
+    fn pintar_notas(&self, v: Option<ui_notas::Vista>) {
+        let p = &self.panel;
+        p.set_con_notas(v.is_some());
+        let Some(v) = v else { return };
+        let (texto, hace) = v.ultima.unwrap_or_default();
+        p.set_nota_otro(v.otro.into());
+        p.set_nota_conectada(v.conectada);
+        p.set_nota_ultima(texto.into());
+        p.set_nota_hace(hace.into());
+        p.set_notas(ModelRc::new(VecModel::from(v.notas)));
+    }
+
+    /// Abre o cierra la charla. Para escribir hace falta el teclado, aunque el tablero se haya abierto con el mouse;
+    /// desde ahi ya no se cierra porque el mouse se vaya.
+    fn charla(&self, si: bool) {
+        if si && self.con_mouse.replace(false) {
+            self.tuvo.set(false);
+            unsafe {
+                self.antes.set(GetForegroundWindow() as isize);
+                SetForegroundWindow(monitores::ventana(TITULO) as HWND);
+            }
+        }
+        self.panel.set_notas_nuevas(0);
+        self.panel.set_charla(si);
+    }
 
     fn pintar_hora(&self) {
         let p = &self.panel;
@@ -508,6 +549,21 @@ impl Tablero {
     }
 }
 
+/// Si se ve la pagina de inicio, donde estan las notitas.
+pub fn en_inicio() -> bool {
+    tablero().is_some_and(|t| t.panel.get_abierto() && t.panel.get_pestana() == INICIO)
+}
+
+/// Cambiaron las notitas, o la otra PC vino o se fue.
+pub fn notas(v: Option<ui_notas::Vista>) {
+    if let Some(t) = tablero() {
+        t.pintar_notas(v);
+        if en_inicio() {
+            ui_notas::marcar_vistas();
+        }
+    }
+}
+
 /// Llego el clima (None = esta apagado).
 /// Se prendio o se apago la letra de las canciones.
 pub fn con_letra(v: bool) {
@@ -604,6 +660,9 @@ pub fn armar(
     t.panel.on_cambiar_mes(move |c| yo.cambiar_mes(c));
     let yo = t.clone();
     t.panel.on_otro_disco(move || yo.otro_disco());
+    let yo = t.clone();
+    t.panel.on_abrir_charla(move |si| yo.charla(si));
+    t.panel.on_escribir_nota(|t| ui_notas::escribir(&t));
     let yo = t.clone();
     t.panel
         .on_control(move |que| yo.pedir(Pedido::de_boton(&que)));

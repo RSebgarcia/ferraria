@@ -10,9 +10,11 @@ use crate::monitores::{self, Monitor};
 use crate::sistema::{self, Orden};
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_lanzador::{self, LISTA_ATAJOS, VARIANTES};
+use crate::ui_notas::Pareja;
 use crate::{
-    avisos, clima, estado, fondos, inicio, tecla_win, tema, ui_bandeja, ui_reloj, ui_tablero,
-    ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
+    avisos, clima, estado, fondos, inicio, tecla_win, tema, ui_bandeja, ui_notas, ui_reloj,
+    ui_tablero, ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes,
+    SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -105,6 +107,13 @@ fn con_la_ventana(f: impl FnOnce(Rc<Ventana>) + Send + 'static) {
             f(v);
         }
     });
+}
+
+/// Cambio algo que se muestra en una pagina: si esta a la vista, se pinta de nuevo.
+pub fn repasar() {
+    if let Some(v) = ventana() {
+        v.pintar(false);
+    }
 }
 
 /// La abre; si otra la estaba tapando, la trae; si ya estaba al frente, la cierra.
@@ -338,14 +347,19 @@ impl Ventana {
         p.set_falta_reiniciar(
             self.medidas.0 != self.medidas.1.get() || self.glaze != si(Opcion::GlazeWm),
         );
-        let igual =
-            !desde_cero
-                && self.secciones.row_count() == v.len()
-                && self.secciones.iter().zip(&v).all(|(a, b)| {
-                    a.titulo == b.titulo && a.filas.row_count() == b.filas.row_count()
-                });
+        let igual = !desde_cero
+            && self.secciones.row_count() == v.len()
+            && (self.secciones.iter().zip(&v)).all(|(a, b)| a.titulo == b.titulo);
         if igual {
-            for (a, b) in self.secciones.iter().zip(&v) {
+            for (n, b) in v.into_iter().enumerate() {
+                let Some(a) = self.secciones.row_data(n) else {
+                    continue;
+                };
+                // Con otra cantidad de filas (al emparejar, CAE-97) se cambia esa seccion sola
+                if a.filas.row_count() != b.filas.row_count() {
+                    self.secciones.set_row_data(n, b);
+                    continue;
+                }
                 for (i, nueva) in b.filas.iter().enumerate() {
                     if a.filas.row_data(i).as_ref() != Some(&nueva) {
                         a.filas.set_row_data(i, nueva);
@@ -801,6 +815,7 @@ impl Ventana {
                     ),
                 ],
             ),
+            seccion("Notes between two PCs", notitas()),
             seccion("Launcher", self.del_lanzador()),
         ];
         (h, v)
@@ -1068,6 +1083,20 @@ impl Ventana {
             ajustes::poner_fondos(t);
             return self.pintar(false);
         }
+        if clave == "notas_codigo" {
+            if !ui_notas::usar_codigo(&t) {
+                avisar(
+                    "\u{e0cb}",
+                    "That is not a code",
+                    "It has 16 letters and numbers",
+                    Tipo::Urgente,
+                );
+            }
+            return;
+        }
+        if clave == "notas_apodo" {
+            return ui_notas::poner_apodo(&t);
+        }
         if t.is_empty() {
             return self.en_ciudad(Ciudad::default());
         }
@@ -1102,6 +1131,8 @@ impl Ventana {
                 ui_lanzador::alternar(None, ui_lanzador::FONDOS);
             }
             "al_azar" => ui_lanzador::fondo_al_azar(),
+            "notas_mostrar" => ui_notas::mostrar_codigo(),
+            "notas_soltar" => ui_notas::soltar(),
             "carpeta" => sistema::abrir(&config::expandir(&ajustes::otros().fondos)),
             "archivo" => {
                 sistema::abrir(&config::carpeta().join("ferraria.toml").to_string_lossy());
@@ -1126,6 +1157,73 @@ impl Ventana {
         self.panel
             .window()
             .set_position(slint::PhysicalPosition::new(x - dx, y - dy));
+    }
+}
+
+/// Con que PC se comparten las notitas (CAE-97).
+fn notitas() -> Vec<FilaAjuste> {
+    let soltar = |icono, titulo: &str, detalle: &str, b| {
+        vec![boton(
+            "notas_soltar",
+            icono,
+            titulo,
+            detalle,
+            ("\u{e5cd}", b),
+        )]
+    };
+    let apodo = FilaAjuste {
+        texto: ui_notas::apodo().into(),
+        ..fila(
+            3,
+            "notas_apodo",
+            "",
+            "Name of the other person",
+            "What you call the other person (empty: their Windows name)",
+        )
+    };
+    match ui_notas::pareja() {
+        Pareja::Ninguna => vec![
+            boton(
+                "notas_mostrar",
+                "\u{e157}",
+                "Pair with another PC at home",
+                "Shows a code to type on the other one. Windows asks to let it in",
+                ("\u{e73c}", "Show a code"),
+            ),
+            fila(
+                3,
+                "notas_codigo",
+                "",
+                "Code of the other PC",
+                "Or type here the code that the other PC shows",
+            ),
+        ],
+        Pareja::Espera(codigo) => soltar(
+            "\u{e73c}",
+            &codigo,
+            "Type this code on the other PC, in this same place. Waiting for it",
+            "Cancel",
+        ),
+        Pareja::Busca => soltar(
+            "\u{e157}",
+            "Looking for the other PC",
+            "It has to be on, with the code still showing",
+            "Cancel",
+        ),
+        Pareja::Con(otro, si) => {
+            let mut v = soltar(
+                "\u{e0cb}",
+                &format!("Paired with {otro}"),
+                if si {
+                    "Connected. The notes are in the dashboard"
+                } else {
+                    "Not there right now: what you write waits here"
+                },
+                "Unpair",
+            );
+            v.push(apodo);
+            v
+        }
     }
 }
 

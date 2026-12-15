@@ -6,6 +6,7 @@ import { Forma, Formas } from "formas.slint";
 
 export struct DiaMes { numero: int, finde: bool, fuera: bool, hoy: bool }
 export struct DiaClima { nombre: string, fecha: string, icono: string, rango: string }
+export struct NotaTablero { texto: string, hace: string, mia: bool, entregada: bool }
 export struct LectorTablero { id: string, titulo: string, artista: string, suena: bool, elegido: bool }
 
 export component Simbolo inherits Text {
@@ -432,6 +433,259 @@ component Caratula inherits Rectangle {
     }
 }
 
+// Adentro de la tarjeta de usuario: lo ultimo que escribio la otra PC
+component UltimaNota inherits Rectangle {
+    in property <string> otro;
+    in property <bool> conectada;
+    in property <string> ultima;
+    in property <string> hace;
+    in property <int> nuevas;
+    in property <bool> abierta;
+    callback clic();
+    Rectangle {
+        x: 112px;
+        y: 50px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: globo.background;
+    }
+    Rectangle {
+        x: 119px;
+        y: 38px;
+        width: 13px;
+        height: 13px;
+        border-radius: 6.5px;
+        background: globo.background;
+    }
+    globo := Rectangle {
+        x: 124px;
+        y: 10px;
+        width: 192px;
+        height: 46px;
+        border-radius: 16px;
+        background: nuevas > 0 ? TintaMini.contenedor-primario : TintaMini.realce;
+        Text {
+            x: 13px;
+            width: parent.width - 26px;
+            height: parent.height - 8px;
+            text: ultima != "" ? ultima : "Say hi to " + otro;
+            font-size: 12.5px;
+            color: nuevas > 0 ? TintaMini.sobre-contenedor-primario : TintaMini.sobre-realce;
+            wrap: word-wrap;
+            overflow: elide;
+            // Si no entra en dos renglones, que se lea desde el principio
+            vertical-alignment: self.preferred-height > self.height ? top : center;
+        }
+    }
+    Rectangle {
+        x: 136px;
+        y: 72px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: conectada ? TintaMini.primario : transparent;
+        border-width: conectada ? 0px : 1.5px;
+        border-color: TintaMini.contorno;
+    }
+    Linea {
+        x: 151px;
+        y: 66px;
+        width: 128px;
+        height: 20px;
+        text: hace != "" ? otro + "  ·  " + hace : otro;
+        font-size: 12.5px;
+        color: TintaMini.texto-suave;
+    }
+    Rectangle {
+        x: parent.width - 44px;
+        y: 62px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: abierta ? TintaMini.primario : TintaMini.contenedor-alto;
+        Simbolo {
+            text: abierta ? "\u{e5cd}" : nuevas > 1 ? "" : "\u{e0cb}";
+            font-size: 16px;
+            color: abierta ? TintaMini.sobre-primario : TintaMini.primario;
+        }
+        if nuevas > 1 && !abierta: Text {
+            text: nuevas > 9 ? "9+" : nuevas;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: TintaMini.primario;
+        }
+    }
+    Rectangle {
+        border-radius: 28px;
+        background: TintaMini.texto.transparentize(toque.pressed ? 0.92 : toque.has-hover ? 0.96 : 1);
+        animate background { duration: 200ms; }
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: "Notes with " + otro;
+        clicked => { root.clic(); }
+    }
+}
+
+// Todas las notitas, y donde escribir
+component Charla inherits Rectangle {
+    in property <string> otro;
+    in property <bool> conectada;
+    in property <[NotaTablero]> notas;
+    callback escribir(string);
+    callback cerrar();
+    border-radius: 28px;
+    background: TintaMini.contenedor;
+    clip: true;
+    init => { entrada.focus(); }
+
+    function mandar() {
+        if (entrada.text != "") {
+            root.escribir(entrada.text);
+            entrada.text = "";
+        }
+    }
+
+    // Los clics no pasan a lo de abajo
+    TouchArea { }
+
+    if notas.length == 0: Text {
+        y: 0px;
+        height: parent.height - 56px;
+        text: "Nothing yet. Write the first one.";
+        font-size: 13.5px;
+        color: TintaMini.texto-suave;
+        vertical-alignment: center;
+    }
+    lista := Flickable {
+        x: 0px;
+        y: 8px;
+        width: parent.width;
+        height: parent.height - 66px;
+        content-width: self.width;
+        content-height: max(self.height, todas.preferred-height);
+        // Siempre a la vista la ultima
+        changed content-height => {
+            self.content-y = min(0px, self.height - self.content-height);
+        }
+        todas := VerticalLayout {
+            width: lista.width;
+            alignment: end;
+            spacing: 6px;
+            padding-top: 8px;
+            padding-bottom: 4px;
+            for n in notas: Rectangle {
+                height: letra.preferred-height + 14px + 17px;
+                burbuja := Rectangle {
+                    x: n.mia ? parent.width - self.width - 16px : 16px;
+                    y: 0px;
+                    width: letra.width + 26px;
+                    height: letra.preferred-height + 14px;
+                    border-radius: 16px;
+                    background: n.mia ? TintaMini.primario : TintaMini.realce;
+                    letra := Text {
+                        x: 13px;
+                        y: 7px;
+                        width: min(330px, self.preferred-width);
+                        text: n.texto;
+                        font-size: 13.5px;
+                        color: n.mia ? TintaMini.sobre-primario : TintaMini.sobre-realce;
+                        wrap: word-wrap;
+                    }
+                }
+                pie := Linea {
+                    x: n.mia ? parent.width - self.width - 22px : 22px;
+                    y: burbuja.height + 1px;
+                    width: self.preferred-width;
+                    height: 15px;
+                    text: !n.mia || n.entregada ? n.hace : "Waits for " + otro + "'s PC";
+                    font-size: 11px;
+                    color: TintaMini.contorno;
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: 12px;
+        y: parent.height - 52px;
+        width: parent.width - 24px - 48px;
+        height: 40px;
+        border-radius: 20px;
+        background: TintaMini.contenedor-alto;
+        border-width: entrada.has-focus ? 2px : 0px;
+        border-color: TintaMini.primario;
+        clip: true;
+        TouchArea {
+            mouse-cursor: text;
+            clicked => { entrada.focus(); }
+        }
+        Linea {
+            x: 18px;
+            width: parent.width - 36px;
+            visible: entrada.text == "";
+            text: conectada ? "Write to " + otro : "Write to " + otro + ". It arrives when that PC is on";
+            font-size: 13.5px;
+            color: TintaMini.contorno;
+        }
+        entrada := TextInput {
+            x: 18px;
+            width: parent.width - 36px;
+            height: parent.height;
+            single-line: true;
+            vertical-alignment: center;
+            font-size: 13.5px;
+            color: TintaMini.texto;
+            selection-background-color: TintaMini.primario;
+            selection-foreground-color: TintaMini.sobre-primario;
+            accessible-role: text-input;
+            accessible-label: "Write a note";
+            key-pressed(e) => {
+                if (e.text == Key.Escape) {
+                    root.cerrar();
+                    return accept;
+                }
+                if (e.text == Key.Return) {
+                    if (!e.repeat) {
+                        root.mandar();
+                    }
+                    return accept;
+                }
+                // Que no cambie de pestana
+                if (e.text == Key.Tab || e.text == Key.Backtab) {
+                    return accept;
+                }
+                return reject;
+            }
+        }
+    }
+    Rectangle {
+        x: parent.width - 52px;
+        y: parent.height - 52px;
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        background: entrada.text != "" ? TintaMini.primario : TintaMini.contenedor-alto;
+        animate background { duration: 200ms; }
+        Simbolo {
+            text: "\u{e163}";
+            font-size: 19px;
+            color: entrada.text != "" ? TintaMini.sobre-primario : TintaMini.contorno;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: "Send";
+            clicked => {
+                root.mandar();
+                entrada.focus();
+            }
+        }
+    }
+}
+
 export component PanelTablero inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
@@ -455,6 +709,17 @@ export component PanelTablero inherits Window {
     in property <[DiaMes]> dias;
     // Un mes de seis semanas lo estira un renglon
     property <length> alto-inicio: dias.length > 35 ? 367px : 349px;
+    // Las notitas con la otra PC (CAE-97)
+    in property <bool> con-notas;
+    in property <string> nota-otro;
+    in property <bool> nota-conectada;
+    in property <string> nota-ultima;
+    in property <string> nota-hace;
+    in property <int> notas-nuevas;
+    in property <[NotaTablero]> notas;
+    in property <bool> charla;
+    callback abrir-charla(bool);
+    callback escribir-nota(string);
     // -1 anterior, 1 siguiente, 0 volver a hoy
     callback cambiar-mes(int);
 
@@ -748,64 +1013,76 @@ export component PanelTablero inherits Window {
                                     commands: "M3 5.1 10.1 4.1 10.1 10.9 3 10.9zM11 4 21 2.6 21 10.9 11 10.9zM3 11.9 10.1 11.9 10.1 18.8 3 17.8zM11 11.9 21 11.9 21 20.3 11 18.9z";
                                 }
                             }
-                            Rectangle {
-                                x: 116px;
-                                y: 48px;
-                                width: 10px;
-                                height: 10px;
-                                border-radius: 5px;
-                                background: TintaMini.realce;
-                            }
-                            Rectangle {
-                                x: 126px;
-                                y: 36px;
-                                width: 15px;
-                                height: 15px;
-                                border-radius: 7.5px;
-                                background: TintaMini.realce;
-                            }
-                            Rectangle {
-                                x: 128px;
-                                y: 12px;
-                                width: min(190px, so.preferred-width + 48px);
-                                height: 29px;
-                                border-radius: 14.5px;
-                                background: TintaMini.realce;
-                                Simbolo {
-                                    x: 12px;
-                                    width: 16px;
-                                    text: "\u{e6fa}";
-                                    font-size: 16px;
-                                    color: TintaMini.sobre-realce;
+                            if !con-notas: Rectangle {
+                                Rectangle {
+                                    x: 116px;
+                                    y: 48px;
+                                    width: 10px;
+                                    height: 10px;
+                                    border-radius: 5px;
+                                    background: TintaMini.realce;
                                 }
-                                so := Linea {
-                                    x: 34px;
-                                    width: parent.width - 46px;
-                                    text: sistema;
-                                    font-size: 12.5px;
-                                    color: TintaMini.sobre-realce;
+                                Rectangle {
+                                    x: 126px;
+                                    y: 36px;
+                                    width: 15px;
+                                    height: 15px;
+                                    border-radius: 7.5px;
+                                    background: TintaMini.realce;
+                                }
+                                Rectangle {
+                                    x: 128px;
+                                    y: 12px;
+                                    width: min(190px, so.preferred-width + 48px);
+                                    height: 29px;
+                                    border-radius: 14.5px;
+                                    background: TintaMini.realce;
+                                    Simbolo {
+                                        x: 12px;
+                                        width: 16px;
+                                        text: "\u{e6fa}";
+                                        font-size: 16px;
+                                        color: TintaMini.sobre-realce;
+                                    }
+                                    so := Linea {
+                                        x: 34px;
+                                        width: parent.width - 46px;
+                                        text: sistema;
+                                        font-size: 12.5px;
+                                        color: TintaMini.sobre-realce;
+                                    }
+                                }
+                                Forma {
+                                    x: 98px;
+                                    y: 46px;
+                                    width: 46px;
+                                    height: 46px;
+                                    forma: Formas.concha;
+                                    tinta: TintaMini.contenedor-terciario;
+                                    Simbolo {
+                                        text: "\u{f381}";
+                                        font-size: 22px;
+                                        color: TintaMini.terciario;
+                                    }
+                                }
+                                Linea {
+                                    x: 152px;
+                                    y: 58px;
+                                    width: 164px;
+                                    height: 20px;
+                                    text: prendida;
+                                    font-size: 13.5px;
                                 }
                             }
-                            Forma {
-                                x: 98px;
-                                y: 46px;
-                                width: 46px;
-                                height: 46px;
-                                forma: Formas.concha;
-                                tinta: TintaMini.contenedor-terciario;
-                                Simbolo {
-                                    text: "\u{f381}";
-                                    font-size: 22px;
-                                    color: TintaMini.terciario;
-                                }
-                            }
-                            Linea {
-                                x: 152px;
-                                y: 58px;
-                                width: 164px;
-                                height: 20px;
-                                text: prendida;
-                                font-size: 13.5px;
+                            // Las notitas (CAE-97): la ultima que llego; un clic abre la charla
+                            if con-notas: UltimaNota {
+                                otro: nota-otro;
+                                conectada: nota-conectada;
+                                ultima: nota-ultima;
+                                hace: nota-hace;
+                                nuevas: notas-nuevas;
+                                abierta: charla;
+                                clic => { root.abrir-charla(!charla); }
                             }
                         }
 
@@ -865,6 +1142,7 @@ export component PanelTablero inherits Window {
                             y: 110px;
                             width: 388px;
                             height: alto-inicio - 110px;
+                            visible: !charla;
                             border-radius: 28px;
                             property <length> columna: (self.width - 32px) / 7;
                             TouchArea {
@@ -942,6 +1220,7 @@ export component PanelTablero inherits Window {
                             y: 110px;
                             width: 93px;
                             height: alto-inicio - 110px;
+                            visible: !charla;
                             border-radius: 16px;
                             for r[i] in [
                                 { icono: "\u{e322}", tinta: TintaMini.primario, valor: cpu },
@@ -1060,6 +1339,22 @@ export component PanelTablero inherits Window {
                                 nombre: "Next";
                                 puede: hay;
                                 clic => { root.control("siguiente"); }
+                            }
+                        }
+
+                        // La charla ocupa el lugar del calendario y las medidas
+                        if charla && con-notas: Charla {
+                            x: 122px;
+                            y: 110px;
+                            width: 493px;
+                            height: alto-inicio - 110px;
+                            otro: nota-otro;
+                            conectada: nota-conectada;
+                            notas: root.notas;
+                            escribir(t) => { root.escribir-nota(t); }
+                            cerrar => {
+                                teclas.focus();
+                                root.abrir-charla(false);
                             }
                         }
                     }

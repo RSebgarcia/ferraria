@@ -74,6 +74,8 @@ export component Barra inherits Window {
     in property <string> clima-grados;
     in property <string> clima-ayuda;
     in property <[IconoEstado]> estado;
+    // Hay una notita sin ver (CAE-97)
+    in property <bool> nota-nueva;
     callback reloj-clic();
     callback clima-clic();
     callback apagar();
@@ -660,13 +662,21 @@ export component Barra inherits Window {
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
+                        if nota-nueva: Rectangle {
+                            x: parent.width / 2 + 7px;
+                            y: 7px;
+                            width: 9px;
+                            height: 9px;
+                            border-radius: 4.5px;
+                            background: primario;
+                        }
                         toque-reloj := TouchArea {
                             mouse-cursor: pointer;
                             clicked => {
                                 root.reloj-clic();
                             }
                             changed has-hover => {
-                                root.ayuda(self.has-hover ? fecha : "", self.absolute-position.y + self.height / 2);
+                                root.ayuda(!self.has-hover ? "" : nota-nueva ? "You have a new note" : fecha, self.absolute-position.y + self.height / 2);
                             }
                         }
                     }
