@@ -30,6 +30,7 @@ mod pestanas;
 mod pomodoro;
 mod portapapeles;
 mod radios;
+mod recientes;
 mod red;
 mod reserva;
 mod sistema;

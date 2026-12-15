@@ -12,12 +12,15 @@ use crate::inicio;
 use crate::lanzador::{self, entender, normal, puntaje, Modo};
 use crate::monitores::{self, Monitor};
 use crate::portapapeles::{self, Clase, Copiado};
+use crate::recientes;
 use crate::sistema::{self, Energia};
 use crate::tema;
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_tablero;
 use crate::ventanas;
-use crate::{ajustes, ui_ajustes, ui_utilidades, FilaLanzador, FondoLanzador, PanelLanzador};
+use crate::{
+    ajustes, ui_ajustes, ui_utilidades, FilaFicha, FilaLanzador, FondoLanzador, PanelLanzador,
+};
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -36,6 +39,12 @@ pub const TITULO: &str = "ferraria-lanzador";
 /// Medidas en px logicos (como en ui/panel-lanzador.slint).
 const ANCHO: f32 = 640.0;
 const ALTO: f32 = 574.0;
+/// Lo que la ventana sigue a la derecha, para el panelcito de cada app (CAE-94).
+const FICHA: f32 = 270.0;
+/// Cuanto hay que quedarse sobre una app para que salga.
+const POSADO: Duration = Duration::from_millis(350);
+/// Cuantos archivos recientes muestra.
+const RECIENTES: usize = 6;
 /// Cuantos resultados entran en la lista.
 const MAXIMO: usize = 40;
 /// Cuantos archivos de los discos (CAE-81).
@@ -141,6 +150,12 @@ enum Accion {
     Energia(Energia),
 }
 
+/// Lo que hace una fila del panelcito de una app.
+#[derive(Clone)]
+enum Paso {
+    Abrir(String),
+}
+
 struct Abierta {
     hwnd: isize,
     titulo: String,
@@ -171,8 +186,13 @@ struct Lanzador {
     antes: Cell<isize>,
     tuvo: Cell<bool>,
     cerrado: Cell<Option<Instant>>,
+    abierto: Cell<Option<Instant>>,
     vigia: slint::Timer,
     cierre: slint::Timer,
+    posado: slint::Timer,
+    /// Lo que hace cada fila del panelcito, y el numero del ultimo que se pidio
+    pasos: RefCell<Vec<Paso>>,
+    ficha: Cell<u32>,
 
     modo: Cell<Modo>,
     filas: Rc<VecModel<FilaLanzador>>,
@@ -257,7 +277,7 @@ impl Lanzador {
         let (p, k) = (&self.panel, m.escala);
         let ancho = ANCHO + 2.0 * self.radio;
         let w = p.window();
-        w.set_size(slint::LogicalSize::new(ancho, ALTO));
+        w.set_size(slint::LogicalSize::new(ancho + FICHA, ALTO));
         w.set_position(slint::PhysicalPosition::new(
             (ui_tablero::centro(&m, self.barra, self.borde) - ancho * k / 2.0) as i32,
             m.y + m.alto - ((self.borde + ALTO) * k).round() as i32,
@@ -278,6 +298,7 @@ impl Lanzador {
         }
         p.invoke_enfocar();
         p.set_abierto(true);
+        self.abierto.set(Some(Instant::now()));
         let yo = self.clone();
         let ms = Duration::from_millis(80);
         self.vigia
@@ -328,6 +349,7 @@ impl Lanzador {
             return;
         }
         self.vigia.stop();
+        self.soltar_ficha();
         self.panel.set_abierto(false);
         self.cerrado.set(Some(Instant::now()));
         if devolver && ventanas::activa() == monitores::ventana(TITULO) {
@@ -343,6 +365,8 @@ impl Lanzador {
                 yo.filas.set_vec(Vec::new());
                 yo.tira.set_vec(Vec::new());
                 yo.acciones.borrow_mut().clear();
+                yo.panel.set_ficha_filas(ModelRc::default());
+                yo.pasos.borrow_mut().clear();
                 yo.vistos.borrow_mut().clear();
                 yo.minis.borrow_mut().clear();
                 yo.dibujos.borrow_mut().clear();
@@ -431,6 +455,8 @@ impl Lanzador {
     /// Arma los resultados de lo escrito. `desde_cero`: elige el primero.
     fn pintar(self: &Rc<Self>, desde_cero: bool) {
         let p = &self.panel;
+        // Las filas cambian de lugar
+        self.soltar_ficha();
         let (modo, texto) = entender(&p.get_consulta());
         let cambio = self.modo.replace(modo) != modo;
         let (titulo, detalle) = match modo {
@@ -1047,6 +1073,110 @@ impl Lanzador {
         }
     }
 
+    // --- El panelcito de una app (CAE-94) ---
+
+    fn soltar_ficha(&self) {
+        self.posado.stop();
+        self.ficha.set(self.ficha.get().wrapping_add(1));
+        self.panel.set_ficha(false);
+        self.panel.set_ficha_elegida(-1);
+    }
+
+    /// El mouse (o el teclado) esta sobre esa fila. Al salir, el panelcito queda: puede estar yendo hacia el.
+    fn posar(self: &Rc<Self>, i: i32) {
+        self.posado.stop();
+        // Recien abierto, la fila quedo abajo del mouse sin que nadie la eligiera
+        let recien = (self.abierto.get()).is_some_and(|a| a.elapsed() < Duration::from_millis(600));
+        if i < 0 || recien {
+            return;
+        }
+        let yo = self.clone();
+        self.posado
+            .start(slint::TimerMode::SingleShot, POSADO, move || {
+                yo.ver_ficha(i, false);
+            });
+    }
+
+    /// Busca lo de esa app y lo muestra. Da false si la fila no es una app.
+    fn ver_ficha(self: &Rc<Self>, i: i32, con_teclado: bool) -> bool {
+        let Some(id) = self.app(i) else {
+            self.soltar_ficha();
+            return false;
+        };
+        let numero = self.ficha.get().wrapping_add(1);
+        self.ficha.set(numero);
+        let lado = (24.0 * self.escala).round() as u32;
+        aparte(move || {
+            let v: Vec<_> = recientes::archivos(&id, RECIENTES)
+                .into_iter()
+                .map(|r| {
+                    // El icono de uno de la red puede tardar
+                    let i = (!r.starts_with(r"\\"))
+                        .then(|| icono_de(&r, lado))
+                        .flatten();
+                    (r, i)
+                })
+                .collect();
+            con_el_lanzador(move |l| {
+                if l.ficha.get() == numero && l.panel.get_abierto() {
+                    l.mostrar_ficha(i, con_teclado, v);
+                }
+            });
+        });
+        true
+    }
+
+    fn mostrar_ficha(&self, i: i32, con_teclado: bool, v: Vec<(String, Option<Pixeles>)>) {
+        if v.is_empty() {
+            return self.soltar_ficha();
+        }
+        let (filas, pasos): (Vec<_>, Vec<_>) = v
+            .into_iter()
+            .map(|(ruta, i)| {
+                let p = std::path::Path::new(&ruta);
+                let parte = |p: Option<&std::ffi::OsStr>| {
+                    p.map_or_else(|| ruta.clone(), |n| n.to_string_lossy().into_owned())
+                };
+                let f = FilaFicha {
+                    titulo: parte(p.file_name()).into(),
+                    detalle: parte(
+                        p.parent()
+                            .and_then(|p| p.file_name().or(Some(p.as_os_str()))),
+                    )
+                    .into(),
+                    icono: "\u{e873}".into(),
+                    imagen: i.map(Image::from_rgba8).unwrap_or_default(),
+                };
+                (f, Paso::Abrir(ruta))
+            })
+            .unzip();
+        let nombre = self
+            .filas
+            .row_data(i.max(0) as usize)
+            .unwrap_or_default()
+            .titulo;
+        self.panel
+            .set_ficha_titulo(slint::format!("{nombre}  ·  Recent"));
+        self.panel
+            .set_ficha_filas(ModelRc::new(VecModel::from(filas)));
+        *self.pasos.borrow_mut() = pasos;
+        self.panel.invoke_abrir_ficha(i, con_teclado);
+    }
+
+    fn dar_paso(self: &Rc<Self>, i: i32) {
+        let p = self.pasos.borrow().get(i.max(0) as usize).cloned();
+        if !self.panel.get_abierto() || !self.panel.get_ficha() {
+            return;
+        }
+        match p {
+            None => {}
+            Some(Paso::Abrir(ruta)) => {
+                sistema::abrir(&ruta);
+                self.cerrar(false);
+            }
+        }
+    }
+
     /// Cierra y pega lo copiado en la ventana de antes, cuando ya tiene el teclado.
     fn pegar(self: &Rc<Self>, copiado: bool) {
         self.cerrar(true);
@@ -1191,8 +1321,12 @@ pub fn armar(
         antes: Cell::new(0),
         tuvo: Cell::new(false),
         cerrado: Cell::new(None),
+        abierto: Cell::new(None),
         vigia: slint::Timer::default(),
         cierre: slint::Timer::default(),
+        posado: slint::Timer::default(),
+        pasos: RefCell::default(),
+        ficha: Cell::new(0),
         modo: Cell::new(Modo::Apps),
         filas,
         acciones: RefCell::default(),
@@ -1240,6 +1374,16 @@ pub fn armar(
     });
     let yo = l.clone();
     p.on_ejecutar(move |i| yo.ejecutar(i.max(0) as usize));
+    let yo = l.clone();
+    p.on_posado(move |i| yo.posar(i));
+    let yo = l.clone();
+    p.on_a_la_derecha(move |byte| {
+        // En el medio de lo escrito, la flecha mueve el cursor
+        let p = &yo.panel;
+        byte as usize >= p.get_consulta().len() && yo.ver_ficha(p.get_elegido(), true)
+    });
+    let yo = l.clone();
+    p.on_ficha_clic(move |i| yo.dar_paso(i));
     let yo = l.clone();
     p.on_fondo_elegido(move || yo.pedir_miniaturas());
     let yo = l.clone();
