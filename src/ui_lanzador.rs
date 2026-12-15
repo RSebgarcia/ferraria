@@ -1217,6 +1217,11 @@ pub fn armar(
     let yo = l.clone();
     p.on_cerrar(move || yo.cerrar(true));
     let yo = l.clone();
+    p.on_ajustes(move || {
+        yo.cerrar(false);
+        ui_ajustes::abrir_en_el_lanzador();
+    });
+    let yo = l.clone();
     p.on_escrito(move || yo.pintar(true));
     let yo = l.clone();
     p.on_retroceder(move || {

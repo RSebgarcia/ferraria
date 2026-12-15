@@ -25,6 +25,37 @@ export struct FilaLanzador {
 // `chica` mide 165 x 93 y `grande` 256 x 144: cada una ya viene de su tamano
 export struct FondoLanzador { nombre: string, chica: image, grande: image, actual: bool }
 
+// Los nueve puntos de las apps, que se vuelven un engranaje (CAE-93): los de afuera giran y son los dientes, el
+// del medio crece y es el cuerpo. `avance` va de 0 (puntos) a 1 (engranaje)
+component PuntosEngranaje inherits Rectangle {
+    in property <float> avance;
+    in property <color> tinta;
+    in property <color> fondo;
+    for k in 8: Rectangle {
+        property <length> r: 2.5px + 0.6px * avance;
+        property <length> lejos: (Math.mod(k, 2) == 0 ? 7.5px : 10.6px) * (1 - avance) + 10.6px * avance;
+        property <angle> giro: k * 45deg + avance * 157.5deg;
+        x: parent.width / 2 + lejos * Math.cos(giro) - r;
+        y: parent.height / 2 + lejos * Math.sin(giro) - r;
+        width: 2 * r;
+        height: 2 * r;
+        border-radius: r;
+        background: tinta;
+    }
+    Rectangle {
+        width: 5px + 13px * avance;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: tinta;
+        Rectangle {
+            width: 8px * clamp(avance * 2 - 1, 0, 1.2);
+            height: self.width;
+            border-radius: self.width / 2;
+            background: fondo;
+        }
+    }
+}
+
 component BotonModo inherits Rectangle {
     in property <string> icono;
     in property <string> nombre;
@@ -261,6 +292,8 @@ export component PanelLanzador inherits Window {
     // Borrar sobre una orden sola (">clip "): true si ya se ocupo el programa
     callback retroceder() -> bool;
     callback cerrar();
+    // Los ajustes del lanzador (CAE-93)
+    callback ajustes();
 
     property <bool> con-fondos: modo == 2;
     property <int> cuantos: con-fondos ? fondos.length : filas.length;
@@ -353,11 +386,28 @@ export component PanelLanzador inherits Window {
                 height: 64px;
                 forma: root.formas[root.modo];
                 tinta: TintaMini.primario;
-                Simbolo {
-                    text: root.modo == 0 ? "\u{e5c3}" : root.iconos[root.modo];
+                property <float> avance: a-ajustes.has-hover ? 1 : 0;
+                animate avance { duration: animar ? 450ms : 0ms; easing: cubic-bezier(0.34, 1.3, 0.5, 1); }
+                if root.modo != 0: Simbolo {
+                    text: root.iconos[root.modo];
                     font-size: 30px;
                     lleno: true;
                     color: TintaMini.sobre-primario;
+                    opacity: 1 - parent.avance;
+                }
+                PuntosEngranaje {
+                    avance: parent.avance;
+                    tinta: TintaMini.sobre-primario;
+                    fondo: TintaMini.primario;
+                    opacity: root.modo == 0 ? 1 : parent.avance;
+                }
+                a-ajustes := TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: "Launcher settings";
+                    clicked => {
+                        root.ajustes();
+                    }
                 }
             }
             Linea {
@@ -365,7 +415,7 @@ export component PanelLanzador inherits Window {
                 y: 21px;
                 width: modos.x - 108px;
                 height: 27px;
-                text: root.titulo;
+                text: a-ajustes.has-hover ? "Launcher settings" : root.titulo;
                 font-size: 20px;
                 font-weight: 500;
             }
@@ -374,7 +424,7 @@ export component PanelLanzador inherits Window {
                 y: 50px;
                 width: modos.x - 108px;
                 height: 18px;
-                text: root.detalle;
+                text: a-ajustes.has-hover ? "Win key, favorites and hidden apps" : root.detalle;
                 font-size: 12.5px;
                 color: TintaMini.texto-suave;
             }
