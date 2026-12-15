@@ -271,7 +271,8 @@ component Fila inherits Rectangle {
     in property <bool> elegida;
     // Se ve lo de esta app: la fila es la pestana de esa hoja
     in property <bool> con-ficha;
-    out property <bool> encima: toque.has-hover || b1.encima || b2.encima;
+    // Sin los botones: al ensancharse para los dos lados (CAE-101) se correrian de abajo del mouse
+    out property <bool> encima: toque.has-hover;
     callback clic();
     callback favorita();
     callback ocultar();
@@ -534,7 +535,7 @@ export component PanelLanzador inherits Window {
     default-font-family: "Google Sans Flex";
     no-frame: true;
     background: transparent;
-    // A la derecha queda lugar para ensancharse (CAE-94)
+    // A los costados queda lugar para ensancharse parejo (CAE-94, CAE-101)
     width: 640px + 2 * radio + 270px;
     height: 574px;
 
@@ -550,7 +551,7 @@ export component PanelLanzador inherits Window {
     }
 
     Cajon {
-        x: 0px;
+        x: (270px - root.abre) / 2;
         y: parent.height - self.height;
         width: 640px + 2 * root.radio + root.abre;
         height: 194px + root.alto-lista;
@@ -705,7 +706,10 @@ export component PanelLanzador inherits Window {
             fila-y: root.ficha-y;
             elegida: root.ficha-elegida;
             clic(i) => {
-                root.ficha-clic(i);
+                // Mientras se abre pasa por abajo del mouse: ese clic era para la fila
+                if (root.abre == 270px) {
+                    root.ficha-clic(i);
+                }
             }
         }
 
