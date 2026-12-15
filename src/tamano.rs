@@ -1,0 +1,162 @@
+//! El tamano de la interfaz y el de los popups (CAE-92), en dos perillas que no se tocan.
+//!
+//! La interfaz: la barra, el marco, el reloj, los avisos y los ajustes. Los popups: lo que se despliega (lanzador,
+//! tablero, minipaneles, utilidades, tareas, volumen y sesion). Cada ventana de Slint tiene su escala: cambiandola
+//! crece todo junto, textos, iconos y espacios. Lo de afuera de Slint ya sale de `Monitor::escala`.
+
+use crate::config::{Medidas, Tamano};
+use crate::monitores::Monitor;
+use slint::platform::WindowEvent;
+use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
+
+pub const MINIMO: f32 = 80.0;
+pub const MAXIMO: f32 = 140.0;
+/// Lo que ocupa lo mas grande de cada grupo, en px logicos: la ventana de ajustes; y las utilidades de alto y el
+/// lanzador abierto hacia la derecha de ancho (dos veces esa mitad).
+const INTERFAZ: (f32, f32) = (960.0, 700.0);
+const POPUPS: (f32, f32) = (1240.0, 735.0);
+
+fn tope(mons: &[Monitor], saca: (f32, f32), mide: (f32, f32)) -> f32 {
+    mons.iter()
+        .map(|m| {
+            let (ancho, alto) = (m.ancho as f32 / m.escala, m.alto as f32 / m.escala);
+            ((ancho - saca.0) / mide.0).min((alto - saca.1) / mide.1) * 100.0
+        })
+        // De a 5, como la perilla
+        .fold(MAXIMO, |a, b| a.min((b / 5.0).floor() * 5.0))
+        .max(MINIMO)
+}
+
+/// Hasta donde puede llegar cada perilla sin que nada se salga de la pantalla: (interfaz, popups).
+pub fn topes(mons: &[Monitor], med: &Medidas, interfaz: f32) -> (f32, f32) {
+    let general = tope(mons, (0.0, 0.0), INTERFAZ);
+    let g = interfaz.clamp(MINIMO, general) / 100.0;
+    let saca = ((med.barra + med.borde) * g, 2.0 * med.borde * g);
+    (general, tope(mons, saca, POPUPS))
+}
+
+/// Un grupo de ventanas: cuanto se agranda, y los monitores y las medidas vistos con esa escala.
+pub struct Grupo {
+    pub k: f32,
+    pub mons: Vec<Monitor>,
+    pub medidas: Medidas,
+}
+
+/// La interfaz y los popups. La barra y el marco son de la interfaz: para los popups miden lo que se ve.
+pub fn grupos(mons: &[Monitor], med: Medidas, t: Tamano) -> (Grupo, Grupo) {
+    let (a, b) = topes(mons, &med, t.interfaz);
+    let g = t.interfaz.clamp(MINIMO, a) / 100.0;
+    let p = t.popups.clamp(MINIMO, b) / 100.0;
+    let vistos = |k: f32| {
+        let m = |m: &Monitor| Monitor {
+            escala: m.escala * k,
+            ..*m
+        };
+        mons.iter().map(m).collect()
+    };
+    let interfaz = Grupo {
+        k: g,
+        mons: vistos(g),
+        medidas: med,
+    };
+    let popups = Grupo {
+        k: p,
+        mons: vistos(p),
+        medidas: Medidas {
+            barra: med.barra * g / p,
+            borde: med.borde * g / p,
+            radio: med.radio * g / p,
+            ..med
+        },
+    };
+    (interfaz, popups)
+}
+
+/// Le da su escala a una ventana ya creada. `fija`: su tamano se puso en pixeles y no cambia.
+pub fn vestir(w: &slint::Window, k: f32, fija: bool) {
+    let Some(base) = w.with_winit_window(|v| v.scale_factor() as f32) else {
+        return;
+    };
+    if k == 1.0 {
+        return;
+    }
+    // Al pasar a un monitor con otra escala, Slint le pondria la de Windows
+    w.on_winit_window_event(move |w, e| match e {
+        winit::event::WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+            let scale_factor = *scale_factor as f32 * k;
+            w.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor });
+            EventResult::PreventDefault
+        }
+        _ => EventResult::Propagate,
+    });
+    let (pixeles, logico) = (w.size(), w.size().to_logical(w.scale_factor()));
+    let scale_factor = base * k;
+    w.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor });
+    if fija {
+        let size = pixeles.to_logical(scale_factor);
+        w.dispatch_event(WindowEvent::Resized { size });
+    } else {
+        medir(w, logico.width, logico.height);
+    }
+}
+
+/// Le pone el tamano a una ventana, en px logicos. Si se lo da asi a Slint, usa la escala de Windows y no la suya.
+pub fn medir(w: &slint::Window, ancho: f32, alto: f32) {
+    let t = slint::LogicalSize::new(ancho, alto);
+    if w.has_winit_window() {
+        w.set_size(t.to_physical(w.scale_factor()));
+    } else {
+        w.set_size(t);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MED: Medidas = Medidas {
+        barra: 48.0,
+        borde: 8.0,
+        radio: 8.0,
+        cajones: 25.0,
+    };
+
+    fn pantalla(ancho: i32, alto: i32, escala: f32) -> Vec<Monitor> {
+        let (x, y) = (0, 0);
+        vec![Monitor {
+            x,
+            y,
+            ancho,
+            alto,
+            escala,
+        }]
+    }
+
+    #[test]
+    fn para_los_popups_la_barra_mide_lo_que_se_ve() {
+        let t = Tamano {
+            interfaz: 80.0,
+            popups: 125.0,
+        };
+        let (i, p) = grupos(&pantalla(1920, 1080, 1.0), MED, t);
+        assert_eq!((i.k, p.k), (0.8, 1.25));
+        let en = |g: &Grupo| g.medidas.barra * g.mons[0].escala;
+        assert!((en(&i) - 38.4).abs() < 0.01 && (en(&p) - 38.4).abs() < 0.01);
+        assert_eq!(p.medidas.cajones, 25.0);
+    }
+
+    #[test]
+    fn nada_se_sale_de_la_pantalla() {
+        assert_eq!(
+            topes(&pantalla(1920, 1080, 1.0), &MED, 100.0),
+            (140.0, 140.0)
+        );
+        // Una notebook con Windows al 125 %
+        assert_eq!(
+            topes(&pantalla(1920, 1080, 1.25), &MED, 100.0),
+            (120.0, 115.0)
+        );
+        // No entra ni al minimo: se queda en el
+        assert_eq!(topes(&pantalla(800, 600, 1.5), &MED, 100.0), (80.0, 80.0));
+    }
+}

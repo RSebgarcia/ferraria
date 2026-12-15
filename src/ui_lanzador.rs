@@ -298,7 +298,7 @@ impl Lanzador {
         let (p, k) = (&self.panel, m.escala);
         let ancho = ANCHO + 2.0 * self.radio;
         let w = p.window();
-        w.set_size(slint::LogicalSize::new(ancho + FICHA, ALTO));
+        crate::tamano::medir(w, ancho + FICHA, ALTO);
         w.set_position(slint::PhysicalPosition::new(
             (ui_tablero::centro(&m, self.barra, self.borde) - ancho * k / 2.0) as i32,
             m.y + m.alto - ((self.borde + ALTO) * k).round() as i32,

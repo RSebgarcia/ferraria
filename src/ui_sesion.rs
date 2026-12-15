@@ -61,7 +61,7 @@ impl Sesion {
         let (p, k) = (&self.panel, m.escala);
         let alto = ALTO + 2.0 * self.radio;
         let w = p.window();
-        w.set_size(slint::LogicalSize::new(ANCHO, alto));
+        crate::tamano::medir(w, ANCHO, alto);
         w.set_position(slint::PhysicalPosition::new(
             m.x + m.ancho - ((self.borde + ANCHO) * k).round() as i32,
             m.y + ((m.alto as f32 - alto * k) / 2.0) as i32,

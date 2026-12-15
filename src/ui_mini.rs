@@ -444,7 +444,7 @@ pub fn conectar(
         let mini = Rc::new(Mini {
             panel: p.as_weak(),
             indice: i,
-            lugar: Lugar::nuevo(mons[i], cfg),
+            lugar: Lugar::nuevo(mons[i], cfg, b),
             tx: tx.clone(),
             activas: activas.clone(),
             icono: RefCell::default(),

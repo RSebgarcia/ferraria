@@ -123,7 +123,7 @@ impl Osd {
         let (ancho, alto) = self.tamano();
         let k = m.escala;
         let w = p.window();
-        w.set_size(slint::LogicalSize::new(ancho, alto));
+        crate::tamano::medir(w, ancho, alto);
         w.set_position(slint::PhysicalPosition::new(
             m.x + m.ancho - ((self.borde + ancho) * k).round() as i32,
             m.y + ((m.alto as f32 - alto * k) / 2.0) as i32,

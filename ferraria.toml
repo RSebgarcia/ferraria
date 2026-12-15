@@ -8,6 +8,11 @@ borde = 8      # grosor del marco en los otros bordes (el de Stellaria)
 radio = 8      # esquinas interiores del marco: igual que las ventanas de Windows 11
 cajones = 25   # curvas y esquinas de los paneles que salen del marco (las de Stellaria)
 
+# El tamano de todo, en % (CAE-92): textos, iconos y espacios juntos. De 80 a 140; si no entra en la pantalla, se frena.
+[tamano]
+interfaz = 100   # la barra, el marco, el reloj, los avisos y la ventana de ajustes
+popups   = 100   # lo que se despliega: lanzador, tablero, minipaneles, utilidades, tareas, volumen y sesion
+
 # Colores de arranque: se ven solo un instante, hasta que se calcula la paleta de [tema]
 [colores]
 superficie = "#1b1416"

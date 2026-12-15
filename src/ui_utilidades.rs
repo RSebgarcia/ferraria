@@ -132,7 +132,7 @@ impl Utilidades {
 
         let (ancho, alto) = (ANCHO + self.radio, ALTO + self.radio);
         let w = p.window();
-        w.set_size(slint::LogicalSize::new(ancho, alto));
+        crate::tamano::medir(w, ancho, alto);
         w.set_position(slint::PhysicalPosition::new(
             m.x + m.ancho - ((self.borde + ancho) * k).round() as i32,
             m.y + m.alto - ((self.borde + alto) * k).round() as i32,
