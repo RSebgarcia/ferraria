@@ -39,7 +39,7 @@ pub const TITULO: &str = "ferraria-lanzador";
 /// Medidas en px logicos (como en ui/panel-lanzador.slint).
 const ANCHO: f32 = 640.0;
 const ALTO: f32 = 574.0;
-/// Cuanto se ensancha hacia la derecha para mostrar lo de una app (CAE-94).
+/// Cuanto se ensancha, mitad para cada lado (CAE-101), para mostrar lo de una app (CAE-94).
 const FICHA: f32 = 270.0;
 /// Cuanto hay que quedarse sobre una app para que salga.
 const POSADO: Duration = Duration::from_millis(350);
@@ -296,9 +296,9 @@ pub fn fondo_al_azar() {
 impl Lanzador {
     fn abrir(self: &Rc<Self>, m: Monitor, escrito: &str) {
         let (p, k) = (&self.panel, m.escala);
-        let ancho = ANCHO + 2.0 * self.radio;
+        let ancho = ANCHO + 2.0 * self.radio + FICHA;
         let w = p.window();
-        crate::tamano::medir(w, ancho + FICHA, ALTO);
+        crate::tamano::medir(w, ancho, ALTO);
         w.set_position(slint::PhysicalPosition::new(
             (ui_tablero::centro(&m, self.barra, self.borde) - ancho * k / 2.0) as i32,
             m.y + m.alto - ((self.borde + ALTO) * k).round() as i32,

@@ -12,9 +12,9 @@ use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
 pub const MINIMO: f32 = 80.0;
 pub const MAXIMO: f32 = 140.0;
 /// Lo que ocupa lo mas grande de cada grupo, en px logicos: la ventana de ajustes; y las utilidades de alto y el
-/// lanzador abierto hacia la derecha de ancho (dos veces esa mitad).
+/// tablero de ancho.
 const INTERFAZ: (f32, f32) = (960.0, 700.0);
-const POPUPS: (f32, f32) = (1240.0, 735.0);
+const POPUPS: (f32, f32) = (1090.0, 735.0);
 
 fn tope(mons: &[Monitor], saca: (f32, f32), mide: (f32, f32)) -> f32 {
     mons.iter()
