@@ -133,6 +133,14 @@ pub fn abrir(pagina: Option<usize>) {
     }
 }
 
+/// En lo del lanzador, que es lo ultimo de la pagina de los paneles (CAE-93).
+pub fn abrir_en_el_lanzador() {
+    if let Some(v) = ventana() {
+        v.abrir(Some(PANELES));
+        v.panel.invoke_abajo();
+    }
+}
+
 // --- Reiniciar ---
 
 /// Lo que sigue a esa palabra entre los argumentos del programa.

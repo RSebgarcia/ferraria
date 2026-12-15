@@ -797,6 +797,9 @@ export component PanelAjustes inherits Window {
     public function arriba() {
         lista.content-y = 0px;
     }
+    public function abajo() {
+        lista.content-y = lista.height - lista.content-height;
+    }
 
     title: "ferraria-ajustes";
     default-font-family: "Google Sans Flex";
