@@ -126,6 +126,23 @@ esos archivos y `git commit --no-edit`. Después, `.\scripts\actualizar.ps1 -Sin
 claro cuál tiene que quedar, `git merge --abort` y se le pregunta a ella o a Rodrigo. Nunca se descarta el
 cambio de ella sin decírselo.
 
+## Las notitas entre las dos PC (CAE-97)
+
+Las dos Ferraria se hablan directo por la red de la casa, sin servidor ni cuentas, y todo va cifrado. Se
+emparejan una sola vez:
+
+1. En la PC de Rodrigo: Win+Alt+S, "Panels", "Notes between two PCs", **Show a code**. Windows pide permiso de
+   administrador para dejar entrar a la otra PC por el firewall (sólo a Ferraria y sólo desde la red de la casa).
+   Eso lo acepta la persona, nunca el agente.
+2. En esta PC, en el mismo lugar, se escribe ese código y se toca **Save**.
+
+- **Las notitas están en el tablero** (clic en el reloj de la barra), en la tarjeta de usuario. Si la otra PC está
+  apagada, la notita espera y sale sola cuando se prende.
+- **No se borra `ferraria-notas.dat`.** Ahí están las notitas y la clave, cifradas con la cuenta de Windows: si se
+  borra, hay que emparejar de nuevo. Git no lo sigue.
+- **Si dice "Looking for the other PC" y no aparece:** las dos tienen que estar prendidas y en la misma red, y la
+  otra tiene que seguir mostrando el código.
+
 ## Si algo sale mal
 
 - **Desapareció la barra de Windows y Ferraria no está:** en el menú Inicio está el acceso directo "Ferraria -

@@ -24,6 +24,8 @@ mod letras;
 mod medios;
 mod miniatura;
 mod monitores;
+mod notas;
+mod notas_red;
 mod pestanas;
 mod pomodoro;
 mod portapapeles;
@@ -43,6 +45,7 @@ mod ui_color;
 mod ui_estado;
 mod ui_lanzador;
 mod ui_mini;
+mod ui_notas;
 mod ui_osd;
 mod ui_reloj;
 mod ui_sesion;
@@ -595,6 +598,9 @@ fn main() -> Result<(), slint::PlatformError> {
     if cfg.lanzador.tecla_win {
         tecla_win::arrancar(mons.clone());
     }
+
+    // Las notitas con la otra PC de la casa (CAE-97)
+    ui_notas::arrancar(&barras);
 
     // Isla y avisos (CAE-55); el historial es otro minipanel
     let con_avisos: Vec<_> = minis.iter().map(|m| m.as_weak()).collect();
