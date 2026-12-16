@@ -13,6 +13,7 @@ use crate::lanzador::{self, entender, normal, puntaje, Modo};
 use crate::monitores::{self, Monitor};
 use crate::portapapeles::{self, Copiado};
 use crate::recientes;
+use crate::sharex;
 use crate::sistema::{self, Energia};
 use crate::tema;
 use crate::ui_avisos::{avisar, Tipo};
@@ -141,6 +142,10 @@ enum Accion {
     Juego,
     /// El selector de color (CAE-59)
     Color,
+    /// Copiar el texto de una zona de la pantalla (CAE-107)
+    Texto,
+    /// Un modo de ShareX, si esta
+    ShareX(&'static str),
     Variante(&'static str, &'static str),
     /// Sin id = los colores del fondo
     Esquema(String, String),
@@ -751,6 +756,12 @@ impl Lanzador {
                 "Copy a color from the screen (Win+Alt+C)",
                 Color,
             ),
+            (
+                "\u{e262}",
+                "Copy text",
+                "Read the text of an area of the screen",
+                Texto,
+            ),
             ("\u{e40a}", "Color scheme", &esquema, Escribir(ESQUEMA)),
             ("\u{e429}", "Dynamic variant", &variante, Escribir(VARIANTE)),
             (luz, claridad, "Switch the Material You theme", Claridad),
@@ -799,11 +810,19 @@ impl Lanzador {
                 Energia(self::Energia::Apagar),
             ),
         ];
-        todas
+        let mut v: Filas = todas
             .into_iter()
             .filter(|t| ocultas > 0 || !matches!(t.3, MostrarOcultas))
             .map(|(icono, titulo, detalle, a)| (simbolo(icono, titulo, detalle), a))
-            .collect()
+            .collect();
+        // Al lado de la otra captura
+        if let Some(i) = v.iter().position(|f| matches!(f.1, Texto)) {
+            if sharex::esta() {
+                let modos = sharex::MODOS.map(|(i, t, d, modo)| (simbolo(i, t, d), ShareX(modo)));
+                v.splice(i + 1..i + 1, modos);
+            }
+        }
+        v
     }
 
     fn de_emojis(&self, texto: &str) -> Filas {
@@ -1050,6 +1069,17 @@ impl Lanzador {
                 self.cerrar(true);
                 // Cuando el lanzador ya se fue
                 slint::Timer::single_shot(Duration::from_millis(420), ui_color::alternar);
+            }
+            Accion::Texto => {
+                self.cerrar(true);
+                let ms = Duration::from_millis(420);
+                slint::Timer::single_shot(ms, ui_utilidades::copiar_texto);
+            }
+            Accion::ShareX(modo) => {
+                self.cerrar(true);
+                slint::Timer::single_shot(Duration::from_millis(420), move || {
+                    sharex::pedir(modo);
+                });
             }
             Accion::Claridad => {
                 let nuevo = if tema::ajustes().oscuro() {

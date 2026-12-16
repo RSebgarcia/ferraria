@@ -9,8 +9,8 @@ use crate::pomodoro::{self, Pomodoro};
 use crate::sistema::{self, Niveles, Orden};
 use crate::ui_avisos::{avisar, Tipo};
 use crate::{
-    ajustes, avisos, estado, radios, ui_color, ui_copiado, ui_pendientes, ui_tablero, ventanas,
-    widgets, PanelUtilidades,
+    ajustes, avisos, estado, radios, sharex, ui_color, ui_copiado, ui_pendientes, ui_tablero,
+    ui_texto, ventanas, widgets, PanelUtilidades, TintaMini,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -224,6 +224,8 @@ impl Utilidades {
         ));
         p.set_fecha(ui_tablero::fecha().into());
         p.set_no_molestar(avisos::no_molestar());
+        p.set_hay_sharex(sharex::esta());
+        p.set_mas_capturas(false);
         self.pintar_pomodoro();
         ui_pendientes::repasar();
         leer_radios();
@@ -377,7 +379,8 @@ impl Utilidades {
 
     // --- Capturas ---
 
-    /// 0 una zona, 1 grabar, 2 la carpeta, 3 el selector de color.
+    /// 0 una zona, 1 grabar, 2 la carpeta, 3 el selector de color, 4 el texto de una zona, 5 en adelante los modos de
+    /// ShareX.
     fn capturar(self: &Rc<Self>, cual: i32) {
         // Un doble clic no lo pide dos veces
         if !self.panel.get_abierto() {
@@ -386,7 +389,9 @@ impl Utilidades {
         self.cerrar();
         // Cuando el panel ya se fue, para que no salga en la captura
         slint::Timer::single_shot(Duration::from_millis(420), move || match cual {
+            0 if sharex::pedir("RectangleRegion") => {}
             0 => ventanas::apretar(&[VK_LWIN, VK_SHIFT, b'S' as u16]),
+            1 if sharex::pedir("ScreenRecorder") => {}
             1 => {
                 ventanas::apretar(&[VK_LWIN, VK_MENU, b'R' as u16]);
                 // Game Bar no contesta si pudo: el aviso no lo da por hecho
@@ -394,8 +399,22 @@ impl Utilidades {
                 avisar("\u{f679}", "Xbox Game Bar", como, Tipo::Comun);
             }
             3 => ui_color::alternar(),
+            4 => copiar_texto(),
+            5.. => {
+                if let Some(m) = sharex::MODOS.get(cual as usize - 5) {
+                    sharex::pedir(m.3);
+                }
+            }
+            _ if sharex::pedir("OpenScreenshotsFolder") => {}
             _ => sistema::abrir(&carpeta_de_capturas()),
         });
+    }
+}
+
+/// Marcar una zona de la pantalla y copiar lo que dice.
+pub fn copiar_texto() {
+    if let Some(u) = utilidades() {
+        ui_texto::elegir(u.panel.global::<TintaMini>().get_primario());
     }
 }
 
