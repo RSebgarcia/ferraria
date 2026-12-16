@@ -148,6 +148,129 @@ component Accion inherits Rectangle {
     }
 }
 
+component Paso inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    callback clic();
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    background: TintaMini.texto.transparentize(toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
+    Simbolo {
+        text: icono;
+        font-size: 18px;
+        color: TintaMini.primario;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: nombre;
+        clicked => { root.clic(); }
+    }
+}
+
+// Los minutos de una parte del timer (CAE-104): con los botones de a 5, con la rueda de a 1, o escribiendolos
+component Minutos inherits Rectangle {
+    in property <string> nombre;
+    in property <int> valor;
+    callback cambia(int);
+    callback teclado();
+    callback cerrar();
+    // Ya se escribio: que el panel vuelva a escuchar las teclas
+    callback listo();
+    width: 164px;
+    height: 36px;
+    border-radius: 18px;
+    background: TintaMini.contenedor-alto;
+    border-width: numero.has-focus ? 2px : 0px;
+    border-color: TintaMini.primario;
+
+    function aceptar() {
+        if (numero.text.is-float() && numero.text.to-float() >= 1) {
+            root.cambia(round(numero.text.to-float()));
+        }
+        numero.text = root.valor;
+    }
+    changed valor => { numero.text = root.valor; }
+    init => { numero.text = root.valor; }
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 4px;
+        Text {
+            text: nombre;
+            font-size: 12.5px;
+            color: TintaMini.texto-suave;
+            vertical-alignment: center;
+        }
+        numero := TextInput {
+            width: max(10px, self.preferred-width);
+            input-type: number;
+            single-line: true;
+            font-size: 13.5px;
+            font-weight: 600;
+            color: TintaMini.texto;
+            selection-background-color: TintaMini.primario;
+            selection-foreground-color: TintaMini.sobre-primario;
+            vertical-alignment: center;
+            accessible-role: spinbox;
+            accessible-label: nombre + " minutes";
+            accessible-value: root.valor;
+            changed has-focus => {
+                if (!self.has-focus) {
+                    root.aceptar();
+                }
+            }
+            key-pressed(e) => {
+                if (e.text == Key.Escape) {
+                    self.text = root.valor;
+                    root.cerrar();
+                    return accept;
+                }
+                if (e.text == Key.Return) {
+                    root.listo();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        Text {
+            text: "min";
+            font-size: 12.5px;
+            color: TintaMini.texto-suave;
+            vertical-alignment: center;
+        }
+    }
+    // Encima del numero, para que el clic siempre lo seleccione entero
+    TouchArea {
+        mouse-cursor: text;
+        clicked => {
+            root.teclado();
+            numero.focus();
+            numero.select-all();
+        }
+        scroll-event(e) => {
+            if (e.delta-y != 0) {
+                root.cambia(max(1, root.valor + (e.delta-y > 0 ? 1 : -1)));
+            }
+            return accept;
+        }
+    }
+    // De 5 en 5; debajo de 5, de a uno
+    Paso {
+        x: 3px;
+        icono: "\u{e15b}";
+        nombre: "Less " + root.nombre;
+        clic => { root.cambia(root.valor <= 5 ? max(1, root.valor - 1) : (ceil(root.valor / 5) - 1) * 5); }
+    }
+    Paso {
+        x: parent.width - 33px;
+        icono: "\u{e145}";
+        nombre: "More " + root.nombre;
+        clic => { root.cambia(root.valor < 5 ? root.valor + 1 : (floor(root.valor / 5) + 1) * 5); }
+    }
+}
+
 export component PanelUtilidades inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
@@ -183,6 +306,13 @@ export component PanelUtilidades inherits Window {
     callback despierta-clic();
     callback pomodoro-clic();
     callback pomodoro-reiniciar();
+    in property <bool> pomodoro-pausa;
+    // Empieza la otra parte
+    callback pomodoro-pasar();
+    in property <int> pomodoro-foco: 25;
+    in property <int> pomodoro-descanso: 5;
+    // true = los del descanso
+    callback pomodoro-minutos(bool, int);
     // 0 una zona, 1 grabar, 2 la carpeta, 3 el selector de color
     callback captura(int);
     callback cerrar();
@@ -435,7 +565,7 @@ export component PanelUtilidades inherits Window {
             if root.lugares[2].ve: Tarjeta {
                 x: root.lugares[2].x;
                 y: root.lugares[2].y;
-                height: 180px;
+                height: 220px;
                 Encabezado {
                     y: 15px;
                     icono: "\u{e425}";
@@ -465,25 +595,49 @@ export component PanelUtilidades inherits Window {
                         background: TintaMini.primario;
                     }
                 }
+                for nombre[i] in ["Focus", "Break"]: Minutos {
+                    x: 16px + i * 172px;
+                    y: 86px;
+                    nombre: nombre;
+                    valor: i == 0 ? root.pomodoro-foco : root.pomodoro-descanso;
+                    cambia(n) => { root.pomodoro-minutos(i == 1, n); }
+                    listo => { teclas.focus(); }
+                    teclado => { root.teclado(); }
+                    cerrar => { root.cerrar(); }
+                }
                 Accion {
                     x: 16px;
-                    y: 94px;
-                    width: 164px;
+                    y: 134px;
+                    width: 106px;
                     icono: root.pomodoro-anda ? "\u{e034}" : "\u{e037}";
                     nombre: root.pomodoro-anda ? "Pause" : "Start";
                     animar: root.animar;
                     clic => {
+                        teclas.focus();
                         root.pomodoro-clic();
                     }
                 }
                 Accion {
-                    x: 188px;
-                    y: 94px;
-                    width: 164px;
+                    x: 131px;
+                    y: 134px;
+                    width: 106px;
+                    icono: root.pomodoro-pausa ? "\u{e425}" : "\u{efef}";
+                    nombre: root.pomodoro-pausa ? "Start focus" : "Start break";
+                    animar: root.animar;
+                    clic => {
+                        teclas.focus();
+                        root.pomodoro-pasar();
+                    }
+                }
+                Accion {
+                    x: 246px;
+                    y: 134px;
+                    width: 106px;
                     icono: "\u{f053}";
                     nombre: "Reset";
                     animar: root.animar;
                     clic => {
+                        teclas.focus();
                         root.pomodoro-reiniciar();
                     }
                 }

@@ -93,7 +93,7 @@ pub const UTILES: [(Widget, f32); 5] = [
     ),
     (
         w("timer", "\u{e425}", "Timer", "Focus time and breaks"),
-        180.0,
+        220.0,
     ),
     (
         w(
@@ -413,16 +413,16 @@ mod tests {
         let todas = v("atajos despierta timer capturas");
         let y = |s: &[SitioWidget]| s.iter().map(|s| s.y).collect::<Vec<_>>();
         let (s, ancho, alto) = utiles(&todas, 1000.0);
-        assert_eq!(y(&s), [138.0, 274.0, 360.0, 552.0, 0.0]);
-        assert_eq!((ancho, alto), (400.0, 710.0));
+        assert_eq!(y(&s), [138.0, 274.0, 360.0, 592.0, 0.0]);
+        assert_eq!((ancho, alto), (400.0, 750.0));
         let (s, _, alto) = utiles(&v("capturas atajos capturas nada"), 1000.0);
         assert_eq!((s[3].y, s[0].y, alto), (138.0, 292.0, 432.0));
         assert_eq!(utiles(&[], 1000.0).2, 142.0);
         // Con los pendientes no entra en una pantalla baja: dos columnas
         let todas = v("atajos pendientes despierta timer capturas");
-        assert_eq!(utiles(&todas, 1000.0).2, 970.0);
+        assert_eq!(utiles(&todas, 1011.0).2, 1010.0);
         let (s, ancho, alto) = utiles(&todas, 700.0);
-        assert_eq!((ancho, alto), (780.0, 574.0));
+        assert_eq!((ancho, alto), (780.0, 614.0));
         assert_eq!((s[0].x, s[4].x, s[1].x, s[2].x), (16.0, 16.0, 396.0, 396.0));
         // La de ahora es la mas alta de las dos columnas: tiene que entrar siempre (tamano.rs, POPUPS)
         assert!(alto <= 710.0);
