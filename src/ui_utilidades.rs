@@ -280,10 +280,13 @@ impl Utilidades {
         let parte = if t.pausa { "Break" } else { "Focus" };
         let empezado = t.pausa || t.anda() || avance > 0.0;
         p.set_pomodoro_anda(t.anda());
+        p.set_pomodoro_pausa(t.pausa);
         p.set_pomodoro_titulo(if empezado { parte } else { "Timer" }.into());
         p.set_pomodoro_parte(parte.into());
         p.set_pomodoro_reloj(pomodoro::reloj(t.resta(ahora)).into());
         p.set_pomodoro_avance(avance);
+        p.set_pomodoro_foco(t.minutos(false) as i32);
+        p.set_pomodoro_descanso(t.minutos(true) as i32);
     }
 
     fn cambiar_pomodoro(self: &Rc<Self>, p: Pomodoro) {
@@ -309,11 +312,14 @@ impl Utilidades {
         if p.seguir(ahora()) {
             self.pomodoro.set(p);
             estado::cambiar(|e| e.pomodoro = Some(p));
-            let n = pomodoro::minutos(p.pausa);
+            let n = match p.minutos(p.pausa) {
+                1 => "1 minute".to_string(),
+                n => format!("{n} minutes"),
+            };
             let (titulo, mensaje) = if p.pausa {
-                ("Break time!", format!("{n} minutes to breathe"))
+                ("Break time!", format!("{n} to breathe"))
             } else {
-                ("Back to it", format!("{n} minutes of focus"))
+                ("Back to it", format!("{n} of focus"))
             };
             avisar("\u{e425}", titulo, &mensaje, Tipo::Pedido);
         }
@@ -442,7 +448,19 @@ pub fn armar(
         yo.cambiar_pomodoro(p);
     });
     let yo = u.clone();
-    p.on_pomodoro_reiniciar(move || yo.cambiar_pomodoro(Pomodoro::default()));
+    p.on_pomodoro_reiniciar(move || yo.cambiar_pomodoro(yo.pomodoro.get().de_cero()));
+    let yo = u.clone();
+    p.on_pomodoro_pasar(move || {
+        let mut p = yo.pomodoro.get();
+        p.pasar(ahora());
+        yo.cambiar_pomodoro(p);
+    });
+    let yo = u.clone();
+    p.on_pomodoro_minutos(move |pausa, n| {
+        let mut p = yo.pomodoro.get();
+        p.poner_minutos(pausa, n.into(), ahora());
+        yo.cambiar_pomodoro(p);
+    });
     let yo = u.clone();
     p.on_captura(move |i| yo.capturar(i));
     u.acomodar(0);
