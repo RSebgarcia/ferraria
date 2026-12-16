@@ -1,5 +1,6 @@
 // La tarjeta de pendientes (CAE-102): la lista, y abajo donde se anota. Con una hora, ademas avisa.
 import { TintaMini } from "panel-mini.slint";
+import { Toque } from "ayuda.slint";
 import { Simbolo, Linea } from "panel-tablero.slint";
 
 export struct PendienteFila { id: int, texto: string, hora: string, vencido: bool, hecho: bool }
@@ -25,7 +26,8 @@ component Redondo inherits Rectangle {
         font-size: 20px;
         color: prendido ? TintaMini.sobre-primario : TintaMini.sobre-realce;
     }
-    toque := TouchArea {
+    toque := Toque {
+        ayuda: nombre;
         mouse-cursor: pointer;
         clicked => { root.clic(); }
     }
@@ -172,7 +174,8 @@ export component TarjetaPendientes inherits Rectangle {
                     font-size: 17px;
                     color: quitar.has-hover ? TintaMini.error : TintaMini.texto-suave;
                 }
-                quitar := TouchArea {
+                quitar := Toque {
+                    ayuda: "Delete";
                     x: parent.width - 34px;
                     width: 28px;
                     height: 28px;

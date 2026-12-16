@@ -1,6 +1,7 @@
 // La barra lateral de cada monitor (CAE-3), con las medidas y los colores de la de Stellaria (CAE-50).
 // Como alla, las partes van en una columna y "|" las separa en arriba y abajo. Cuales van y en que
 // orden lo elige [barra] de ferraria.toml.
+import { Toque } from "ayuda.slint";
 
 // Un espacio de trabajo en la barra. estado: 0 vacio, 1 con ventanas,
 // 2 el que se ve en este monitor (que tiene el foco), 3 el que se ve aca pero el foco esta en otro monitor.
@@ -304,7 +305,9 @@ export component Barra inherits Window {
                                     : p.estado == 1 ? texto-suave : contorno;
                                 animate background { duration: 200ms; }
                             }
-                            toque := TouchArea {
+                            toque := Toque {
+                                ayuda: "Workspace " + p.nombre;
+                                costado: true;
                                 mouse-cursor: pointer;
                                 clicked => {
                                     root.ir(p.nombre);

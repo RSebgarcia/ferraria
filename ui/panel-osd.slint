@@ -1,6 +1,7 @@
 // El panel de volumen, microfono y brillo (CAE-56), el "OSD" de Stellaria: deslizadores verticales que salen
 // del borde derecho. Se arrastran o se mueven con la rueda.
 import { Cajon } from "cajon.slint";
+import { Toque } from "ayuda.slint";
 import { TintaMini } from "panel-mini.slint";
 
 component Vertical inherits Rectangle {
@@ -44,7 +45,9 @@ component Vertical inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    toque := TouchArea {
+    toque := Toque {
+        ayuda: nombre;
+        costado: true;
         mouse-cursor: pointer;
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
