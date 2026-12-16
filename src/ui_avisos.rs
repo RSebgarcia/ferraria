@@ -22,6 +22,7 @@ const MAXIMO: usize = 4;
 const ANCHO_ISLA: f32 = 412.0;
 const ALTO_CANCION: f32 = 152.0;
 const ALTO_AVISO: f32 = 92.0;
+const ALTO_LLAMADA: f32 = 104.0;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tipo {
@@ -49,9 +50,22 @@ pub fn avisar(icono: &'static str, titulo: &str, mensaje: &str, tipo: Tipo) {
     let (titulo, mensaje) = (titulo.to_string(), mensaje.to_string());
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(p) = PILA.with_borrow(|p| p.clone()) {
-            p.mostrar(icono, titulo, mensaje, tipo);
+            p.mostrar(icono, titulo, mensaje, tipo, |_| Image::default());
         }
     });
+}
+
+/// Una notita: con la foto de quien la manda, que se pide del lado que haga falta en pixeles.
+pub fn avisar_de(titulo: &str, mensaje: &str, foto: impl Fn(u32) -> Image) {
+    if let Some(p) = PILA.with_borrow(|p| p.clone()) {
+        p.mostrar(
+            "\u{e0cb}",
+            titulo.into(),
+            mensaje.into(),
+            Tipo::Pedido,
+            foto,
+        );
+    }
 }
 
 /// El monitor del mouse, si no hay un juego o un video tapandolo entero.
@@ -77,7 +91,14 @@ struct Pila {
 }
 
 impl Pila {
-    fn mostrar(self: &Rc<Self>, icono: &'static str, titulo: String, mensaje: String, tipo: Tipo) {
+    fn mostrar(
+        self: &Rc<Self>,
+        icono: &'static str,
+        titulo: String,
+        mensaje: String,
+        tipo: Tipo,
+        foto: impl Fn(u32) -> Image,
+    ) {
         let otro =
             || (self.mons.iter().copied()).find(|m| tipo == Tipo::Pedido && !monitores::tapado(m));
         let Some(m) = monitor_libre(&self.mons).or_else(otro) else {
@@ -102,6 +123,7 @@ impl Pila {
             mensaje: mensaje.into(),
             alerta: matches!(tipo, Tipo::Alerta | Tipo::Urgente),
             sale: false,
+            foto: foto((40.0 * m.escala) as u32),
         });
         let quedan = self.modelo.iter().filter(|t| !t.sale);
         let quedan: Vec<i32> = quedan.map(|t| t.id).collect();
@@ -145,15 +167,15 @@ struct Isla {
 }
 
 impl Isla {
-    /// `modo` es "cancion" o "aviso"; lo que muestra ya esta puesto.
-    fn abrir(self: &Rc<Self>, modo: &str, alto: f32) {
-        // Salen del mismo lugar: con el tablero abierto se taparian
-        if ui_tablero::abierto() {
-            return;
+    /// `modo` es "cancion", "aviso" o "llamada"; lo que muestra ya esta puesto. Da la escala del monitor donde salio.
+    fn abrir(self: &Rc<Self>, modo: &str, alto: f32) -> Option<f32> {
+        let llamada = modo == "llamada";
+        // Salen del mismo lugar: con el tablero abierto se taparian. Una llamada si va encima, y nada la saca
+        if !llamada && (ui_tablero::abierto() || self.llaman()) {
+            return None;
         }
-        let Some(m) = monitor_libre(&self.mons) else {
-            return;
-        };
+        let otro = || (self.mons.iter().copied()).find(|m| llamada && !monitores::tapado(m));
+        let m = monitor_libre(&self.mons).or_else(otro)?;
         let (p, k) = (&self.panel, m.escala);
         p.set_modo(modo.into());
         let ancho = ANCHO_ISLA + 2.0 * self.radio;
@@ -166,8 +188,17 @@ impl Isla {
             m.y + (self.borde * k) as i32,
         ));
         monitores::mostrar(ISLA, true);
+        if llamada {
+            monitores::al_frente(ISLA);
+        }
         p.set_abierto(true);
         self.cerrar_en(4000);
+        Some(k)
+    }
+
+    /// Hay una llamada a la vista, o lo que contestaron.
+    fn llaman(&self) -> bool {
+        self.panel.get_abierto() && self.panel.get_modo() == "llamada"
     }
 
     fn cerrar_en(self: &Rc<Self>, ms: u64) {
@@ -188,7 +219,8 @@ impl Isla {
 
     /// Con el mouse encima no se va.
     fn encima(self: &Rc<Self>, v: bool) {
-        if !self.panel.get_abierto() {
+        // Una llamada dura lo suyo, pase lo que pase con el mouse
+        if !self.panel.get_abierto() || self.llaman() {
             return;
         }
         if v {
@@ -230,6 +262,42 @@ fn con_la_isla(f: impl FnOnce(Rc<Isla>) + Send + 'static) {
             f(i);
         }
     });
+}
+
+// --- Las llamadas de las notitas (CAE-110): las maneja ui_notas, desde el hilo de las ventanas ---
+
+/// `entra`: con las respuestas sugeridas; si no, la que se hace desde aca. false = no hay donde mostrarla.
+pub fn llamada(entra: bool, nombre: &str, texto: &str, foto: impl Fn(u32) -> Image) -> bool {
+    let Some(i) = LA_ISLA.with_borrow(|i| i.clone()) else {
+        return false;
+    };
+    let p = &i.panel;
+    p.set_llamada_estado(if entra { 0 } else { 1 });
+    p.set_llamada_nombre(nombre.into());
+    p.set_llamada_texto(texto.into());
+    let Some(k) = i.abrir("llamada", ALTO_LLAMADA) else {
+        return false;
+    };
+    p.set_llamada_foto(foto((60.0 * k) as u32));
+    i.espera.stop();
+    true
+}
+
+/// Como termino la que se hizo, y si fue porque contestaron. false = ya no estaba a la vista.
+pub fn llamada_dice(texto: &str, contesto: bool) -> bool {
+    let Some(i) = LA_ISLA.with_borrow(|i| i.clone()).filter(|i| i.llaman()) else {
+        return false;
+    };
+    i.panel.set_llamada_estado(if contesto { 2 } else { 3 });
+    i.panel.set_llamada_texto(texto.into());
+    i.cerrar_en(5000);
+    true
+}
+
+pub fn llamada_fin() {
+    if let Some(i) = LA_ISLA.with_borrow(|i| i.clone()).filter(|i| i.llaman()) {
+        i.cerrar();
+    }
 }
 
 /// Crea las dos ventanas y arranca lo que las llena. `cambio` avisa, en el hilo de las ventanas, que las
@@ -278,6 +346,7 @@ pub fn armar(
     });
     let i = isla.clone();
     isla.panel.on_encima(move |v| i.encima(v));
+    isla.panel.on_contestar(crate::ui_notas::contestar);
     LA_ISLA.set(Some(isla));
 
     avisos::arrancar(

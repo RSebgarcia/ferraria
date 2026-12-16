@@ -1208,6 +1208,8 @@ impl Ventana {
             "al_azar" => ui_lanzador::fondo_al_azar(),
             "notas_mostrar" => ui_notas::mostrar_codigo(),
             "notas_soltar" => ui_notas::soltar(),
+            "notas_foto" => ui_notas::elegir_foto(),
+            "notas_foto_windows" => ui_notas::poner_foto(String::new()),
             "carpeta" => sistema::abrir(&config::expandir(&ajustes::otros().fondos)),
             "archivo" => {
                 sistema::abrir(&config::carpeta().join("ferraria.toml").to_string_lossy());
@@ -1297,6 +1299,28 @@ fn notitas() -> Vec<FilaAjuste> {
                 "Unpair",
             );
             v.push(apodo);
+            v.push(boton(
+                "notas_foto",
+                "\u{e7fd}",
+                "Your picture",
+                "What the other person sees. Without one, it is your Windows picture",
+                ("\u{e413}", "Choose"),
+            ));
+            if ui_notas::foto_elegida() {
+                v.push(boton(
+                    "notas_foto_windows",
+                    "\u{e853}",
+                    "You chose your own picture",
+                    "You can go back to the one of your Windows account",
+                    ("\u{e5d5}", "Use that one"),
+                ));
+            }
+            v.push(llave(
+                "sonido_notas",
+                "\u{e7f7}",
+                "Sounds",
+                "When a note arrives or the other person calls. Silent in a meeting",
+            ));
             v
         }
     }

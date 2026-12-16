@@ -1,14 +1,22 @@
 //! Las notitas (CAE-97) en la interfaz: une el cuaderno y la conexion con la tarjeta del tablero, la barra, los avisos
 //! y los ajustes. Sin otra PC emparejada no corre nada.
 
+use crate::ajustes::{si, Opcion};
 use crate::notas::{Ahora, Cambio, Cuaderno};
 use crate::notas_red::{self as red, Enlace};
-use crate::ui_avisos::{avisar, Tipo};
-use crate::{avisos, config, notas, ui_ajustes, ui_tablero, Barra, NotaTablero};
-use std::cell::RefCell;
+use crate::ui_avisos::{self, avisar, avisar_de, Tipo};
+use crate::{
+    avisos, campanita, config, equipo, notas, retrato, ui_ajustes, ui_tablero, Barra, NotaTablero,
+};
+use slint::Image;
+use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
 use windows_sys::Win32::Foundation::CloseHandle;
 use windows_sys::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+use windows_sys::Win32::UI::Controls::Dialogs::{
+    GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OPENFILENAMEW,
+};
 use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
 
 /// Cuantas muestra la charla.
@@ -18,6 +26,7 @@ static CUADERNO: OnceLock<Arc<Cuaderno>> = OnceLock::new();
 static ENLACE: Mutex<Option<Enlace>> = Mutex::new(None);
 
 thread_local! {
+    static SUENA: Cell<Llamada> = const { Cell::new(Llamada::Ninguna) };
     static BARRAS: RefCell<Vec<slint::Weak<Barra>>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -48,15 +57,19 @@ pub fn arrancar(barras: &[Barra]) {
     let ruta = config::carpeta().join("ferraria-notas.dat");
     let c = Arc::new(Cuaderno::abrir(ruta, |c| {
         let _ = slint::invoke_from_event_loop(move || {
-            if let Cambio::Llego(n) = c {
-                // Con el tablero a la vista ya se ve ahi; si no, el puntito de la barra queda hasta que se abra
-                if !avisos::no_molestar() && !ui_tablero::en_inicio() {
-                    let otro = CUADERNO
-                        .get()
-                        .map(|c| c.ver().nombre().to_string())
-                        .unwrap_or_default();
-                    avisar("\u{e0cb}", &otro, &n.texto, Tipo::Pedido);
+            match c {
+                Cambio::Llego(n) => {
+                    // Con el tablero a la vista ya se ve ahi; si no, el puntito de la barra queda hasta que se abra
+                    if !avisos::no_molestar() && !ui_tablero::en_inicio() {
+                        avisar_de(&nombre(), &n.texto, |l| foto(false, l));
+                    }
+                    if con_sonido() {
+                        campanita::mensaje();
+                    }
                 }
+                Cambio::Llaman => llaman(),
+                Cambio::Contesto(n) => contestaron(&n.texto),
+                Cambio::Otro => {}
             }
             repintar();
         });
@@ -74,6 +87,9 @@ fn conectar() {
     // Primero se suelta la de antes: usa el mismo puerto
     e.take();
     *e = Enlace::nuevo(c.clone(), &nombre, red::PUERTO, de_prueba());
+    if e.is_some() {
+        std::thread::spawn(cargar_mi_foto);
+    }
 }
 
 /// Probando, todo queda dentro de esta PC.
@@ -81,7 +97,14 @@ fn de_prueba() -> bool {
     std::env::var_os("FERRARIA_ENSAYO").is_some()
 }
 
+fn despertar() {
+    if let Some(e) = &*ENLACE.lock().unwrap_or_else(PoisonError::into_inner) {
+        e.despertar();
+    }
+}
+
 fn repintar() {
+    repasar_llamada();
     let v = ver();
     let nueva = v.as_ref().is_some_and(|v| v.sin_ver > 0);
     BARRAS.with_borrow(|b| {
@@ -133,9 +156,195 @@ pub fn escribir(texto: &str) {
     if !c.escribir(texto) {
         return avisar("\u{e0cb}", "Note not saved", texto, Tipo::Urgente);
     }
-    if let Some(e) = &*ENLACE.lock().unwrap_or_else(PoisonError::into_inner) {
-        e.despertar();
+    despertar();
+}
+
+fn nombre() -> String {
+    (CUADERNO.get().map(|c| c.ver().nombre().to_string())).unwrap_or_default()
+}
+
+/// Ni con No molestar, ni en una reunion: se escucharia del otro lado.
+fn con_sonido() -> bool {
+    let reunido = CUADERNO.get().is_some_and(|c| c.ahora().yo_reunido);
+    si(Opcion::SonidoNotas) && !avisos::no_molestar() && !reunido
+}
+
+// --- Las fotos (CAE-110) ---
+
+/// La propia o la de la otra persona, redonda y de ese lado en pixeles; vacia si no tiene.
+pub fn foto(mia: bool, lado: u32) -> Image {
+    let Some(c) = CUADERNO.get() else {
+        return Image::default();
+    };
+    let f = if mia { c.mi_foto() } else { c.ver().foto };
+    retrato::redonda(mia, &f, lado)
+}
+
+pub fn foto_elegida() -> bool {
+    CUADERNO.get().is_some_and(|c| !c.ver().mi_foto.is_empty())
+}
+
+/// La que se eligio o, si no, la de Windows; y se la manda a la otra PC.
+fn cargar_mi_foto() {
+    let Some(c) = CUADERNO.get() else { return };
+    let mut f = c.ver().mi_foto;
+    if f.is_empty() {
+        let de_windows = || retrato::de_archivo(equipo::ruta_foto()?.as_ref());
+        f = de_windows().unwrap_or_default();
     }
+    c.poner_mi_foto(f);
+    despertar();
+}
+
+/// Vacia = la de Windows.
+pub fn poner_foto(f: String) {
+    let Some(c) = CUADERNO.get() else { return };
+    if c.cambiar(|l| l.mi_foto = f).is_none() {
+        let m = "Could not save the picture";
+        return avisar("\u{e7fd}", "Your picture", m, Tipo::Urgente);
+    }
+    std::thread::spawn(cargar_mi_foto);
+}
+
+/// Pregunta que archivo. Windows muestra su ventana de abrir, en un hilo aparte.
+pub fn elegir_foto() {
+    std::thread::spawn(|| {
+        let Some(ruta) = preguntar_archivo() else {
+            return;
+        };
+        match retrato::de_archivo(ruta.as_ref()) {
+            Some(f) => poner_foto(f),
+            None => {
+                let m = "That file is not a picture Ferraria can read";
+                avisar("\u{e7fd}", "Your picture", m, Tipo::Urgente);
+            }
+        }
+    });
+}
+
+fn preguntar_archivo() -> Option<String> {
+    let ancho = |t: &str| t.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let filtro = ancho("Pictures\0*.jpg;*.jpeg;*.png;*.gif\0");
+    let titulo = ancho("Choose your picture");
+    let mut ruta = [0u16; 1024];
+    unsafe {
+        let mut o: OPENFILENAMEW = std::mem::zeroed();
+        o.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+        o.lpstrFilter = filtro.as_ptr();
+        o.lpstrTitle = titulo.as_ptr();
+        o.lpstrFile = ruta.as_mut_ptr();
+        o.nMaxFile = ruta.len() as u32;
+        o.Flags = OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+        if GetOpenFileNameW(&mut o) == 0 {
+            return None;
+        }
+    }
+    let n = ruta.iter().position(|c| *c == 0)?;
+    Some(String::from_utf16_lossy(&ruta[..n]))
+}
+
+// --- "Are you there?" (CAE-110): una nota que entra como una llamada ---
+
+const PREGUNTA: &str = "Are you there?";
+/// Cuanto suena. La que entra espera un poco mas: la corta la otra PC.
+const DURA: Duration = Duration::from_secs(30);
+const DURA_ALLA: Duration = Duration::from_secs(35);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Llamada {
+    Ninguna,
+    Entra,
+    Sale,
+}
+
+/// Pasado ese tiempo, si sigue la misma, se corta.
+fn cortar_en(d: Duration, cual: fn(&mut Ahora) -> &mut Option<u64>) {
+    let Some(c) = CUADERNO.get() else { return };
+    let id = *cual(&mut c.ahora());
+    slint::Timer::single_shot(d, move || {
+        c.poner_ahora(|a| {
+            if *cual(a) == id {
+                *cual(a) = None;
+            }
+        });
+        despertar();
+    });
+}
+
+pub fn llamar() {
+    let Some(c) = CUADERNO.get() else { return };
+    if SUENA.get() != Llamada::Ninguna {
+        return;
+    }
+    let otro = nombre();
+    if !c.llamar(PREGUNTA) {
+        let m = "That PC is not there right now";
+        return avisar("\u{e0b0}", &otro, m, Tipo::Pedido);
+    }
+    despertar();
+    ui_tablero::irse();
+    SUENA.set(Llamada::Sale);
+    ui_avisos::llamada(false, &otro, PREGUNTA, |l| foto(false, l));
+    cortar_en(DURA, |a| &mut a.llamo);
+}
+
+fn llaman() {
+    let Some(c) = CUADERNO.get() else { return };
+    let se_ve =
+        !avisos::no_molestar() && ui_avisos::llamada(true, &nombre(), PREGUNTA, |l| foto(false, l));
+    if !se_ve {
+        // Queda como una nota sin ver
+        return c.poner_ahora(|a| a.me_llaman = None);
+    }
+    SUENA.set(Llamada::Entra);
+    if con_sonido() {
+        campanita::llamada();
+    }
+    cortar_en(DURA_ALLA, |a| &mut a.me_llaman);
+}
+
+fn contestaron(texto: &str) {
+    SUENA.set(Llamada::Ninguna);
+    if !ui_avisos::llamada_dice(texto, true) {
+        avisar_de(&nombre(), texto, |l| foto(false, l));
+    }
+    if con_sonido() {
+        campanita::mensaje();
+    }
+}
+
+/// Los botones de la llamada: en la que entra, si o no; en la que sale, cortar.
+pub fn contestar(si: bool) {
+    let Some(c) = CUADERNO.get() else { return };
+    let cual = SUENA.replace(Llamada::Ninguna);
+    campanita::callar();
+    ui_avisos::llamada_fin();
+    match cual {
+        Llamada::Entra => {
+            c.contestar(if si { "Yes" } else { "No" });
+        }
+        Llamada::Sale => c.poner_ahora(|a| a.llamo = None),
+        Llamada::Ninguna => {}
+    }
+    despertar();
+}
+
+/// Si la llamada se corto sola o del otro lado, deja de sonar.
+fn repasar_llamada() {
+    let Some(a) = CUADERNO.get().map(|c| c.ahora()) else {
+        return;
+    };
+    match SUENA.get() {
+        Llamada::Entra if a.me_llaman.is_none() => {
+            campanita::callar();
+            ui_avisos::llamada_fin();
+        }
+        Llamada::Sale if a.llamo.is_none() => {
+            ui_avisos::llamada_dice("No answer", false);
+        }
+        _ => return,
+    }
+    SUENA.set(Llamada::Ninguna);
 }
 
 // --- En una reunion o libre (CAE-99) ---
@@ -188,9 +397,7 @@ pub fn alternar_reunido() {
 fn poner_reunido(f: impl FnOnce(bool) -> bool) {
     let Some(c) = CUADERNO.get() else { return };
     c.poner_ahora(|a| a.yo_reunido = f(a.yo_reunido));
-    if let Some(e) = &*ENLACE.lock().unwrap_or_else(PoisonError::into_inner) {
-        e.despertar();
-    }
+    despertar();
 }
 
 // --- Emparejar, desde los ajustes ---
@@ -249,6 +456,7 @@ fn emparejar(codigo: String, escucha: bool) -> bool {
         l.escucha = escucha;
         l.codigo = if escucha { codigo } else { String::new() };
         l.otro.clear();
+        l.foto.clear();
     });
     if ok.is_none() {
         avisar(
@@ -270,6 +478,7 @@ pub fn soltar() {
         l.clave = None;
         l.codigo.clear();
         l.otro.clear();
+        l.foto.clear();
     });
     conectar();
     repintar();

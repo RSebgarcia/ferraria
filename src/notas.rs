@@ -36,6 +36,10 @@ pub struct Libreta {
     pub otro: String,
     /// Como le decimos aca, si no es ese
     pub apodo: String,
+    /// Las fotos (CAE-110), como las arma `retrato`: la de la otra persona, y la que se eligio aca (vacia = la de
+    /// Windows)
+    pub foto: String,
+    pub mi_foto: String,
     pub notas: Vec<Nota>,
 }
 
@@ -50,6 +54,10 @@ impl Libreta {
 
 pub enum Cambio {
     Llego(Nota),
+    /// La otra PC pregunta si hay alguien, como una llamada (CAE-110)
+    Llaman,
+    /// Contesto a la llamada de aca
+    Contesto(Nota),
     Otro,
 }
 
@@ -61,10 +69,15 @@ pub struct Ahora {
     /// Quien usa cada PC esta en una reunion (CAE-99)
     pub otro_reunido: bool,
     pub yo_reunido: bool,
+    /// La nota con que se esta llamando, desde aca y desde alla (CAE-110)
+    pub llamo: Option<u64>,
+    pub me_llaman: Option<u64>,
 }
 
 pub struct Cuaderno {
     datos: Mutex<(Libreta, Ahora)>,
+    /// La foto que ve la otra PC
+    mi_foto: Mutex<String>,
     ruta: PathBuf,
     al_cambiar: Box<dyn Fn(Cambio) + Send + Sync>,
 }
@@ -83,6 +96,7 @@ impl Cuaderno {
         };
         Self {
             datos: Mutex::new((l, Ahora::default())),
+            mi_foto: Mutex::default(),
             ruta,
             al_cambiar: Box::new(al_cambiar),
         }
@@ -104,6 +118,7 @@ impl Cuaderno {
         self.poner_ahora(|a| {
             a.conectada = si;
             a.otro_reunido = false;
+            (a.llamo, a.me_llaman) = (None, None);
         });
     }
 
@@ -149,12 +164,16 @@ impl Cuaderno {
 
     /// Anota una para la otra PC. Sale sola cuando se pueda.
     pub fn escribir(&self, texto: &str) -> bool {
+        self.anotar(u64::from_le_bytes(red::al_azar()), texto)
+    }
+
+    fn anotar(&self, id: u64, texto: &str) -> bool {
         let texto = limpiar(texto);
         if texto.is_empty() {
             return false;
         }
         let nota = Nota {
-            id: u64::from_le_bytes(red::al_azar()),
+            id,
             mia: true,
             texto,
             hora: crate::avisos::ahora(),
@@ -167,7 +186,7 @@ impl Cuaderno {
     }
 
     /// Llego una. Da true si quedo guardada (o ya estaba): recien ahi se le confirma a la otra PC.
-    pub fn recibir(&self, id: u64, texto: &str, hora: i64) -> bool {
+    pub fn recibir(&self, id: u64, texto: &str, hora: i64, llamada: bool) -> bool {
         if self.datos().0.notas.iter().any(|n| !n.mia && n.id == id) {
             return true;
         }
@@ -181,9 +200,69 @@ impl Cuaderno {
         };
         let ok = (self.cambiar(|l| agregar(&mut l.notas, nota.clone()))).is_some();
         if ok {
-            (self.al_cambiar)(Cambio::Llego(nota));
+            let mut d = self.datos();
+            // Cualquier mensaje que llegue mientras se llama ya es una respuesta
+            let llamaba = d.1.llamo.take().is_some();
+            if llamada {
+                d.1.me_llaman = Some(id);
+            }
+            drop(d);
+            (self.al_cambiar)(match llamada {
+                true => Cambio::Llaman,
+                false if llamaba => Cambio::Contesto(nota),
+                false => Cambio::Llego(nota),
+            });
         }
         ok
+    }
+
+    // --- "Are you there?" (CAE-110) ---
+
+    /// Llama a la otra PC: es una nota comun, que ademas suena. false = no esta del otro lado.
+    pub fn llamar(&self, texto: &str) -> bool {
+        if !self.ahora().conectada {
+            return false;
+        }
+        // Primero se marca: la nota puede salir apenas se anota
+        let id = u64::from_le_bytes(red::al_azar());
+        self.poner_ahora(|a| a.llamo = Some(id));
+        let ok = self.anotar(id, texto);
+        if !ok {
+            self.poner_ahora(|a| a.llamo = None);
+        }
+        ok
+    }
+
+    /// Contesta la llamada que esta sonando; la pregunta ya se vio.
+    pub fn contestar(&self, texto: &str) -> bool {
+        let Some(id) = self.datos().1.me_llaman.take() else {
+            return false;
+        };
+        self.cambiar(|l| {
+            for n in l.notas.iter_mut().filter(|n| !n.mia && n.id == id) {
+                n.vista = true;
+            }
+        });
+        self.escribir(texto)
+    }
+
+    pub fn mi_foto(&self) -> String {
+        let f = self.mi_foto.lock();
+        f.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub fn poner_mi_foto(&self, f: String) {
+        *(self.mi_foto.lock()).unwrap_or_else(PoisonError::into_inner) = f;
+        (self.al_cambiar)(Cambio::Otro);
+    }
+
+    /// La que mando la otra PC; vacia = no tiene.
+    pub fn recibir_foto(&self, f: String) {
+        if self.datos().0.foto == f || !crate::retrato::sirve(&f) {
+            return;
+        }
+        self.cambiar(|l| l.foto = f);
+        (self.al_cambiar)(Cambio::Otro);
     }
 
     pub fn entregada(&self, id: u64) {

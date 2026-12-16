@@ -166,6 +166,8 @@ pub struct Avisos {
     /// Avisar los cambios de audio, teclado y cargador.
     pub sistema: bool,
     pub bateria: bool,
+    /// Que suenen las notitas al llegar, y las llamadas (CAE-110).
+    pub sonido_notas: bool,
 }
 
 impl Default for Avisos {
@@ -175,6 +177,7 @@ impl Default for Avisos {
             confirmaciones: true,
             sistema: true,
             bateria: true,
+            sonido_notas: true,
         }
     }
 }
@@ -332,6 +335,12 @@ pub fn carpeta() -> PathBuf {
 }
 
 fn buscar() -> Option<PathBuf> {
+    // Para probar sin tocar lo de verdad: FERRARIA_ENSAYO puede ser una carpeta con su propio ferraria.toml
+    let ensayo =
+        std::env::var_os("FERRARIA_ENSAYO").map(|c| PathBuf::from(c).join("ferraria.toml"));
+    if let Some(t) = ensayo.filter(|t| t.is_file()) {
+        return Some(t);
+    }
     let exe = std::env::current_exe().ok()?;
     exe.ancestors()
         .skip(1)

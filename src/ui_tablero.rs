@@ -362,6 +362,19 @@ impl Tablero {
         p.set_nota_ultima(texto.into());
         p.set_nota_hace(hace.into());
         p.set_notas(ModelRc::new(VecModel::from(v.notas)));
+        let k = p.window().scale_factor();
+        p.set_nota_retrato(ui_notas::foto(false, (22.0 * k) as u32));
+        p.set_nota_retrato_charla(ui_notas::foto(false, (28.0 * k) as u32));
+        self.mi_foto();
+    }
+
+    /// La que se eligio para las notitas (CAE-110), o la de Windows.
+    fn mi_foto(&self) {
+        let p = &self.panel;
+        let f = ui_notas::foto(true, (66.0 * p.window().scale_factor()) as u32);
+        if f.size().width > 0 {
+            p.set_foto(f);
+        }
     }
 
     /// Abre o cierra la charla. Para escribir hace falta el teclado, aunque el tablero se haya abierto con el mouse;
@@ -426,6 +439,7 @@ impl Tablero {
         p.set_cpu_modelo(f.cpu.into());
         p.set_gpu_modelo(f.gpu.into());
         p.set_foto(f.foto.map(Image::from_rgba8).unwrap_or_default());
+        self.mi_foto();
     }
 
     // --- Rendimiento ---
@@ -620,6 +634,13 @@ pub fn en_inicio() -> bool {
         && tablero().is_some_and(|t| t.panel.get_abierto() && t.panel.get_pestana() == INICIO)
 }
 
+/// Deja lugar a otra cosa.
+pub fn irse() {
+    if let Some(t) = tablero().filter(|t| t.panel.get_abierto()) {
+        t.cerrar();
+    }
+}
+
 /// Cambio que widgets se ven, o su orden (CAE-96).
 pub fn repasar_widgets() {
     if let Some(t) = tablero() {
@@ -742,6 +763,7 @@ pub fn armar(
     t.panel.on_abrir_charla(move |si| yo.charla(si));
     t.panel.on_alternar_reunido(ui_notas::alternar_reunido);
     t.panel.on_escribir_nota(|t| ui_notas::escribir(&t));
+    t.panel.on_llamar(ui_notas::llamar);
     let yo = t.clone();
     t.panel
         .on_control(move |que| yo.pedir(Pedido::de_boton(&que)));

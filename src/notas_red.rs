@@ -24,7 +24,10 @@ use windows_sys::Win32::Security::Cryptography::{
 
 pub const PUERTO: u16 = 47630;
 /// Un mensaje nunca es mas grande que esto, cifrado.
-const TOPE: usize = 16 * 1024;
+const TOPE: usize = 64 * 1024;
+/// Lo que entiende esta version. La 1 suma la foto y colgar (CAE-110); a una anterior no se le mandan, porque
+/// cortaria la conexion.
+const VERSION: u8 = 1;
 /// Cada cuanto se dice "sigo aca", y cuanto se espera sin oir nada antes de dar por ida a la otra PC.
 const LATIDO: Duration = Duration::from_secs(15);
 const SILENCIO: Duration = Duration::from_secs(40);
@@ -191,11 +194,16 @@ fn en_windows(b: &[u8], tapar: bool) -> Option<Vec<u8>> {
 enum Mensaje {
     Hola {
         nombre: String,
+        #[serde(default)]
+        version: u8,
     },
     Nota {
         id: u64,
         texto: String,
         hora: i64,
+        /// Suena como una llamada (CAE-110)
+        #[serde(default)]
+        llamada: bool,
     },
     Recibida {
         id: u64,
@@ -205,6 +213,14 @@ enum Mensaje {
         reunido: bool,
     },
     Latido,
+    /// La foto de perfil, como la arma `retrato`. Vacia = no tiene
+    Foto {
+        foto: String,
+    },
+    /// Esa llamada ya no suena: se corto o se contesto
+    Colgar {
+        id: u64,
+    },
 }
 
 /// Un sentido de la conexion. A cada mensaje se le junta quien lo manda, los dos numeros al azar y el turno.
@@ -420,7 +436,7 @@ impl Casa {
     fn charlar(self: &Arc<Self>, mut s: TcpStream) {
         let hola = self.saludar(&mut s);
         self.sin_presentar.fetch_sub(1, Ordering::Relaxed);
-        let Some((va, mut viene, otro)) = hola else {
+        let Some((va, mut viene, otro, version)) = hola else {
             return;
         };
         let (Ok(cable), Ok(mut sale)) = (s.try_clone(), s.try_clone()) else {
@@ -454,13 +470,18 @@ impl Casa {
 
         let yo = self.clone();
         let manda = std::thread::spawn(move || {
-            let _ = yo.mandar(va, &mut sale, rx);
+            let _ = yo.mandar(va, &mut sale, rx, version);
             let _ = sale.shutdown(Shutdown::Both);
         });
         while let Some(m) = viene.recibir(&mut s) {
             match m {
-                Mensaje::Nota { id, texto, hora } => {
-                    if self.cuaderno.recibir(id, &texto, hora) {
+                Mensaje::Nota {
+                    id,
+                    texto,
+                    hora,
+                    llamada,
+                } => {
+                    if self.cuaderno.recibir(id, &texto, hora, llamada) {
                         let _ = tx.send(Some(Mensaje::Recibida { id }));
                     }
                 }
@@ -468,6 +489,10 @@ impl Casa {
                 Mensaje::Estado { reunido } => {
                     self.cuaderno.poner_ahora(|a| a.otro_reunido = reunido)
                 }
+                Mensaje::Foto { foto } => self.cuaderno.recibir_foto(foto),
+                Mensaje::Colgar { id } => self.cuaderno.poner_ahora(|a| {
+                    a.me_llaman.take_if(|l| *l == id);
+                }),
                 Mensaje::Hola { .. } | Mensaje::Latido => {}
             }
         }
@@ -486,8 +511,8 @@ impl Casa {
         }
     }
 
-    /// Los numeros al azar y el nombre de cada uno. None = no tiene la clave.
-    fn saludar(&self, s: &mut TcpStream) -> Option<(Sentido, Sentido, String)> {
+    /// Los numeros al azar, el nombre y la version de cada uno. None = no tiene la clave.
+    fn saludar(&self, s: &mut TcpStream) -> Option<(Sentido, Sentido, String, u8)> {
         let plazo = Some(Duration::from_secs(5));
         s.set_read_timeout(plazo).ok()?;
         s.set_write_timeout(plazo).ok()?;
@@ -503,8 +528,9 @@ impl Casa {
         let mut va = Sentido::nuevo(self.clave, self.escucha, &e, &b);
         let mut viene = Sentido::nuevo(self.clave, !self.escucha, &e, &b);
         let nombre = self.nombre.clone();
-        va.mandar(s, &Mensaje::Hola { nombre })?;
-        let Mensaje::Hola { nombre } = viene.recibir(s)? else {
+        let version = VERSION;
+        va.mandar(s, &Mensaje::Hola { nombre, version })?;
+        let Mensaje::Hola { nombre, version } = viene.recibir(s)? else {
             return None;
         };
         let nombre: String = (nombre.chars())
@@ -515,7 +541,7 @@ impl Casa {
             "" => "The other PC",
             n => n,
         };
-        Some((va, viene, nombre.to_string()))
+        Some((va, viene, nombre.to_string(), version))
     }
 
     fn mandar(
@@ -523,20 +549,44 @@ impl Casa {
         mut va: Sentido,
         s: &mut TcpStream,
         rx: mpsc::Receiver<Option<Mensaje>>,
+        version: u8,
     ) -> Option<()> {
         // Cada una sale una vez por conexion; si no la confirman, sale de nuevo en la que sigue
         let mut salieron = HashSet::new();
         let mut dicho = false;
+        let (mut foto_dicha, mut sonando) = (None, None);
         loop {
-            let reunido = self.cuaderno.ahora().yo_reunido;
+            let ahora = self.cuaderno.ahora();
+            let reunido = ahora.yo_reunido;
             if reunido != dicho {
                 dicho = reunido;
                 va.mandar(s, &Mensaje::Estado { reunido })?;
             }
+            if version >= 1 {
+                if let Some(id) = sonando.take_if(|id| ahora.llamo != Some(*id)) {
+                    va.mandar(s, &Mensaje::Colgar { id })?;
+                }
+                let foto = self.cuaderno.mi_foto();
+                if foto_dicha.as_ref() != Some(&foto) {
+                    foto_dicha = Some(foto.clone());
+                    va.mandar(s, &Mensaje::Foto { foto })?;
+                }
+            }
             for n in self.cuaderno.pendientes() {
                 if salieron.insert(n.id) {
                     let (id, texto, hora) = (n.id, n.texto, n.hora);
-                    va.mandar(s, &Mensaje::Nota { id, texto, hora })?;
+                    // Se pregunta de nuevo: se pudo llamar despues de la vuelta anterior
+                    let llamada = self.cuaderno.ahora().llamo == Some(id);
+                    if llamada {
+                        sonando = Some(id);
+                    }
+                    let m = Mensaje::Nota {
+                        id,
+                        texto,
+                        hora,
+                        llamada,
+                    };
+                    va.mandar(s, &m)?;
                 }
             }
             match rx.recv_timeout(LATIDO) {
@@ -673,6 +723,82 @@ mod tests {
         assert!(b.ahora().otro_reunido);
     }
 
+    /// CAE-110
+    #[test]
+    fn la_foto_y_la_llamada() {
+        let codigo = codigo_nuevo();
+        let (a, b) = (pc("ana", true, &codigo), pc("beto", false, &codigo));
+        assert!(!a.llamar("estas?"), "no hay nadie del otro lado");
+        let foto = std::env::temp_dir().join(format!("{}.png", codigo_nuevo()));
+        image::RgbImage::from_pixel(300, 200, image::Rgb([200, 40, 40]))
+            .save(&foto)
+            .unwrap();
+        let foto = crate::retrato::de_archivo(&foto).unwrap();
+        a.poner_mi_foto(foto.clone());
+        let ea = Enlace::nuevo(a.clone(), "Ana", 47633, true).unwrap();
+        let eb = Enlace::nuevo(b.clone(), "Beto", 47633, true).unwrap();
+        espera("llega la foto", || b.ver().foto == foto);
+        a.poner_mi_foto(String::new());
+        ea.despertar();
+        espera("se saca la foto", || b.ver().foto.is_empty());
+
+        // Llama, y contestan
+        assert!(a.llamar("estas?"));
+        ea.despertar();
+        espera("suena", || b.ahora().me_llaman.is_some());
+        assert!(b.contestar("si"));
+        eb.despertar();
+        espera("se entera", || a.ahora().llamo.is_none());
+        assert_eq!(
+            (textos(&b), textos(&a)),
+            (vec!["estas?".into()], vec!["si".into()])
+        );
+        assert!(b.ver().notas.iter().all(|n| n.vista) && !b.contestar("de nuevo"));
+
+        // Llama y se arrepiente: deja de sonar, y la pregunta queda sin ver
+        assert!(a.llamar("y ahora?"));
+        ea.despertar();
+        espera("suena", || b.ahora().me_llaman.is_some());
+        a.poner_ahora(|a| a.llamo = None);
+        ea.despertar();
+        espera("deja de sonar", || b.ahora().me_llaman.is_none());
+        assert!(b.ver().notas.iter().any(|n| !n.vista));
+    }
+
+    /// Una PC sin actualizar y una actualizada se entienden (CAE-110).
+    #[test]
+    fn se_entiende_con_la_version_anterior() {
+        #[derive(Serialize, Deserialize)]
+        enum Viejo {
+            Hola { nombre: String },
+            Nota { id: u64, texto: String, hora: i64 },
+        }
+        let ida = |m: &Mensaje| serde_json::from_slice::<Viejo>(&serde_json::to_vec(m).unwrap());
+        let hola = Mensaje::Hola {
+            nombre: "Ana".into(),
+            version: VERSION,
+        };
+        assert!(matches!(ida(&hola), Ok(Viejo::Hola { .. })));
+        let nota = Mensaje::Nota {
+            id: 1,
+            texto: "x".into(),
+            hora: 2,
+            llamada: true,
+        };
+        assert!(matches!(ida(&nota), Ok(Viejo::Nota { id: 1, .. })));
+        let vuelta = |v: &Viejo| serde_json::from_slice(&serde_json::to_vec(v).unwrap()).unwrap();
+        let nombre = "Ana".into();
+        assert!(matches!(
+            vuelta(&Viejo::Hola { nombre }),
+            Mensaje::Hola { version: 0, .. }
+        ));
+        let (id, texto, hora) = (1, "x".into(), 2);
+        assert!(matches!(
+            vuelta(&Viejo::Nota { id, texto, hora }),
+            Mensaje::Nota { llamada: false, .. }
+        ));
+    }
+
     #[test]
     fn con_otro_codigo_no_entra() {
         let (a, b) = (
@@ -693,21 +819,35 @@ mod tests {
     /// No es una prueba: hace de la otra PC para mirar las notitas en pantalla. Con Ferraria abierto con
     /// FERRARIA_ENSAYO=1: NOTAS_CODIGO=... cargo test -- --ignored --nocapture otra_pc
     /// Vive NOTAS_SEGUNDOS, se presenta como Ana y contesta "Got it: ..." a cada una. Con una que diga "meeting",
-    /// entra o sale de una reunion.
+    /// entra o sale de una reunion; con una que diga "call", llama ella. NOTAS_FOTO es la ruta de su foto.
     #[test]
     #[ignore]
     fn otra_pc_de_mentira() {
         let codigo = std::env::var("NOTAS_CODIGO").unwrap();
         let segundos = std::env::var("NOTAS_SEGUNDOS").map_or(60, |s| s.parse().unwrap());
         let a = pc("ana", std::env::var_os("NOTAS_BUSCA").is_none(), &codigo);
+        if let Some(f) = std::env::var_os("NOTAS_FOTO") {
+            a.poner_mi_foto(crate::retrato::de_archivo(f.as_ref()).unwrap());
+        }
         let e = Enlace::nuevo(a.clone(), "Ana", PUERTO, true).unwrap();
         a.escribir("Are you coming down for dinner? I made pizza and it is getting cold");
-        let mut vistas = 0;
+        let (mut vistas, mut preguntas) = (0, 0);
         for _ in 0..segundos * 10 {
             let t = textos(&a);
             for n in &t[vistas..] {
                 println!("llego: {n}");
-                a.escribir(&format!("Got it: {n}"));
+                if n.contains("call") {
+                    a.llamar("Are you there?");
+                } else if n.contains("there") {
+                    // Una llamada: la primera la contesta al rato, la que sigue no
+                    preguntas += 1;
+                    if preguntas % 2 == 1 {
+                        std::thread::sleep(Duration::from_secs(5));
+                        a.escribir("Yes");
+                    }
+                } else {
+                    a.escribir(&format!("Got it: {n}"));
+                }
                 if n.contains("meeting") {
                     a.poner_ahora(|a| a.yo_reunido = !a.yo_reunido);
                 }

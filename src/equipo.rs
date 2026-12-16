@@ -66,14 +66,18 @@ pub fn ficha(escala: f32) -> Ficha {
     }
 }
 
-fn foto(lado: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+/// La foto de la cuenta de Windows.
+pub fn ruta_foto() -> Option<String> {
     let clave = format!(
         r"SOFTWARE\Microsoft\Windows\CurrentVersion\AccountPicture\Users\{}",
         usuario()?
     );
-    let ruta = registro(&clave, "Image240").or_else(|| registro(&clave, "Image192"))?;
+    registro(&clave, "Image240").or_else(|| registro(&clave, "Image192"))
+}
+
+fn foto(lado: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     // La extension no siempre dice la verdad: se mira el contenido
-    let i = image::load_from_memory(&std::fs::read(ruta).ok()?).ok()?;
+    let i = image::load_from_memory(&std::fs::read(ruta_foto()?).ok()?).ok()?;
     Some(crate::medios::recortar(&i, (lado, lado), lado as f32 / 2.0))
 }
 

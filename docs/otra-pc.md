@@ -141,6 +141,12 @@ emparejan una sola vez:
 - **En una reunión o libre (CAE-99).** Cada PC ve en la barra y en la tarjeta si la otra persona está reunida.
   Cambia solo cuando algún programa abre o cierra el micrófono, y a mano con un clic en el dibujito sobre la foto.
   Sólo viaja "reunida" o "libre": ni el programa ni con quién.
+- **La foto (CAE-110).** Cada persona ve la de la otra. Es la de la cuenta de Windows, o la que se elija en los
+  ajustes, en el mismo lugar donde se emparejan ("Your picture").
+- **"Are you there?" (CAE-110).** El telefonito de la tarjeta y de la charla hace sonar la otra PC, que contesta con
+  Yes o No. Con No molestar no suena ni aparece, y en una reunión aparece sin sonar. Los mensajes también suenan al
+  llegar; se apaga en "Sounds". **Las dos PC tienen que estar actualizadas:** a una vieja le llega como una notita
+  común, sin foto.
 - **No se borra `ferraria-notas.dat`.** Ahí están las notitas y la clave, cifradas con la cuenta de Windows: si se
   borra, hay que emparejar de nuevo. Git no lo sigue.
 - **Si dice "Looking for the other PC" y no aparece:** las dos tienen que estar prendidas y en la misma red, y la
