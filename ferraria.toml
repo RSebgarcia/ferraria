@@ -63,7 +63,7 @@ letras = true   # la letra de lo que suena: le manda el titulo y el artista a lr
 
 # Las tarjetas del panel de utilidades, de arriba hacia abajo (CAE-96)
 [utilidades]
-tarjetas = ["atajos", "pendientes", "despierta", "timer", "capturas"]
+tarjetas = ["atajos", "pendientes", "copiado", "despierta", "timer", "capturas"]
 
 # El lanzador (CAE-58): tecla Win, Alt+Espacio o clic en el logo. Busca apps y ventanas, hace cuentas, y con ">"
 # o los botones de arriba: acciones, fondos, colores, atajos, emojis y portapapeles.

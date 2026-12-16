@@ -9,8 +9,8 @@ use crate::pomodoro::{self, Pomodoro};
 use crate::sistema::{self, Niveles, Orden};
 use crate::ui_avisos::{avisar, Tipo};
 use crate::{
-    ajustes, avisos, estado, radios, ui_color, ui_pendientes, ui_tablero, ventanas, widgets,
-    PanelUtilidades,
+    ajustes, avisos, estado, radios, ui_color, ui_copiado, ui_pendientes, ui_tablero, ventanas,
+    widgets, PanelUtilidades,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -25,7 +25,9 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::Power::{
     SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_MENU, VK_SHIFT};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_LBUTTON, VK_LWIN, VK_MENU, VK_RBUTTON, VK_SHIFT,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
 pub const TITULO: &str = "ferraria-utilidades";
@@ -49,6 +51,8 @@ struct Utilidades {
     /// La ventana que tenia el teclado, para devolverselo
     antes: Cell<isize>,
     tuvo: Cell<bool>,
+    /// Lo tiene solo un momento, para el portapapeles (CAE-103)
+    prestado: Cell<bool>,
     pomodoro: Cell<Pomodoro>,
     /// Pone o saca las animaciones de todos los paneles
     animar: RefCell<Option<Animar>>,
@@ -86,6 +90,42 @@ pub fn asomar(i: usize) {
     if let Some(u) = utilidades() {
         if !u.panel.get_abierto() {
             u.abrir(i, true);
+        }
+    }
+}
+
+pub fn abierto() -> bool {
+    utilidades().is_some_and(|u| u.panel.get_abierto())
+}
+
+pub fn irse() {
+    if let Some(u) = utilidades() {
+        u.cerrar();
+    }
+}
+
+pub fn boton_apretado() -> bool {
+    [VK_LBUTTON, VK_RBUTTON]
+        .into_iter()
+        .any(|b| unsafe { GetAsyncKeyState(b.into()) } < 0)
+}
+
+/// El portapapeles de Windows le contesta solo a quien tiene el teclado (CAE-103). Hay que devolverlo enseguida.
+pub fn pedir_teclado() {
+    let Some(u) = utilidades() else { return };
+    if u.panel.get_abierto() {
+        u.recordar_ventana();
+        u.prestado.set(u.con_mouse.get());
+        unsafe { SetForegroundWindow(monitores::ventana(TITULO) as HWND) };
+    }
+}
+
+pub fn devolver_teclado() {
+    let Some(u) = utilidades() else { return };
+    let mia = monitores::ventana(TITULO);
+    unsafe {
+        if u.prestado.replace(false) && GetForegroundWindow() as isize == mia {
+            SetForegroundWindow(u.antes.get() as HWND);
         }
     }
 }
@@ -188,15 +228,14 @@ impl Utilidades {
         ui_pendientes::repasar();
         leer_radios();
 
+        self.recordar_ventana();
         monitores::mostrar(TITULO, true);
         if !mouse {
-            unsafe {
-                self.antes.set(GetForegroundWindow() as isize);
-                SetForegroundWindow(monitores::ventana(TITULO) as HWND);
-            }
+            unsafe { SetForegroundWindow(monitores::ventana(TITULO) as HWND) };
             p.invoke_enfocar();
         }
         p.set_abierto(true);
+        ui_copiado::repasar();
         let yo = self.clone();
         let ms = Duration::from_millis(50);
         self.vigia
@@ -207,20 +246,28 @@ impl Utilidades {
     fn teclado(&self) {
         if self.con_mouse.replace(false) {
             self.tuvo.set(false);
-            unsafe {
-                self.antes.set(GetForegroundWindow() as isize);
-                SetForegroundWindow(monitores::ventana(TITULO) as HWND);
-            }
+            // Si lo tenia prestado, se lo queda
+            self.prestado.set(false);
+            self.recordar_ventana();
+            unsafe { SetForegroundWindow(monitores::ventana(TITULO) as HWND) };
+        }
+    }
+
+    /// A quien devolverle el teclado. Un clic en el panel ya se lo saca: ahi vale la que estaba al abrirlo.
+    fn recordar_ventana(&self) {
+        let h = unsafe { GetForegroundWindow() } as isize;
+        if h != monitores::ventana(TITULO) {
+            self.antes.set(h);
         }
     }
 
     fn cerrar(self: &Rc<Self>) {
         self.vigia.stop();
         self.panel.set_abierto(false);
+        self.prestado.set(false);
         unsafe {
             // Solo si todavia lo tiene el panel: si no, ya se eligio otra ventana
-            if !self.con_mouse.get() && GetForegroundWindow() as isize == monitores::ventana(TITULO)
-            {
+            if GetForegroundWindow() as isize == monitores::ventana(TITULO) {
                 SetForegroundWindow(self.antes.get() as HWND);
             }
         }
@@ -405,6 +452,7 @@ pub fn armar(
         adentro: Cell::new(Instant::now()),
         antes: Cell::new(0),
         tuvo: Cell::new(false),
+        prestado: Cell::new(false),
         pomodoro: Cell::new(guardado.retomar(ahora())),
         animar: RefCell::default(),
         vigia: slint::Timer::default(),
@@ -467,6 +515,7 @@ pub fn armar(
     let yo = u.clone();
     u.panel.on_teclado(move || yo.teclado());
     ui_pendientes::armar(&u.panel);
+    ui_copiado::armar(&u.panel);
     u.contar();
     ELLAS.set(Some(u));
     // Desde ya, para que al abrirlo los botones no cambien a la vista

@@ -1,11 +1,33 @@
 //! El historial del portapapeles de Windows (CAE-58), el de Win+V. Ferraria no guarda nada: lo lee al abrir ese
 //! modo. Windows ya deja afuera lo que las apps piden no guardar (los gestores de contrasenas).
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use windows::core::{Result, HSTRING};
 use windows::ApplicationModel::DataTransfer::{
     Clipboard, ClipboardHistoryItem, ClipboardHistoryItemsResultStatus, DataPackage,
-    StandardDataFormats,
+    SetHistoryItemAsContentStatus, StandardDataFormats,
 };
+use windows::Foundation::EventHandler;
+use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
+
+/// Cuantas veces Windows aviso que cambio el historial: tambien al borrarlo, que no cambia el portapapeles.
+static CAMBIOS: AtomicU32 = AtomicU32::new(0);
+
+pub fn mirar() {
+    let _ = Clipboard::HistoryChanged(&EventHandler::new(|_, _| {
+        CAMBIOS.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }));
+}
+
+/// Un numero que es otro si se copio o se borro algo.
+pub fn cambio() -> u32 {
+    unsafe { GetClipboardSequenceNumber() }.wrapping_add(CAMBIOS.load(Ordering::Relaxed))
+}
+
+pub fn prendido() -> bool {
+    Clipboard::IsHistoryEnabled().unwrap_or(false)
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Clase {
@@ -68,9 +90,24 @@ pub async fn leer() -> Result<Option<Vec<Copiado>>> {
 }
 
 impl Copiado {
+    /// El icono, y el primer renglon o que es.
+    pub fn decir(&self) -> (&'static str, String) {
+        let linea = self.texto.lines().map(str::trim).find(|l| !l.is_empty());
+        let (icono, titulo) = match self.clase {
+            Clase::Texto => ("\u{e26c}", linea.unwrap_or("Empty text")),
+            Clase::Imagen => ("\u{e3f4}", "Image"),
+            Clase::Archivos => ("\u{e873}", "Files"),
+            Clase::Otro => ("\u{e14f}", "Content"),
+        };
+        // Puede ser un archivo entero en una linea
+        (icono, titulo.chars().take(200).collect())
+    }
+
     /// Lo pone como lo ultimo copiado.
     pub fn poner(&self) -> bool {
-        Clipboard::SetHistoryItemAsContent(&self.item).is_ok()
+        // Sin el teclado, Windows contesta bien pero con AccessDenied
+        Clipboard::SetHistoryItemAsContent(&self.item)
+            .is_ok_and(|r| r == SetHistoryItemAsContentStatus::Success)
     }
 }
 

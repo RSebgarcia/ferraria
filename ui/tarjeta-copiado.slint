@@ -1,0 +1,122 @@
+// La tarjeta con lo ultimo que se copio (CAE-103). Un clic en una fila la deja lista para pegar.
+import { TintaMini } from "panel-mini.slint";
+import { Simbolo, Linea } from "panel-tablero.slint";
+
+export struct CopiadoFila { icono: string, texto: string, hace: string, puesto: bool }
+
+export component TarjetaCopiado inherits Rectangle {
+    in property <[CopiadoFila]> filas;
+    // 0 hay historial, 1 esta apagado en Windows, 2 Windows pide un clic para mostrarlo
+    in property <int> estado;
+    callback poner(int);
+    callback leer();
+    callback prender();
+
+    Rectangle {
+        x: 16px;
+        y: 14px;
+        width: 30px;
+        height: 30px;
+        border-radius: 15px;
+        background: TintaMini.realce;
+        Simbolo {
+            text: "\u{e14f}";
+            font-size: 17px;
+            color: TintaMini.sobre-realce;
+        }
+    }
+    Linea {
+        x: 56px;
+        y: 14px;
+        width: 160px;
+        height: 30px;
+        text: "Clipboard";
+        font-size: 14px;
+        font-weight: 600;
+    }
+
+    if filas.length == 0: Text {
+        x: 24px;
+        y: 52px;
+        width: parent.width - 48px;
+        height: estado == 1 ? 84px : 148px;
+        text: estado == 1 ? "Clipboard history is off in Windows" : estado == 2 ? "Click to see what you copied" : "Nothing copied yet";
+        font-size: 12.5px;
+        color: TintaMini.texto-suave;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    if estado == 1: Rectangle {
+        y: 136px;
+        width: pide.preferred-width + 32px;
+        height: 36px;
+        border-radius: 18px;
+        background: TintaMini.realce;
+        Rectangle {
+            border-radius: 18px;
+            background: TintaMini.texto.transparentize(abre.pressed ? 0.86 : abre.has-hover ? 0.92 : 1);
+        }
+        pide := Text {
+            text: "Turn on in Settings";
+            font-size: 12.5px;
+            font-weight: 500;
+            color: TintaMini.sobre-realce;
+        }
+        abre := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: "Turn on in Settings";
+            clicked => { root.prender(); }
+        }
+    }
+    if estado == 2: TouchArea {
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: "Show what you copied";
+        clicked => { root.leer(); }
+    }
+
+    lista := Flickable {
+        x: 8px;
+        y: 52px;
+        width: parent.width - 16px;
+        height: 152px;
+        visible: filas.length > 0;
+        content-width: self.width;
+        content-height: max(self.height, filas.length * 38px);
+        for f[i] in filas: Rectangle {
+            y: i * 38px;
+            width: lista.width;
+            height: 38px;
+            border-radius: 14px;
+            background: TintaMini.texto.transparentize(toque.pressed ? 0.9 : toque.has-hover ? 0.95 : 1);
+            Simbolo {
+                x: 10px;
+                width: 22px;
+                text: f.puesto ? "\u{e5ca}" : toque.has-hover ? "\u{e14d}" : f.icono;
+                font-size: 18px;
+                color: f.puesto || toque.has-hover ? TintaMini.primario : TintaMini.texto-suave;
+            }
+            Linea {
+                x: 44px;
+                width: hace.x - self.x - 10px;
+                text: f.texto;
+                font-size: 13.5px;
+            }
+            hace := Linea {
+                x: parent.width - self.width - 10px;
+                width: self.preferred-width;
+                text: f.puesto ? "Copied" : f.hace;
+                font-size: 11.5px;
+                color: f.puesto ? TintaMini.primario : TintaMini.texto-suave;
+            }
+            toque := TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-label: "Copy " + f.texto;
+                clicked => { root.poner(i); }
+            }
+        }
+    }
+}

@@ -229,13 +229,6 @@ export component TarjetaPendientes inherits Rectangle {
         border-width: entrada.has-focus ? 2px : 0px;
         border-color: TintaMini.primario;
         clip: true;
-        TouchArea {
-            mouse-cursor: text;
-            clicked => {
-                root.teclado();
-                entrada.focus();
-            }
-        }
         Linea {
             x: 16px;
             width: parent.width - 32px;
@@ -282,6 +275,15 @@ export component TarjetaPendientes inherits Rectangle {
                     }
                     return reject;
                 }
+            }
+        }
+        // Encima del texto hasta que se escriba: si el clic le llega directo, nadie pide el teclado
+        TouchArea {
+            enabled: !entrada.has-focus;
+            mouse-cursor: text;
+            clicked => {
+                root.teclado();
+                entrada.focus();
             }
         }
         marca := Rectangle {
