@@ -341,6 +341,12 @@ component Fila inherits Rectangle {
             Rectangle { x: 0px; y: 18px; width: 18px; height: 18px; background: datos.c3; }
             Rectangle { x: 18px; y: 18px; width: 18px; height: 18px; background: datos.c4; }
         }
+        // Uno solo es un color copiado: que uno muy oscuro no se pierda
+        if datos.c1 == datos.c2 && datos.c1 == datos.c3 && datos.c1 == datos.c4: Rectangle {
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: TintaMini.contorno;
+        }
     }
     Linea {
         x: 64px;
