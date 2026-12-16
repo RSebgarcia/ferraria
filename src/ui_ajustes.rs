@@ -1381,19 +1381,19 @@ fn de_utiles(orden: &[String]) -> Vec<FilaAjuste> {
         let clave = format!("utiles:{}", w.id);
         fila(7, &clave, w.icono, w.nombre, w.detalle)
     };
-    let (lugares, alto) = widgets::utiles(orden);
-    let caja = |y: f32, alto: f32, icono: &str| OpcionAjuste {
-        x: 16.0,
+    let (lugares, ancho, alto) = widgets::utiles(orden, ui_utilidades::tope());
+    let caja = |x: f32, y: f32, ancho: f32, alto: f32, icono: &str| OpcionAjuste {
+        x,
         y,
-        ancho: ui_utilidades::ANCHO - 32.0,
+        ancho,
         alto,
         ..opcion("", icono, "", false)
     };
     // Arriba, el encabezado, que esta siempre
-    let mut chico = vec![caja(16.0, 110.0, "")];
-    let puestas = UTILES.iter().zip(lugares).filter(|(_, y)| *y > 0.0);
-    chico.extend(puestas.map(|((w, alto), y)| caja(y, *alto, w.icono)));
-    let mut v = vec![en_chico(ui_utilidades::ANCHO, alto, chico)];
+    let mut chico = vec![caja(16.0, 16.0, ancho - 32.0, 110.0, "")];
+    let puestas = UTILES.iter().zip(&lugares).filter(|(_, s)| s.ve);
+    chico.extend(puestas.map(|(u, s)| caja(s.x, s.y, s.ancho, s.alto, u.0.icono)));
+    let mut v = vec![en_chico(ancho, alto, chico)];
     for (i, id) in orden.iter().enumerate() {
         v.extend(UTILES.iter().filter(|u| u.0.id == id).map(|u| FilaAjuste {
             prendido: true,

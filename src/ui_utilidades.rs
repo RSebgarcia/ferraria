@@ -9,7 +9,8 @@ use crate::pomodoro::{self, Pomodoro};
 use crate::sistema::{self, Niveles, Orden};
 use crate::ui_avisos::{avisar, Tipo};
 use crate::{
-    ajustes, avisos, estado, radios, ui_color, ui_tablero, ventanas, widgets, PanelUtilidades,
+    ajustes, avisos, estado, radios, ui_color, ui_pendientes, ui_tablero, ventanas, widgets,
+    PanelUtilidades,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -28,7 +29,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_MENU, VK_SHIFT
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
 pub const TITULO: &str = "ferraria-utilidades";
-/// El ancho del panel en px logicos (como en ui/panel-utilidades.slint). El alto depende de las tarjetas.
+/// El ancho del panel en px logicos, con una columna. El alto depende de las tarjetas.
 pub const ANCHO: f32 = 400.0;
 
 type Animar = Box<dyn Fn(bool)>;
@@ -38,6 +39,8 @@ struct Utilidades {
     mons: Vec<Monitor>,
     borde: f32,
     radio: f32,
+    /// Lo que mide el panel
+    ancho: Cell<f32>,
     alto: Cell<f32>,
     donde: Cell<usize>,
     /// Lo abrio el mouse desde el borde: se va apenas sale
@@ -114,6 +117,11 @@ pub fn repasar_animaciones() {
     }
 }
 
+/// Lo mas alto que puede ser el panel, para dibujarlo en chico como va a quedar.
+pub fn tope() -> f32 {
+    utilidades().map_or(f32::MAX, |u| u.tope(0))
+}
+
 /// Cambio que tarjetas se ven, o su orden (CAE-96).
 pub fn repasar_tarjetas() {
     let Some(u) = utilidades() else { return };
@@ -126,7 +134,7 @@ pub fn repasar_tarjetas() {
         p.alternar(ahora());
         u.cambiar_pomodoro(p);
     }
-    u.acomodar();
+    u.acomodar(u.donde.get());
     // Si estaba abierto, que tome la medida nueva la proxima vez
     if u.panel.get_abierto() {
         u.cerrar();
@@ -142,9 +150,17 @@ pub fn al_cambiar_juego(f: impl Fn(bool) + 'static) {
 }
 
 impl Utilidades {
-    fn acomodar(&self) {
-        let (lugares, alto) = widgets::utiles(&ajustes::otros().utiles);
+    /// Lo mas alto que puede ser el panel en ese monitor.
+    fn tope(&self, i: usize) -> f32 {
+        let m = self.mons[i];
+        m.alto as f32 / m.escala - 2.0 * self.borde - self.radio
+    }
+
+    fn acomodar(&self, i: usize) {
+        let (lugares, ancho, alto) = widgets::utiles(&ajustes::otros().utiles, self.tope(i));
+        self.ancho.set(ancho);
         self.alto.set(alto);
+        self.panel.set_ancho(ancho);
         self.panel
             .set_lugares(ModelRc::new(VecModel::from(lugares.to_vec())));
     }
@@ -158,7 +174,8 @@ impl Utilidades {
         self.adentro.set(Instant::now());
         self.cierre.stop();
 
-        let (ancho, alto) = (ANCHO + self.radio, self.alto.get() + self.radio);
+        self.acomodar(i);
+        let (ancho, alto) = (self.ancho.get() + self.radio, self.alto.get() + self.radio);
         let w = p.window();
         crate::tamano::medir(w, ancho, alto);
         w.set_position(slint::PhysicalPosition::new(
@@ -168,6 +185,7 @@ impl Utilidades {
         p.set_fecha(ui_tablero::fecha().into());
         p.set_no_molestar(avisos::no_molestar());
         self.pintar_pomodoro();
+        ui_pendientes::repasar();
         leer_radios();
 
         monitores::mostrar(TITULO, true);
@@ -183,6 +201,17 @@ impl Utilidades {
         let ms = Duration::from_millis(50);
         self.vigia
             .start(slint::TimerMode::Repeated, ms, move || yo.vigilar());
+    }
+
+    /// Toma el teclado para escribir. Desde ahi ya no se cierra porque el mouse se vaya.
+    fn teclado(&self) {
+        if self.con_mouse.replace(false) {
+            self.tuvo.set(false);
+            unsafe {
+                self.antes.set(GetForegroundWindow() as isize);
+                SetForegroundWindow(monitores::ventana(TITULO) as HWND);
+            }
+        }
     }
 
     fn cerrar(self: &Rc<Self>) {
@@ -210,7 +239,7 @@ impl Utilidades {
         if self.con_mouse.get() {
             let (x, y) = monitores::mouse();
             let lejos = |cuanto: f32| ((cuanto + self.borde + self.radio) * m.escala) as i32;
-            let encima = (m.x + m.ancho - lejos(ANCHO)..m.x + m.ancho).contains(&x)
+            let encima = (m.x + m.ancho - lejos(self.ancho.get())..m.x + m.ancho).contains(&x)
                 && (m.y + m.alto - lejos(self.alto.get())..m.y + m.alto).contains(&y);
             if encima {
                 self.adentro.set(Instant::now());
@@ -363,6 +392,7 @@ pub fn armar(
         mons: mons.to_vec(),
         borde: cfg.medidas.borde,
         radio: cfg.medidas.cajones,
+        ancho: Cell::new(ANCHO),
         alto: Cell::new(0.0),
         donde: Cell::new(0),
         con_mouse: Cell::new(false),
@@ -415,7 +445,10 @@ pub fn armar(
     p.on_pomodoro_reiniciar(move || yo.cambiar_pomodoro(Pomodoro::default()));
     let yo = u.clone();
     p.on_captura(move |i| yo.capturar(i));
-    u.acomodar();
+    u.acomodar(0);
+    let yo = u.clone();
+    u.panel.on_teclado(move || yo.teclado());
+    ui_pendientes::armar(&u.panel);
     u.contar();
     ELLAS.set(Some(u));
     // Desde ya, para que al abrirlo los botones no cambien a la vista

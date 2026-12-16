@@ -60,6 +60,14 @@ fn monitor_libre(mons: &[Monitor]) -> Option<Monitor> {
     (!monitores::tapado(&m)).then_some(m)
 }
 
+/// Si un `Tipo::Pedido` saldria ahora: hay un monitor sin un juego o un video encima.
+pub fn se_ve() -> bool {
+    PILA.with_borrow(|p| {
+        let mons = p.iter().flat_map(|p| p.mons.iter());
+        mons.into_iter().any(|m| !monitores::tapado(m))
+    })
+}
+
 struct Pila {
     panel: PanelAvisos,
     modelo: Rc<VecModel<Tostada>>,

@@ -1,0 +1,325 @@
+// La tarjeta de pendientes (CAE-102): la lista, y abajo donde se anota. Con una hora, ademas avisa.
+import { TintaMini } from "panel-mini.slint";
+import { Simbolo, Linea } from "panel-tablero.slint";
+
+export struct PendienteFila { id: int, texto: string, hora: string, vencido: bool, hecho: bool }
+
+component Redondo inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <bool> prendido;
+    callback clic();
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: prendido ? TintaMini.primario : TintaMini.realce;
+    accessible-role: button;
+    accessible-label: nombre;
+    accessible-action-default => { root.clic(); }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: TintaMini.texto.transparentize(toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
+    }
+    Simbolo {
+        text: icono;
+        font-size: 20px;
+        color: prendido ? TintaMini.sobre-primario : TintaMini.sobre-realce;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clic(); }
+    }
+}
+
+export component TarjetaPendientes inherits Rectangle {
+    in property <[PendienteFila]> filas;
+    in property <int> faltan;
+    in property <int> hechos;
+    // La hora que va a tener lo que se esta escribiendo
+    in property <string> hora;
+    callback anotar(string);
+    callback tildar(int);
+    callback borrar(int);
+    callback limpiar();
+    callback escribe(string);
+    callback rapida(int);
+    // Para escribir hace falta el teclado
+    callback teclado();
+    callback cerrar();
+    property <bool> eligiendo;
+
+    function mandar() {
+        if (entrada.text != "") {
+            root.anotar(entrada.text);
+            entrada.text = "";
+            root.eligiendo = false;
+            lista.content-y = 0px;
+        }
+    }
+
+    Rectangle {
+        x: 16px;
+        y: 14px;
+        width: 30px;
+        height: 30px;
+        border-radius: 15px;
+        background: TintaMini.realce;
+        Simbolo {
+            text: "\u{e6b1}";
+            font-size: 17px;
+            color: TintaMini.sobre-realce;
+        }
+    }
+    Linea {
+        x: 56px;
+        y: 14px;
+        width: 160px;
+        height: 30px;
+        text: "To-do";
+        font-size: 14px;
+        font-weight: 600;
+    }
+    Linea {
+        x: parent.width - self.width - 16px;
+        y: 14px;
+        width: self.preferred-width;
+        height: 30px;
+        text: hechos > 0 ? "Clear done" : faltan > 0 ? faltan + " left" : "";
+        font-size: 12px;
+        font-weight: 500;
+        color: hechos > 0 ? TintaMini.primario : TintaMini.texto-suave;
+        if hechos > 0: TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: "Clear done";
+            clicked => { root.limpiar(); }
+        }
+    }
+
+    if filas.length == 0: Text {
+        x: 16px;
+        y: 52px;
+        width: parent.width - 32px;
+        height: lista.height;
+        text: "Nothing pending. Add a time, like 18:30, to get a reminder";
+        font-size: 12.5px;
+        color: TintaMini.texto-suave;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    lista := Flickable {
+        x: 8px;
+        y: 52px;
+        width: parent.width - 16px;
+        height: eligiendo ? 88px : 132px;
+        content-width: self.width;
+        content-height: max(self.height, todas.preferred-height);
+        todas := VerticalLayout {
+            width: lista.width;
+            alignment: start;
+            for f in filas: Rectangle {
+                height: cual.preferred-height + (f.hora == "" ? 26px : 28px);
+                border-radius: 14px;
+                background: TintaMini.texto.transparentize(fila.has-hover || quitar.has-hover ? 0.95 : 1);
+                fila := TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: checkbox;
+                    accessible-label: f.texto + (f.hora != "" ? ", " + f.hora : "");
+                    accessible-checked: f.hecho;
+                    clicked => { root.tildar(f.id); }
+                }
+                Rectangle {
+                    x: 10px;
+                    width: 22px;
+                    height: 22px;
+                    border-radius: 11px;
+                    border-width: f.hecho ? 0px : 2px;
+                    border-color: f.vencido ? TintaMini.error : TintaMini.contorno;
+                    background: f.hecho ? TintaMini.primario : transparent;
+                    if f.hecho: Simbolo {
+                        text: "\u{e5ca}";
+                        font-size: 16px;
+                        color: TintaMini.sobre-primario;
+                    }
+                }
+                cual := Text {
+                    x: 44px;
+                    y: f.hora == "" ? 13px : 5px;
+                    width: parent.width - 44px - 40px;
+                    height: self.preferred-height;
+                    text: f.texto;
+                    font-size: 13.5px;
+                    color: f.hecho ? TintaMini.contorno : TintaMini.texto;
+                    wrap: word-wrap;
+                }
+                if f.hora != "": Linea {
+                    x: 44px;
+                    y: cual.y + cual.height + 1px;
+                    width: parent.width - 44px - 40px;
+                    height: 15px;
+                    text: f.hora;
+                    font-size: 11.5px;
+                    color: f.hecho ? TintaMini.contorno : f.vencido ? TintaMini.error : TintaMini.primario;
+                }
+                Simbolo {
+                    x: parent.width - 34px;
+                    width: 28px;
+                    height: 28px;
+                    visible: fila.has-hover || quitar.has-hover;
+                    text: "\u{e5cd}";
+                    font-size: 17px;
+                    color: quitar.has-hover ? TintaMini.error : TintaMini.texto-suave;
+                }
+                quitar := TouchArea {
+                    x: parent.width - 34px;
+                    width: 28px;
+                    height: 28px;
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: "Delete " + f.texto;
+                    clicked => { root.borrar(f.id); }
+                }
+            }
+        }
+    }
+
+    // Las horas rapidas
+    if eligiendo: HorizontalLayout {
+        x: 16px;
+        y: 148px;
+        height: 30px;
+        spacing: 8px;
+        for nombre[i] in ["In 15 min", "In 1 hour", "Tomorrow 9:00"]: Rectangle {
+            width: letra.preferred-width + 26px;
+            border-radius: 15px;
+            background: TintaMini.realce;
+            Rectangle {
+                border-radius: 15px;
+                background: TintaMini.texto.transparentize(toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
+            }
+            letra := Text {
+                text: nombre;
+                font-size: 12.5px;
+                font-weight: 500;
+                color: TintaMini.sobre-realce;
+            }
+            toque := TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-label: nombre;
+                clicked => {
+                    root.rapida(i);
+                    root.eligiendo = false;
+                    root.teclado();
+                    entrada.focus();
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: 16px;
+        y: parent.height - 54px;
+        width: parent.width - 32px - 48px;
+        height: 40px;
+        border-radius: 20px;
+        background: TintaMini.contenedor-alto;
+        border-width: entrada.has-focus ? 2px : 0px;
+        border-color: TintaMini.primario;
+        clip: true;
+        TouchArea {
+            mouse-cursor: text;
+            clicked => {
+                root.teclado();
+                entrada.focus();
+            }
+        }
+        Linea {
+            x: 16px;
+            width: parent.width - 32px;
+            visible: entrada.text == "";
+            text: hora == "" ? "Add a to-do, like: Call mom 18:30" : "What for?";
+            font-size: 13px;
+            color: TintaMini.contorno;
+        }
+        Rectangle {
+            x: 16px;
+            width: parent.width - 32px - (hora != "" ? marca.width - 4px : 0px);
+            clip: true;
+            entrada := TextInput {
+                x: 0px;
+                width: max(parent.width, self.preferred-width + 4px);
+                height: parent.height;
+                single-line: true;
+                vertical-alignment: center;
+                font-size: 13.5px;
+                color: TintaMini.texto;
+                selection-background-color: TintaMini.primario;
+                selection-foreground-color: TintaMini.sobre-primario;
+                accessible-role: text-input;
+                accessible-label: "Add a to-do";
+                // Que el cursor quede siempre a la vista
+                cursor-position-changed(c) => {
+                    if (self.x + c.x < 0px) {
+                        self.x = -c.x;
+                    } else if (self.x + c.x > parent.width - 4px) {
+                        self.x = parent.width - 4px - c.x;
+                    }
+                }
+                edited => { root.escribe(self.text); }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) {
+                        root.cerrar();
+                        return accept;
+                    }
+                    if (e.text == Key.Return) {
+                        if (!e.repeat) {
+                            root.mandar();
+                        }
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+        }
+        marca := Rectangle {
+            x: parent.width - self.width - 6px;
+            visible: hora != "";
+            width: dicha.preferred-width + 20px;
+            height: 28px;
+            border-radius: 14px;
+            background: TintaMini.contenedor-primario;
+            dicha := Text {
+                text: hora;
+                font-size: 11.5px;
+                font-weight: 500;
+                color: TintaMini.sobre-contenedor-primario;
+            }
+        }
+    }
+    // Vacio, elige la hora; con algo escrito, lo anota
+    if entrada.text == "": Redondo {
+        x: parent.width - 56px;
+        y: parent.height - 54px;
+        icono: hora != "" ? "\u{e5cd}" : "\u{e855}";
+        nombre: hora != "" ? "Remove the time" : "Choose a time";
+        prendido: eligiendo;
+        clic => {
+            if (hora != "") {
+                root.rapida(-1);
+            } else {
+                root.eligiendo = !root.eligiendo;
+            }
+        }
+    }
+    if entrada.text != "": Redondo {
+        x: parent.width - 56px;
+        y: parent.height - 54px;
+        icono: "\u{e145}";
+        nombre: "Add";
+        prendido: true;
+        clic => { root.mandar(); }
+    }
+}

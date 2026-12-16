@@ -3,10 +3,10 @@
 import { Cajon } from "cajon.slint";
 import { TintaMini } from "panel-mini.slint";
 import { Forma, Formas } from "formas.slint";
-import { Simbolo, Linea, Destacada } from "panel-tablero.slint";
+import { Simbolo, Linea, Destacada, SitioWidget } from "panel-tablero.slint";
+import { TarjetaPendientes, PendienteFila } from "tarjeta-pendientes.slint";
 
 component Tarjeta inherits Rectangle {
-    x: 16px;
     width: 368px;
     border-radius: 20px;
     background: TintaMini.contenedor;
@@ -153,8 +153,10 @@ export component PanelUtilidades inherits Window {
     in property <bool> animar: true;
     in property <length> radio: 25px;
     in property <string> fecha: "Thursday, December 10";
-    // Donde empieza cada tarjeta (CAE-96): atajos, despierta, timer, capturas. 0 = no se ve
-    in property <[length]> lugares;
+    // Donde va cada tarjeta (CAE-96): atajos, despierta, timer, capturas, pendientes
+    in property <[SitioWidget]> lugares;
+    // Con muchas, van en dos columnas
+    in property <length> ancho: 400px;
 
     in property <bool> hay-wifi;
     in property <bool> wifi;
@@ -184,6 +186,20 @@ export component PanelUtilidades inherits Window {
     // 0 una zona, 1 grabar, 2 la carpeta, 3 el selector de color
     callback captura(int);
     callback cerrar();
+
+    // Pendientes (CAE-102)
+    in property <[PendienteFila]> pendientes;
+    in property <int> pendientes-faltan;
+    in property <int> pendientes-hechos;
+    in property <string> pendiente-hora;
+    callback pendiente-anotar(string);
+    callback pendiente-tildar(int);
+    callback pendiente-borrar(int);
+    callback pendientes-limpiar();
+    callback pendiente-escribe(string);
+    callback pendiente-rapida(int);
+    // Alguien va a escribir: el panel necesita el teclado
+    callback teclado();
     public function enfocar() {
         teclas.focus();
     }
@@ -213,7 +229,7 @@ export component PanelUtilidades inherits Window {
             Destacada {
                 x: 16px;
                 y: 16px;
-                width: 368px;
+                width: root.ancho - 32px;
                 height: 110px;
                 border-radius: 24px;
                 background: TintaMini.contenedor-alto;
@@ -269,8 +285,9 @@ export component PanelUtilidades inherits Window {
                 }
             }
 
-            if root.lugares[0] > 0px: Tarjeta {
-                y: root.lugares[0];
+            if root.lugares[0].ve: Tarjeta {
+                x: root.lugares[0].x;
+                y: root.lugares[0].y;
                 height: 124px;
                 Encabezado {
                     icono: "\u{ea0b}";
@@ -348,8 +365,9 @@ export component PanelUtilidades inherits Window {
                 }
             }
 
-            if root.lugares[1] > 0px: Tarjeta {
-                y: root.lugares[1];
+            if root.lugares[1].ve: Tarjeta {
+                x: root.lugares[1].x;
+                y: root.lugares[1].y;
                 height: 74px;
                 Rectangle {
                     x: 16px;
@@ -414,8 +432,9 @@ export component PanelUtilidades inherits Window {
                 }
             }
 
-            if root.lugares[2] > 0px: Tarjeta {
-                y: root.lugares[2];
+            if root.lugares[2].ve: Tarjeta {
+                x: root.lugares[2].x;
+                y: root.lugares[2].y;
                 height: 180px;
                 Encabezado {
                     y: 15px;
@@ -470,8 +489,9 @@ export component PanelUtilidades inherits Window {
                 }
             }
 
-            if root.lugares[3] > 0px: Tarjeta {
-                y: root.lugares[3];
+            if root.lugares[3].ve: Tarjeta {
+                x: root.lugares[3].x;
+                y: root.lugares[3].y;
                 height: 142px;
                 Encabezado {
                     icono: "\u{f7d2}";
@@ -493,6 +513,27 @@ export component PanelUtilidades inherits Window {
                         root.captura(i);
                     }
                 }
+            }
+
+            if root.lugares[4].ve: TarjetaPendientes {
+                x: root.lugares[4].x;
+                y: root.lugares[4].y;
+                width: 368px;
+                height: root.lugares[4].alto;
+                border-radius: 20px;
+                background: TintaMini.contenedor;
+                filas: root.pendientes;
+                faltan: root.pendientes-faltan;
+                hechos: root.pendientes-hechos;
+                hora: root.pendiente-hora;
+                anotar(t) => { root.pendiente-anotar(t); }
+                tildar(i) => { root.pendiente-tildar(i); }
+                borrar(i) => { root.pendiente-borrar(i); }
+                limpiar => { root.pendientes-limpiar(); }
+                escribe(t) => { root.pendiente-escribe(t); }
+                rapida(i) => { root.pendiente-rapida(i); }
+                teclado => { root.teclado(); }
+                cerrar => { root.cerrar(); }
             }
         }
     }
