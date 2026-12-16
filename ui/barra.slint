@@ -8,6 +8,8 @@ import { Toque } from "ayuda.slint";
 export struct Pastilla {
     nombre: string,
     estado: int,
+    // Un programa de ese espacio tiene algo sin ver (CAE-111)
+    nueva: bool,
 }
 
 // Un programa con ventanas abiertas en este monitor (CAE-52, agrupadas por programa en CAE-71).
@@ -18,6 +20,26 @@ export struct Tarea {
     icono: image,
     activa: bool,
     minimizada: bool,
+    // Tiene algo sin ver (CAE-111)
+    nueva: bool,
+}
+
+// Un punto que dice que ahi hay algo sin ver (CAE-111), recortado contra el fondo del grupo.
+component Novedad inherits Rectangle {
+    in property <color> tinta;
+    in property <color> fondo;
+    width: 11px;
+    height: 11px;
+    border-radius: 5.5px;
+    background: fondo;
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: 7px;
+        height: 7px;
+        border-radius: 3.5px;
+        background: tinta;
+    }
 }
 
 // Un icono de la bandeja del sistema (CAE-21).
@@ -28,6 +50,8 @@ export struct IconoBandeja {
     // texto de ayuda completo
     texto: string,
     imagen: image,
+    // Su programa aviso algo y no tiene ventana abierta (CAE-111)
+    nueva: bool,
 }
 
 // Un icono del grupo de estado (CAE-53): volumen, red, etc. tono: 0 normal, 1 alerta, 2 primario, 3 suave.
@@ -77,6 +101,18 @@ export component Barra inherits Window {
     in property <[IconoEstado]> estado;
     // Hay una notita sin ver (CAE-97)
     in property <bool> nota-nueva;
+    // Lo ultimo que llego sin ver (CAE-111): de que tarea o espacio es. Cada vez que sube `latidos`, late
+    in property <string> late;
+    in-out property <int> latidos;
+    in property <bool> animar: true;
+    // Tres latidos por novedad; quieto, queda en un numero entero y no gasta nada
+    // Se asigna, y no se ata: atado, la primera vez arrancaria ya terminado
+    property <float> pulso;
+    changed latidos => {
+        pulso = latidos * 3;
+    }
+    animate pulso { duration: animar ? 3000ms : 0ms; }
+    property <float> fase: mod(pulso, 1);
     callback reloj-clic();
     callback clima-clic();
     callback apagar();
@@ -152,6 +188,8 @@ export component Barra inherits Window {
     in property <[IconoBandeja]> bandeja;
     in property <bool> plegable;
     in property <bool> expandida;
+    // Uno de los plegados tiene algo sin ver (CAE-111)
+    in property <bool> plegada-nueva;
     // Clic en un icono: "izq", "doble", "der" (el menu del programa) o "medio"
     callback bandeja-clic(string, string);
     // El mouse entra o sale de un icono o de la flecha: muestra su tooltip a esa altura (y en px logicos).
@@ -305,8 +343,21 @@ export component Barra inherits Window {
                                     : p.estado == 1 ? texto-suave : contorno;
                                 animate background { duration: 200ms; }
                             }
+                            if p.nueva && late == p.nombre && fase > 0: Rectangle {
+                                width: 8px + 18px * fase;
+                                height: self.width;
+                                border-radius: self.width / 2;
+                                background: primario;
+                                opacity: 0.55 * (1 - fase);
+                            }
+                            if p.nueva: Novedad {
+                                x: parent.width / 2 + 1px;
+                                y: 0px;
+                                tinta: primario;
+                                fondo: contenedor;
+                            }
                             toque := Toque {
-                                ayuda: "Workspace " + p.nombre;
+                                ayuda: "Workspace " + p.nombre + (p.nueva ? " · new activity" : "");
                                 costado: true;
                                 mouse-cursor: pointer;
                                 clicked => {
@@ -330,6 +381,8 @@ export component Barra inherits Window {
                         for t[i] in tareas: Rectangle {
                             // Mientras se la arrastra, sigue al mouse (por encima de las demas)
                             property <bool> en-mano: arrastrada != "" && arrastrada == t.clave;
+                            // El saltito de cada latido: el icono, la onda y el punto suben y bajan juntos
+                            property <length> salto: t.nueva && late == t.clave ? -3px * sin(180deg * fase) : 0px;
                             x: 3px + (self.en-mano ? max(-9px, min(9px, corrida-x)) : 0px);
                             y: 5px + i * 34px + (self.en-mano ? corrida-y : 0px);
                             z: self.en-mano ? 1 : 0;
@@ -337,8 +390,17 @@ export component Barra inherits Window {
                             height: 30px;
                             border-radius: 12px;
                             background: t.activa ? realce : transparent;
-                            opacity: self.en-mano ? 0.75 : t.minimizada ? 0.55 : 1;
+                            opacity: self.en-mano ? 0.75 : t.minimizada && !t.nueva ? 0.55 : 1;
                             animate background, opacity { duration: 400ms; }
+                            // La onda de cuando llega algo sin ver: crece desde el icono y se apaga
+                            if t.nueva && late == t.clave && fase > 0: Rectangle {
+                                width: 16px + 24px * fase;
+                                height: self.width;
+                                y: (parent.height - self.height) / 2 + salto;
+                                border-radius: self.width / 2;
+                                background: primario;
+                                opacity: 0.55 * (1 - fase);
+                            }
                             // La capa de estado al pasar el mouse
                             Rectangle {
                                 border-radius: 12px;
@@ -356,7 +418,7 @@ export component Barra inherits Window {
                             }
                             Image {
                                 x: (parent.width - 20px) / 2;
-                                y: (parent.height - 20px) / 2;
+                                y: (parent.height - 20px) / 2 + salto;
                                 width: 20px;
                                 height: 20px;
                                 source: t.icono;
@@ -368,6 +430,12 @@ export component Barra inherits Window {
                                 color: texto-suave;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
+                            }
+                            if t.nueva: Novedad {
+                                x: parent.width - 12px;
+                                y: salto;
+                                tinta: primario;
+                                fondo: contenedor;
                             }
                             // Cuantas ventanas tiene, si son varias
                             if t.cuantas > 1: Rectangle {
@@ -512,6 +580,12 @@ export component Barra inherits Window {
                                         height: 17px;
                                         source: ic.imagen;
                                     }
+                                    if ic.nueva: Novedad {
+                                        x: parent.width / 2 + 2px;
+                                        y: -1px;
+                                        tinta: primario;
+                                        fondo: contenedor;
+                                    }
                                 }
                                 toque-ic := TouchArea {
                                     moved => {
@@ -571,6 +645,12 @@ export component Barra inherits Window {
                                     color: texto-suave;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
+                                }
+                                if plegada-nueva: Novedad {
+                                    x: parent.width / 2 + 2px;
+                                    y: -1px;
+                                    tinta: primario;
+                                    fondo: contenedor;
                                 }
                                 toque-flecha := TouchArea {
                                     mouse-cursor: pointer;

@@ -7,7 +7,7 @@ use crate::ajustes::{si, Opcion};
 use crate::apps;
 use crate::bandeja::{self, Accion, Icono};
 use crate::monitores::{self, Monitor};
-use crate::{estado, Barra, IconoBandeja, PanelBandeja};
+use crate::{estado, novedades, Barra, IconoBandeja, PanelBandeja};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
@@ -38,6 +38,7 @@ fn a_slint(i: &Icono, lado: u32) -> IconoBandeja {
             .as_ref()
             .map(|img| Image::from_rgba8(apps::achicar(img, lado)))
             .unwrap_or_default(),
+        nueva: novedades::en_bandeja(|| i.ruta()),
     }
 }
 
@@ -73,6 +74,7 @@ impl Contexto {
             } else {
                 todos.len()
             };
+            b.set_plegada_nueva(todos[cuantos..].iter().any(|i| i.nueva));
             b.set_bandeja(ModelRc::new(VecModel::from(todos[..cuantos].to_vec())));
             b.set_plegable(plegable);
         }
@@ -109,7 +111,7 @@ impl Contexto {
     }
 }
 
-/// Cambio si se pliega (CAE-60). En el hilo de las ventanas.
+/// Cambio si se pliega (CAE-60) o que iconos van marcados (CAE-111). En el hilo de las ventanas.
 pub fn repintar() {
     if let Some(c) = LA_BANDEJA.with_borrow(|c| c.clone()) {
         c.pintar();

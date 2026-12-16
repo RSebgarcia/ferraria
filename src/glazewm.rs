@@ -125,10 +125,10 @@ impl GlazeWm {
             let abiertos: Vec<String> = hijos
                 .filter_map(|w| w["name"].as_str().map(String::from))
                 .collect();
-            juntar_ventanas(m, &mut e.ventanas);
             let (x, y) = (m["x"].as_i64()? as i32, m["y"].as_i64()? as i32);
             for w in m["children"].as_array().into_iter().flatten() {
                 let nombre = w["name"].as_str().unwrap_or_default().to_string();
+                juntar_ventanas(w, &nombre, &mut e.ventanas);
                 if tiene(w, &|c| c["type"] == "window") {
                     e.ocupados.push(nombre.clone());
                 }
@@ -273,6 +273,8 @@ pub struct Escritorios {
 #[derive(Clone)]
 pub struct Manejada {
     pub id: String,
+    /// El nombre de su espacio
+    pub espacio: String,
     /// Si para GlazeWM es flotante (y no mosaico, minimizada o maximizada).
     pub flotante: bool,
 }
@@ -305,18 +307,19 @@ impl Pantalla {
     }
 }
 
-fn juntar_ventanas(c: &serde_json::Value, v: &mut HashMap<isize, Manejada>) {
+fn juntar_ventanas(c: &serde_json::Value, espacio: &str, v: &mut HashMap<isize, Manejada>) {
     if let (Some(h), Some(id)) = (c["handle"].as_i64(), c["id"].as_str()) {
         if c["type"] == "window" {
             let m = Manejada {
                 id: id.to_string(),
+                espacio: espacio.to_string(),
                 flotante: c["state"]["type"] == "floating",
             };
             v.insert(h as isize, m);
         }
     }
     for h in c["children"].as_array().into_iter().flatten() {
-        juntar_ventanas(h, v);
+        juntar_ventanas(h, espacio, v);
     }
 }
 

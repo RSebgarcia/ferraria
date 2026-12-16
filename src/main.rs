@@ -27,6 +27,7 @@ mod miniatura;
 mod monitores;
 mod notas;
 mod notas_red;
+mod novedades;
 mod pendientes;
 mod pestanas;
 mod pomodoro;
@@ -319,6 +320,8 @@ fn main() -> Result<(), slint::PlatformError> {
             let mut de_glaze: Option<glazewm::Escritorios> = None;
             // El orden en que aparecio cada ventana: los botones no saltan de lugar al usarlas
             let mut llegada: Vec<isize> = Vec::new();
+            // Que programas tienen algo sin ver (CAE-111)
+            let mut novedades = novedades::Novedades::nuevas();
             while let Ok(primero) = avisos.recv() {
                 let mut preguntar = primero;
                 std::thread::sleep(Duration::from_millis(100));
@@ -352,6 +355,11 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                 }
                 let frente = ventanas::activa();
+                novedades.releer(frente);
+                // Los programas con boton en alguna barra, y las novedades de los que no tienen
+                let mut con_ventana: Vec<apps::App> = Vec::new();
+                // Lo mas nuevo de lo marcado: (cuando, que se marca)
+                let mut marcas: Vec<(i64, String)> = Vec::new();
                 let (mut nuevos, mut arribas) = (Vec::new(), Vec::new());
                 let por_monitor: Vec<_> = esquinas
                     .iter()
@@ -382,6 +390,9 @@ fn main() -> Result<(), slint::PlatformError> {
                         let mut grupos_aca = HashMap::new();
                         let mut tareas = Vec::new();
                         for (a, v) in juntas {
+                            let nueva = novedades.de(&a);
+                            marcas.extend(nueva.map(|h| (h, a.clave.clone())));
+                            con_ventana.push(a.clone());
                             let nombre = if a.nombre.is_empty() {
                                 v[0].titulo.clone()
                             } else {
@@ -390,6 +401,7 @@ fn main() -> Result<(), slint::PlatformError> {
                             let grupo = ui_tareas::Grupo {
                                 nombre,
                                 navegador: a.navegador,
+                                nueva: nueva.is_some(),
                                 ventanas: v
                                     .iter()
                                     .map(|t| pestanas::Ventana {
@@ -406,6 +418,7 @@ fn main() -> Result<(), slint::PlatformError> {
                                     .map(|i| apps::achicar(&i, (20.0 * k).round() as u32)),
                                 v.iter().any(|t| t.hwnd == frente),
                                 v.iter().all(|t| t.minimizada),
+                                nueva.is_some(),
                             ));
                         }
                         nuevos.push(grupos_aca);
@@ -473,30 +486,63 @@ fn main() -> Result<(), slint::PlatformError> {
                 if let Ok(mut a) = activas.lock() {
                     *a = arribas;
                 }
+                // Las ventanas de otro espacio no tienen boton: se marca el espacio
+                let mut espacios_nuevos: Vec<String> = Vec::new();
+                if let Some(m) = manejadas.lock().ok().filter(|_| novedades.hay()) {
+                    let mut lejos = Vec::new();
+                    for (&h, v) in m.iter() {
+                        let Some(a) = apps::de_ventana(h) else {
+                            continue;
+                        };
+                        if con_ventana.iter().any(|c| c.clave == a.clave) {
+                            continue;
+                        }
+                        if let Some(h) = novedades.de(&a) {
+                            marcas.push((h, v.espacio.clone()));
+                            espacios_nuevos.push(v.espacio.clone());
+                        }
+                        lejos.push(a);
+                    }
+                    con_ventana.extend(lejos);
+                }
+                if novedades.guardar_sin_ventana(&con_ventana) {
+                    let _ = slint::invoke_from_event_loop(ui_bandeja::repintar);
+                }
+                let late = marcas
+                    .into_iter()
+                    .max()
+                    .filter(|(h, _)| novedades.es_nueva(*h))
+                    .map(|(_, que)| que);
                 let destinos = destinos.clone();
                 let con_glaze = de_glaze.is_some();
                 let _ = slint::invoke_from_event_loop(move || {
                     for (b, (tareas, icono, titulo, espacios)) in destinos.iter().zip(por_monitor) {
                         let Some(b) = b.upgrade() else { continue };
                         b.set_tareas_movibles(con_glaze);
+                        if let Some(que) = &late {
+                            b.set_late(que.into());
+                            b.set_latidos(b.get_latidos() + 1);
+                        }
                         b.set_app_icono(icono.map(slint::Image::from_rgba8).unwrap_or_default());
                         b.set_app_nombre_img(
                             titulo.map(slint::Image::from_rgba8).unwrap_or_default(),
                         );
                         let tareas: Vec<Tarea> = tareas
                             .into_iter()
-                            .map(|(clave, cuantas, icono, activa, minimizada)| Tarea {
+                            .map(|(clave, cuantas, icono, activa, minimizada, nueva)| Tarea {
                                 clave: clave.into(),
                                 cuantas,
                                 icono: icono.map(slint::Image::from_rgba8).unwrap_or_default(),
                                 activa,
                                 minimizada,
+                                nueva,
                             })
                             .collect();
                         b.set_tareas(slint::ModelRc::new(slint::VecModel::from(tareas)));
                         let lista: Vec<Pastilla> = espacios
                             .into_iter()
                             .map(|(nombre, estado)| Pastilla {
+                                nueva: espacios_nuevos.contains(&nombre),
                                 nombre: nombre.into(),
                                 estado,
                             })
@@ -637,6 +683,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // El modo juego (CAE-59) apaga las animaciones de todos los paneles
     {
+        let barras: Vec<_> = barras.iter().map(|b| b.as_weak()).collect();
         let modos: Vec<_> = paneles.iter().map(|p| p.as_weak()).collect();
         let listas: Vec<_> = listas.iter().map(|p| p.as_weak()).collect();
         let minis: Vec<_> = minis.iter().map(|p| p.as_weak()).collect();
@@ -647,6 +694,7 @@ fn main() -> Result<(), slint::PlatformError> {
         ui_utilidades::al_cambiar_juego(move |v| {
             let v = v && ajustes::si(ajustes::Opcion::Animaciones);
             poner(&ventana, |p| p.set_animar(v));
+            barras.iter().for_each(|b| poner(b, |b| b.set_animar(v)));
             modos.iter().for_each(|p| poner(p, |p| p.set_animar(v)));
             listas.iter().for_each(|p| poner(p, |p| p.set_animar(v)));
             minis.iter().for_each(|p| poner(p, |p| p.set_animar(v)));

@@ -34,6 +34,11 @@ fn proceso(ventana: isize) -> u32 {
 }
 
 impl Icono {
+    /// El .exe del programa que lo puso.
+    pub fn ruta(&self) -> Option<String> {
+        crate::apps::ruta_del_proceso(self.dueno?.1)
+    }
+
     /// No todos avisan que sacan su icono (CAE-76): no lo hace uno que se cierra de golpe, ni Wallpaper
     /// Engine, que con cada bandeja que arranca cambia de ventana y pone otro. Se compara tambien el
     /// proceso porque Windows reusa los numeros de ventana.
