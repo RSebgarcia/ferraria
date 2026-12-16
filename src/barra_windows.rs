@@ -1,4 +1,4 @@
-//! Esconde la barra de tareas de Windows mientras Ferraria esta abierta (CAE-61).
+//! Esconde la barra de tareas de Windows mientras Ferraria esta abierta (CAE-61), y cuida que Ferraria siga abierta.
 //!
 //! Que nunca se quede sin barra:
 //! - un segundo proceso, que solo espera, la devuelve si Ferraria se cierra, la matan o se cae;
@@ -6,11 +6,13 @@
 //! - como estaba queda anotado en ferraria-estado.toml: si se cortan los dos, la proxima vez se sabe;
 //! - el menu Inicio tiene un acceso directo que la devuelve y apaga la opcion.
 //!
+//! Ese segundo proceso esta siempre, y si Ferraria se cierra sin que se lo pidan la vuelve a abrir (CAE-112).
+//!
 //! Si la esconde otro programa (Stellaria), no se toca: se la toma recien cuando vuelve a estar a la vista.
 
 use crate::ajustes::{self, si, Opcion};
 use crate::reserva::al_explorador;
-use crate::{estado, monitores};
+use crate::{estado, monitores, registro};
 use std::mem::{size_of, zeroed};
 use std::ptr::null;
 use std::time::{Duration, Instant};
@@ -20,21 +22,28 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows_sys::core::w;
-use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, TRUE, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GetLastError, BOOL, ERROR_ALREADY_EXISTS, HWND, LPARAM, TRUE, WAIT_OBJECT_0,
+};
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, OpenEventW, OpenProcess, SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE,
-    INFINITE, PROCESS_SYNCHRONIZE,
+    CreateEventW, GetExitCodeProcess, OpenEventW, OpenProcess, SetEvent, WaitForSingleObject,
+    EVENT_MODIFY_STATE, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
 };
 use windows_sys::Win32::UI::Shell::{ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetShellWindow, GetWindowThreadProcessId, IsHungAppWindow,
-    IsWindow, IsWindowVisible, ShowWindowAsync, SW_HIDE, SW_SHOWNOACTIVATE,
+    EnumWindows, GetClassNameW, GetShellWindow, GetSystemMetrics, GetWindowThreadProcessId,
+    IsHungAppWindow, IsWindow, IsWindowVisible, ShowWindowAsync, SM_SHUTTINGDOWN, SW_HIDE,
+    SW_SHOWNOACTIVATE,
 };
 
 const CUIDAR: &str = "--cuidar-barra";
 const RESTAURAR: &str = "--restaurar-barra";
 /// Cuanto tiene que llevar a la vista para tomarla: otro programa puede estar cerrandose.
 const A_LA_VISTA: Duration = Duration::from_secs(2);
+/// Si duro menos que esto no se vuelve a abrir: falla al arrancar, o la cerraron dos veces seguidas a proposito.
+const DURO_POCO: Duration = Duration::from_secs(60);
+/// Antes de volver a abrirla: quien la cerro para actualizarla tiene tiempo de cerrar tambien a este.
+const RESPIRO: Duration = Duration::from_secs(2);
 
 /// Las barras de Windows, una por monitor. Las de los programas que espian la bandeja (Ferraria, Zebar) tienen
 /// el mismo nombre, pero no son del Explorador.
@@ -133,21 +142,59 @@ fn abrir(args: &[&str]) {
     }
 }
 
-/// Espera a que esa Ferraria termine, como sea, y devuelve la barra.
+/// Espera a que esa Ferraria termine. Si nadie lo pidio, la vuelve a abrir; si no, devuelve la barra.
 fn cuidar(pid: u32) {
+    let desde = Instant::now();
+    let mut codigo = 0;
     unsafe {
-        let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        let h = OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            pid,
+        );
         if !h.is_null() {
             WaitForSingleObject(h, INFINITE);
+            GetExitCodeProcess(h, &mut codigo);
             CloseHandle(h);
         }
-        // Si hay otra abierta (se reinicio desde los ajustes), la barra ya es asunto suyo
+    }
+    // Si hay otra abierta (se reinicio desde los ajustes), todo esto ya es asunto suyo
+    if hay_otra() {
+        return;
+    }
+    let duro = desde.elapsed();
+    let apagando = unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 };
+    if hay_que_reabrir(codigo, duro, apagando) {
+        std::thread::sleep(RESPIRO);
+        if !hay_otra() {
+            registro::anotar(&format!(
+                "se cerro sin que se lo pidieran (codigo {codigo:#x}, {} min abierta): se vuelve a abrir",
+                duro.as_secs() / 60
+            ));
+            abrir(&[]);
+        }
+        return;
+    }
+    if codigo != 0 && !apagando {
+        registro::anotar(&format!(
+            "se cerro sin que se lo pidieran (codigo {codigo:#x}) al rato de abrirse: no se reabre"
+        ));
+    }
+    devolver();
+}
+
+/// Con codigo 0 la cerro Ferraria misma.
+fn hay_que_reabrir(codigo: u32, duro: Duration, apagando: bool) -> bool {
+    codigo != 0 && !apagando && duro >= DURO_POCO
+}
+
+fn hay_otra() -> bool {
+    unsafe {
         let otra = OpenEventW(EVENT_MODIFY_STATE, 0, PEDIDO);
-        if otra.is_null() {
-            devolver();
-        } else {
+        if !otra.is_null() {
             CloseHandle(otra);
         }
+        !otra.is_null()
     }
 }
 
@@ -174,14 +221,18 @@ fn restaurar() {
 const PEDIDO: *const u16 = w!("Local\\FerrariaBarraDeWindows");
 
 /// Va antes que todo lo demas: al reiniciar, la nueva tiene que figurar antes de que termine la vieja.
-pub fn presentarse() -> isize {
-    unsafe { CreateEventW(null(), 0, 0, PEDIDO) as isize }
+/// None si ya hay una abierta y esta no viene a reemplazarla ni es un ensayo.
+pub fn presentarse() -> Option<isize> {
+    let (h, ya) = unsafe {
+        let h = CreateEventW(null(), 0, 0, PEDIDO);
+        (h, GetLastError() == ERROR_ALREADY_EXISTS)
+    };
+    let convive = ensayo() || std::env::args().any(|a| a == "--despues-de");
+    (!ya || convive).then_some(h as isize)
 }
 
-/// Uno solo alcanza, aunque la opcion se apague y se prenda: espera a que Ferraria termine.
-fn que_la_cuiden() {
-    static YA: std::sync::Once = std::sync::Once::new();
-    YA.call_once(|| abrir(&[CUIDAR, &std::process::id().to_string()]));
+fn ensayo() -> bool {
+    std::env::var_os("FERRARIA_ENSAYO").is_some()
 }
 
 pub fn arrancar(pedido: isize) {
@@ -189,8 +240,9 @@ pub fn arrancar(pedido: isize) {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         // Anotado de antes: se reinicio Ferraria, o se corto todo junto
         let mut mia = estado::leer().barra_de_windows.is_some();
-        if mia {
-            que_la_cuiden();
+        abrir(&[CUIDAR, &std::process::id().to_string()]);
+        if !ensayo() {
+            let _ = acceso_directo("Ferraria", "");
         }
         let mut v: Vec<HWND> = Vec::new();
         let mut vista: Option<Instant> = None;
@@ -220,8 +272,7 @@ pub fn arrancar(pedido: isize) {
                 v = barras();
                 let antes = modo();
                 estado::cambiar(|e| e.barra_de_windows = Some(antes));
-                que_la_cuiden();
-                let _ = acceso_directo();
+                let _ = acceso_directo("Ferraria - Restore the taskbar", RESTAURAR);
                 poner_modo(antes | ABS_AUTOHIDE);
                 mostrar(&v, false);
                 mia = true;
@@ -230,17 +281,32 @@ pub fn arrancar(pedido: isize) {
     });
 }
 
-/// "Ferraria - Restore the taskbar" en el menu Inicio.
-fn acceso_directo() -> Option<()> {
+/// Un acceso a Ferraria en el menu Inicio.
+fn acceso_directo(nombre: &str, args: &str) -> Option<()> {
     let exe = std::env::current_exe().ok()?;
     let menu = std::env::var("APPDATA").ok()?;
     let lnk = std::path::Path::new(&menu)
-        .join(r"Microsoft\Windows\Start Menu\Programs\Ferraria - Restore the taskbar.lnk");
+        .join(r"Microsoft\Windows\Start Menu\Programs")
+        .join(format!("{nombre}.lnk"));
     unsafe {
         let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
         l.SetPath(&HSTRING::from(exe.as_os_str())).ok()?;
-        l.SetArguments(&HSTRING::from(RESTAURAR)).ok()?;
+        l.SetArguments(&HSTRING::from(args)).ok()?;
         let archivo: IPersistFile = l.cast().ok()?;
         archivo.Save(&HSTRING::from(lnk.as_os_str()), true).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cuando_se_reabre() {
+        let rato = DURO_POCO * 10;
+        assert!(hay_que_reabrir(1, rato, false));
+        assert!(!hay_que_reabrir(0, rato, false), "se cerro a proposito");
+        assert!(!hay_que_reabrir(1, rato, true), "se apaga la PC");
+        assert!(!hay_que_reabrir(1, DURO_POCO / 2, false), "falla siempre");
     }
 }

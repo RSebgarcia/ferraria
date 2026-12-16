@@ -35,6 +35,7 @@ mod portapapeles;
 mod radios;
 mod recientes;
 mod red;
+mod registro;
 mod reserva;
 mod retrato;
 mod sharex;
@@ -85,7 +86,20 @@ fn main() -> Result<(), slint::PlatformError> {
     if barra_windows::recado() {
         return Ok(());
     }
-    let pedido = barra_windows::presentarse();
+    let Some(pedido) = barra_windows::presentarse() else {
+        // Ya hay una abierta: la segunda sobra (el acceso del menu Inicio, CAE-112)
+        return Ok(());
+    };
+    registro::anotar_panicos();
+    let r = correr(pedido);
+    registro::anotar(&match &r {
+        Ok(()) => "cierre normal".to_string(),
+        Err(e) => format!("se cerro por un error: {e}"),
+    });
+    r
+}
+
+fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     let inicio = Instant::now();
     // Si se reinicio desde los ajustes (CAE-60), la de antes tiene que soltar todo primero
     let pagina = ui_ajustes::esperar_a_la_anterior();
@@ -257,7 +271,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let (glaze, todos) = (glaze.clone(), todos.clone());
             std::thread::spawn(move || {
                 if let Err(e) = glaze.cambiar_modo(&nuevo) {
-                    registrar(&format!("modo de ventanas: {e}"));
+                    registro::anotar(&format!("modo de ventanas: {e}"));
                 }
                 let quedo = glaze.modo();
                 let _ = slint::invoke_from_event_loop(move || {
@@ -932,7 +946,7 @@ fn main() -> Result<(), slint::PlatformError> {
         if let Some(a) = &aviso {
             linea.push_str(&format!("\nconfiguracion: {a}"));
         }
-        registrar(&linea);
+        registro::anotar(&linea);
     });
 
     let r = slint::run_event_loop();
@@ -962,14 +976,4 @@ fn traje<T: slint::ComponentHandle + 'static>(
 /// Color de Slint -> RGBA en un u32 (el texto vertical va al 80 % de opacidad).
 fn empacar(c: slint::Color) -> u32 {
     u32::from_be_bytes([c.red(), c.green(), c.blue(), 204])
-}
-
-/// Deja una linea en ferraria.log, al lado del ejecutable (no hay consola).
-fn registrar(linea: &str) {
-    if let Some(dir) = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-    {
-        let _ = std::fs::write(dir.join("ferraria.log"), format!("{linea}\n"));
-    }
 }

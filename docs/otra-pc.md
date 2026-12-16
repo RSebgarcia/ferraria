@@ -156,6 +156,8 @@ emparejan una sola vez:
 
 ## Si algo sale mal
 
+- **Ferraria se cerró sola:** vuelve a abrirse en unos segundos. Si no vuelve, en el menú Inicio está "Ferraria". Por
+  qué se cerró queda anotado en `target\release\ferraria.log`.
 - **Desapareció la barra de Windows y Ferraria no está:** en el menú Inicio está el acceso directo "Ferraria -
   Restore the taskbar". Igual, al cerrarse Ferraria, la barra vuelve sola enseguida.
 - **No compila:** casi siempre falta algo de la instalación (el compilador de C++) o Rust quedó viejo
