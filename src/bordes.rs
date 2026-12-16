@@ -52,7 +52,7 @@ fn zona(m: &Monitor, (x, y): (i32, i32), med: &Medidas) -> Option<Zona> {
         Some(Zona::Utilidades)
     } else if de_arriba < borde
         && (x as f32 - ui_tablero::centro(m, med.barra, borde)).abs()
-            <= (ui_tablero::MEDIO_ANCHO + radio) * k
+            <= (ui_tablero::medio_ancho() + radio) * k
     {
         Some(Zona::Tablero)
     } else {

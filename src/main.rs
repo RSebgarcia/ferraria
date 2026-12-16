@@ -57,6 +57,7 @@ mod ui_utilidades;
 mod ventanas;
 mod vertical;
 mod web;
+mod widgets;
 
 use monitores::Capa;
 use slint::Model;

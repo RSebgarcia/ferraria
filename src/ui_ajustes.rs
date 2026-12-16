@@ -12,6 +12,7 @@ use crate::tamano;
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_lanzador::{self, LISTA_ATAJOS, VARIANTES};
 use crate::ui_notas::Pareja;
+use crate::widgets::{self, Widget, DEL_TABLERO, UTILES};
 use crate::{
     avisos, clima, estado, fondos, inicio, tecla_win, tema, ui_bandeja, ui_notas, ui_reloj,
     ui_tablero, ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes,
@@ -838,6 +839,8 @@ impl Ventana {
                     ),
                 ],
             ),
+            seccion("Dashboard widgets", del_tablero(&o.widgets)),
+            seccion("Utilities", de_utiles(&o.utiles)),
             seccion(
                 "Dashboard",
                 vec![
@@ -1119,6 +1122,16 @@ impl Ventana {
                 let _ = self.tx.send(Orden::Partes(v.clone()));
                 ajustes::poner_estado(v);
             }
+            _ if id.starts_with("tablero:") => {
+                let id = &id["tablero:".len()..];
+                ajustes::poner_widgets(widgets::reordenar(&ajustes::otros().widgets, clave, id));
+                ui_tablero::repasar_widgets();
+            }
+            _ if id.starts_with("utiles:") => {
+                let id = &id["utiles:".len()..];
+                ajustes::poner_utiles(reordenar(ajustes::otros().utiles, clave, id));
+                ui_utilidades::repasar_tarjetas();
+            }
             _ => {
                 let v = reordenar(ajustes::otros().orden, clave, id);
                 for b in self.barras.iter().filter_map(|b| b.upgrade()) {
@@ -1313,7 +1326,88 @@ fn es_esquema(puesto: &str, id: &str) -> bool {
     puesto == id || id.split_once('/').is_some_and(|(f, _)| f == puesto)
 }
 
-/// Mueve, esconde o muestra una parte de la barra.
+/// Un panel en chico: cada rectangulo en su lugar.
+fn en_chico(ancho: f32, alto: f32, v: Vec<OpcionAjuste>) -> FilaAjuste {
+    let f = FilaAjuste {
+        valor: ancho,
+        maximo: alto,
+        ..fila(13, "", "", "", "")
+    };
+    con_opciones(f, v)
+}
+
+/// El inicio del tablero en chico y una fila por widget (CAE-96): primero los que se ven, en su orden.
+fn del_tablero(orden: &[String]) -> Vec<FilaAjuste> {
+    let orden = widgets::en_orden(orden);
+    let una = |w: &Widget| {
+        let clave = format!("tablero:{}", w.id);
+        fila(7, &clave, w.icono, w.nombre, w.detalle)
+    };
+    let (sitios, ancho, alto) = widgets::tablero(&orden, false, false);
+    let chico = (DEL_TABLERO.iter().zip(&sitios))
+        .filter(|(_, s)| s.ve)
+        .map(|(w, s)| OpcionAjuste {
+            x: s.x,
+            y: s.y,
+            ancho: s.ancho,
+            alto: s.alto,
+            ..opcion(w.id, w.icono, w.nombre, false)
+        });
+    let mut v = vec![en_chico(ancho, alto, chico.collect())];
+    for (i, id) in orden.iter().enumerate() {
+        let (sube, baja) = widgets::se_mueve(&orden, i);
+        v.extend(
+            DEL_TABLERO
+                .iter()
+                .filter(|w| w.id == id)
+                .map(|w| FilaAjuste {
+                    prendido: true,
+                    sube,
+                    baja,
+                    ..una(w)
+                }),
+        );
+    }
+    let faltan = DEL_TABLERO
+        .iter()
+        .filter(|w| !orden.iter().any(|o| o == w.id));
+    v.extend(faltan.map(una));
+    v
+}
+
+/// Lo mismo con las tarjetas de las utilidades.
+fn de_utiles(orden: &[String]) -> Vec<FilaAjuste> {
+    let una = |w: &Widget| {
+        let clave = format!("utiles:{}", w.id);
+        fila(7, &clave, w.icono, w.nombre, w.detalle)
+    };
+    let (lugares, alto) = widgets::utiles(orden);
+    let caja = |y: f32, alto: f32, icono: &str| OpcionAjuste {
+        x: 16.0,
+        y,
+        ancho: ui_utilidades::ANCHO - 32.0,
+        alto,
+        ..opcion("", icono, "", false)
+    };
+    // Arriba, el encabezado, que esta siempre
+    let mut chico = vec![caja(16.0, 110.0, "")];
+    let puestas = UTILES.iter().zip(lugares).filter(|(_, y)| *y > 0.0);
+    chico.extend(puestas.map(|((w, alto), y)| caja(y, *alto, w.icono)));
+    let mut v = vec![en_chico(ui_utilidades::ANCHO, alto, chico)];
+    for (i, id) in orden.iter().enumerate() {
+        v.extend(UTILES.iter().filter(|u| u.0.id == id).map(|u| FilaAjuste {
+            prendido: true,
+            sube: i > 0,
+            baja: i + 1 < orden.len(),
+            ..una(&u.0)
+        }));
+    }
+    let faltan = UTILES.iter().filter(|u| !orden.iter().any(|o| o == u.0.id));
+    v.extend(faltan.map(|u| una(&u.0)));
+    v
+}
+
+/// Mueve, esconde o muestra una parte de la barra o una tarjeta de las utilidades.
 fn reordenar(mut v: Vec<String>, que: &str, parte: &str) -> Vec<String> {
     let donde = v.iter().position(|p| p == parte);
     match (que, donde) {
