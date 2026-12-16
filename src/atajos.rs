@@ -1,6 +1,6 @@
 //! Los atajos de teclado que andan desde cualquier programa (CAE-56 a CAE-60).
 
-use crate::{ui_ajustes, ui_color, ui_lanzador, ui_sesion, ui_tablero, ui_utilidades};
+use crate::{tema, ui_ajustes, ui_color, ui_lanzador, ui_sesion, ui_tablero, ui_utilidades};
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_NOREPEAT, MOD_WIN, VK_OEM_PERIOD, VK_SPACE,
@@ -33,12 +33,12 @@ const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 10] = [
     (WIN_ALT, b'S' as u16, ui_ajustes::alternar),
 ];
 
-static MIO: AtomicBool = AtomicBool::new(false);
+static SOLA: AtomicBool = AtomicBool::new(false);
 
-/// Si Alt+Espacio es de Ferraria. Mientras lo tenga otro lanzador (Stellaria), la tecla Win tambien es suya:
-/// si no, se abririan los dos.
-pub fn es_mio() -> bool {
-    MIO.load(Ordering::Relaxed)
+/// Si no esta abierta Stellaria (corre en Zebar), que tambien usa la tecla Win: se abririan los dos lanzadores.
+/// Que otro programa tenga Alt+Espacio no importa (CAE-113): RustyFiles lo usa, y la tecla Win no.
+pub fn sin_stellaria() -> bool {
+    SOLA.load(Ordering::Relaxed)
 }
 
 pub fn arrancar() {
@@ -52,7 +52,8 @@ pub fn arrancar() {
                 tomados[i] = tomados[i]
                     || RegisterHotKey(nadie, i as i32, con | MOD_NOREPEAT, *tecla as u32) != 0;
             }
-            MIO.store(tomados[0] || prueba, Ordering::Relaxed);
+            let sola = tomados[0] || tema::ruta_de_proceso(&["zebar.exe"]).is_none();
+            SOLA.store(sola || prueba, Ordering::Relaxed);
         };
         tomar();
         SetTimer(nadie, 0, 10_000, None);
