@@ -37,6 +37,45 @@ component Boton inherits Rectangle {
     }
 }
 
+// Una respuesta a la llamada
+component Respuesta inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <brush> fondo;
+    in property <color> tinta;
+    callback clic();
+    width: 62px;
+    height: 56px;
+    border-radius: toque.pressed ? 12px : 20px;
+    background: fondo;
+    accessible-role: button;
+    accessible-label: nombre;
+    animate border-radius { duration: 200ms; }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: tinta.transparentize(toque.pressed ? 0.84 : toque.has-hover ? 0.9 : 1);
+        animate background { duration: 200ms; }
+    }
+    Text {
+        y: 7px;
+        text: icono;
+        font-family: "Material Symbols Rounded";
+        font-size: 22px;
+        color: tinta;
+    }
+    Text {
+        y: 33px;
+        text: nombre;
+        font-size: 12px;
+        font-weight: 600;
+        color: tinta;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clic(); }
+    }
+}
+
 component Textos inherits VerticalLayout {
     in property <string> etiqueta;
     in property <string> titulo;
@@ -73,7 +112,7 @@ export component PanelIsla inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
     in property <length> radio: 25px;
-    // "cancion" o "aviso"
+    // "cancion", "aviso" o "llamada"
     in property <string> modo: "cancion";
     callback encima(bool);
 
@@ -93,6 +132,14 @@ export component PanelIsla inherits Window {
     in property <string> titulo-aviso;
     in property <string> cuerpo;
 
+    // La llamada de la otra PC (CAE-110): 0 entra, 1 sale, 2 contestaron, 3 no contestaron
+    in property <int> llamada-estado;
+    in property <string> llamada-nombre;
+    in property <string> llamada-texto;
+    in property <image> llamada-foto;
+    // Si o no; en la que sale, no = cortar
+    callback contestar(bool);
+
     title: "ferraria-isla";
     no-frame: true;
     background: transparent;
@@ -108,7 +155,8 @@ export component PanelIsla inherits Window {
             abierto: root.abierto;
             animar: root.animar;
             radio: root.radio;
-            superficie: TintaMini.superficie;
+            // La llamada puede salir encima del tablero: que no se trasluzca
+            superficie: modo == "llamada" ? TintaMini.superficie.with-alpha(1) : TintaMini.superficie;
 
             if modo == "cancion": Rectangle {
                 Rectangle {
@@ -164,6 +212,70 @@ export component PanelIsla inherits Window {
                             }
                         }
                     }
+                }
+            }
+
+            if modo == "llamada": Rectangle {
+                // Mientras suena, dos anillos que salen de la foto
+                property <float> paso: root.abierto && root.animar && llamada-estado < 2 ? mod(animation-tick(), 1600ms) / 1600ms : 0;
+                if root.animar && llamada-estado < 2: Rectangle {
+                    for n in 2: Rectangle {
+                        property <float> t: mod(paso + n * 0.5, 1);
+                        x: 46px - self.width / 2;
+                        y: parent.height / 2 - 4px - self.height / 2;
+                        width: 60px + 22px * t;
+                        height: self.width;
+                        border-radius: self.width / 2;
+                        border-width: 2px;
+                        border-color: TintaMini.primario.transparentize(0.3 + 0.7 * t);
+                    }
+                }
+                Rectangle {
+                    x: 16px;
+                    y: parent.height / 2 - 34px;
+                    width: 60px;
+                    height: 60px;
+                    border-radius: 30px;
+                    background: llamada-foto.width > 0 ? transparent : TintaMini.contenedor-primario;
+                    if llamada-foto.width > 0: Image {
+                        width: 60px;
+                        height: 60px;
+                        source: llamada-foto;
+                    }
+                    if llamada-foto.width == 0: Text {
+                        text: "\u{e7fd}";
+                        font-family: "Material Symbols Rounded";
+                        font-size: 32px;
+                        color: TintaMini.sobre-contenedor-primario;
+                    }
+                }
+                Textos {
+                    x: 96px;
+                    y: 6px;
+                    width: parent.width - 96px - (llamada-estado == 0 ? 152px : llamada-estado == 1 ? 86px : 16px);
+                    height: parent.height - 18px;
+                    etiqueta: llamada-estado == 0 ? "CALLING YOU" : llamada-estado == 1 ? "CALLING" : llamada-estado == 2 ? "ANSWERED" : "CALL ENDED";
+                    titulo: llamada-nombre;
+                    detalle: llamada-texto;
+                    alto-detalle: 34px;
+                }
+                if llamada-estado == 0: Respuesta {
+                    x: parent.width - 144px;
+                    y: parent.height / 2 - 32px;
+                    icono: "\u{e5ca}";
+                    nombre: "Yes";
+                    fondo: TintaMini.primario;
+                    tinta: TintaMini.sobre-primario;
+                    clic => { root.contestar(true); }
+                }
+                if llamada-estado < 2: Respuesta {
+                    x: parent.width - 76px;
+                    y: parent.height / 2 - 32px;
+                    icono: llamada-estado == 0 ? "\u{e5cd}" : "\u{e0b1}";
+                    nombre: llamada-estado == 0 ? "No" : "Cancel";
+                    fondo: TintaMini.alerta;
+                    tinta: TintaMini.sobre-alerta;
+                    clic => { root.contestar(false); }
                 }
             }
 

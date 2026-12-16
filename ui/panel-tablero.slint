@@ -446,7 +446,9 @@ component UltimaNota inherits Rectangle {
     // En una reunion (CAE-99): la otra persona y uno
     in property <bool> reunida;
     in property <bool> yo-reunido;
+    in property <image> retrato;
     callback clic();
+    callback llamar();
     callback alternar-reunido();
     Rectangle {
         x: 112px;
@@ -484,9 +486,26 @@ component UltimaNota inherits Rectangle {
             vertical-alignment: self.preferred-height > self.height ? top : center;
         }
     }
+    property <length> corre: retrato.width > 0 ? 20px : 0px;
+    if retrato.width > 0: Image {
+        x: 132px;
+        y: 65px;
+        width: 22px;
+        height: 22px;
+        source: retrato;
+    }
+    // Con la foto, el estado va en la esquina
+    if retrato.width > 0: Rectangle {
+        x: 145px;
+        y: 78px;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: TintaMini.contenedor;
+    }
     Rectangle {
-        x: 136px;
-        y: 72px;
+        x: retrato.width > 0 ? 147px : 136px;
+        y: retrato.width > 0 ? 80px : 72px;
         width: 8px;
         height: 8px;
         border-radius: 4px;
@@ -497,12 +516,12 @@ component UltimaNota inherits Rectangle {
         border-color: TintaMini.contorno;
     }
     Linea {
-        x: 151px;
+        x: 151px + corre - (corre > 0px ? 9px : 0px);
         y: 66px;
-        width: root.width - 200px;
+        width: root.width - self.x - (conectada ? 82px : 49px);
         height: 20px;
-        text: yo.has-hover ? (yo-reunido ? "You: in a meeting" : "You: free to talk")
-            : conectada ? otro + "  ·  " + (reunida ? "in a meeting" : "free to talk")
+        text: yo.has-hover ? (yo-reunido ? "You: meeting" : "You: free")
+            : conectada ? otro + "  ·  " + (reunida ? "meeting" : "free")
             : hace != "" ? otro + "  ·  " + hace : otro;
         font-size: 12.5px;
         color: yo.has-hover ? TintaMini.texto : TintaMini.texto-suave;
@@ -537,6 +556,27 @@ component UltimaNota inherits Rectangle {
         accessible-label: "Notes with " + otro;
         clicked => { root.clic(); }
     }
+    // "Are you there?" (CAE-110)
+    if conectada: Rectangle {
+        x: parent.width - 78px;
+        y: 62px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: llama.pressed ? TintaMini.primario : llama.has-hover ? TintaMini.realce : TintaMini.contenedor-alto;
+        animate background { duration: 200ms; }
+        Simbolo {
+            text: "\u{e0b0}";
+            font-size: 16px;
+            color: llama.pressed ? TintaMini.sobre-primario : TintaMini.primario;
+        }
+        llama := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: "Ask " + otro + " if they are there";
+            clicked => { root.llamar(); }
+        }
+    }
     // Sobre la foto: como estoy yo. Un clic lo cambia
     Forma {
         x: 12px;
@@ -565,7 +605,9 @@ component Charla inherits Rectangle {
     in property <bool> conectada;
     in property <bool> reunida;
     in property <[NotaTablero]> notas;
+    in property <image> retrato;
     callback escribir(string);
+    callback llamar();
     callback cerrar();
     border-radius: 28px;
     background: TintaMini.contenedor;
@@ -609,8 +651,16 @@ component Charla inherits Rectangle {
             padding-bottom: 4px;
             for n in notas: Rectangle {
                 height: letra.preferred-height + 14px + 17px;
+                property <length> margen: retrato.width > 0 ? 52px : 16px;
+                if !n.mia && retrato.width > 0: Image {
+                    x: 16px;
+                    y: 1px;
+                    width: 28px;
+                    height: 28px;
+                    source: retrato;
+                }
                 burbuja := Rectangle {
-                    x: n.mia ? parent.width - self.width - 16px : 16px;
+                    x: n.mia ? parent.width - self.width - 16px : margen;
                     y: 0px;
                     width: letra.width + 26px;
                     height: letra.preferred-height + 14px;
@@ -627,7 +677,7 @@ component Charla inherits Rectangle {
                     }
                 }
                 pie := Linea {
-                    x: n.mia ? parent.width - self.width - 22px : 22px;
+                    x: n.mia ? parent.width - self.width - 22px : margen + 6px;
                     y: burbuja.height + 1px;
                     width: self.preferred-width;
                     height: 15px;
@@ -639,10 +689,30 @@ component Charla inherits Rectangle {
         }
     }
 
-    Rectangle {
+    if conectada: Rectangle {
         x: 12px;
         y: parent.height - 52px;
-        width: parent.width - 24px - 48px;
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        background: llama.has-hover ? TintaMini.realce : TintaMini.contenedor-alto;
+        animate background { duration: 200ms; }
+        Simbolo {
+            text: "\u{e0b0}";
+            font-size: 19px;
+            color: TintaMini.primario;
+        }
+        llama := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: "Ask " + otro + " if they are there";
+            clicked => { root.llamar(); }
+        }
+    }
+    Rectangle {
+        x: conectada ? 60px : 12px;
+        y: parent.height - 52px;
+        width: parent.width - self.x - 60px;
         height: 40px;
         border-radius: 20px;
         background: TintaMini.contenedor-alto;
@@ -751,6 +821,10 @@ export component PanelTablero inherits Window {
     callback alternar-reunido();
     in property <string> nota-ultima;
     in property <string> nota-hace;
+    // La foto de la otra persona (CAE-110), en la tarjeta y en la charla
+    in property <image> nota-retrato;
+    in property <image> nota-retrato-charla;
+    callback llamar();
     in property <int> notas-nuevas;
     in property <[NotaTablero]> notas;
     in property <bool> charla;
@@ -1129,6 +1203,8 @@ export component PanelTablero inherits Window {
                                     alternar-reunido => { root.alternar-reunido(); }
                                     ultima: nota-ultima;
                                     hace: nota-hace;
+                                    retrato: nota-retrato;
+                                    llamar => { root.llamar(); }
                                     nuevas: notas-nuevas;
                                     abierta: charla;
                                     clic => { root.abrir-charla(!charla); }
@@ -1445,6 +1521,8 @@ export component PanelTablero inherits Window {
                             conectada: nota-conectada;
                             reunida: nota-reunida;
                             notas: root.notas;
+                            retrato: nota-retrato-charla;
+                            llamar => { root.llamar(); }
                             escribir(t) => { root.escribir-nota(t); }
                             cerrar => {
                                 teclas.focus();

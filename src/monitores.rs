@@ -191,6 +191,12 @@ pub fn mostrar(titulo: &str, visible: bool) {
     }
 }
 
+/// La pone delante de las demas de su capa, sin darle el teclado.
+pub fn al_frente(titulo: &str) {
+    let f = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE;
+    unsafe { SetWindowPos(ventana(titulo) as HWND, HWND_TOPMOST, 0, 0, 0, 0, f) };
+}
+
 /// Deja una ventana de la capa Aire siempre justo debajo de otra: el marco pinta la franja de la barra y, arriba de
 /// ella, la taparia (CAE-83).
 pub fn debajo_de(titulo: &str, de: &str) {

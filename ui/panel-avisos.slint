@@ -9,6 +9,8 @@ export struct Tostada {
     mensaje: string,
     alerta: bool,
     sale: bool,
+    // De quien es, en vez del icono (CAE-110)
+    foto: image,
 }
 
 export component PanelAvisos inherits Window {
@@ -51,8 +53,13 @@ export component PanelAvisos inherits Window {
                     width: 40px;
                     height: 40px;
                     border-radius: 20px;
-                    background: t.alerta ? TintaMini.alerta : TintaMini.contenedor-primario;
-                    Text {
+                    background: t.foto.width > 0 ? transparent : t.alerta ? TintaMini.alerta : TintaMini.contenedor-primario;
+                    if t.foto.width > 0: Image {
+                        width: 40px;
+                        height: 40px;
+                        source: t.foto;
+                    }
+                    if t.foto.width == 0: Text {
                         text: t.icono;
                         font-family: "Material Symbols Rounded";
                         font-size: 22px;
