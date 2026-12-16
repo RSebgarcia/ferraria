@@ -2,3 +2,4 @@
 *.log
 ferraria-estado.toml
 ferraria-notas.*
+ferraria-pendientes.*

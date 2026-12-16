@@ -72,7 +72,7 @@ const SEMANA: f32 = 18.0;
 const MINIMO: f32 = 480.0;
 
 /// En el orden en que las recibe el panel (`lugares` en ui/panel-utilidades.slint), con su alto.
-pub const UTILES: [(Widget, f32); 4] = [
+pub const UTILES: [(Widget, f32); 5] = [
     (
         w(
             "atajos",
@@ -104,7 +104,18 @@ pub const UTILES: [(Widget, f32); 4] = [
         ),
         142.0,
     ),
+    (
+        w(
+            "pendientes",
+            "\u{e6b1}",
+            "To-do",
+            "A list, with reminders at a time",
+        ),
+        248.0,
+    ),
 ];
+/// El ancho de una tarjeta de las utilidades.
+const UTIL: f32 = 368.0;
 
 fn numero(id: &str) -> Option<usize> {
     DEL_TABLERO.iter().position(|w| w.id == id)
@@ -269,19 +280,43 @@ pub fn tablero(v: &[String], charla: bool, seis: bool) -> ([SitioWidget; 7], f32
     (sitios, ancho, alto)
 }
 
-/// Donde empieza cada tarjeta (0 = no se ve) y cuanto mide el panel de alto.
-pub fn utiles(v: &[String]) -> ([f32; 4], f32) {
-    let (mut lugares, mut y) = ([0.0; 4], 138.0);
+/// Donde va cada tarjeta, y cuanto mide el panel (ancho, alto). Si de alto no entra en `tope`, van en dos columnas.
+pub fn utiles(v: &[String], tope: f32) -> ([SitioWidget; UTILES.len()], f32, f32) {
+    // Arriba queda el encabezado; abajo, 16 px, como a los costados
+    const ARRIBA: f32 = 138.0;
+    let mut van: Vec<usize> = Vec::new();
     for id in v {
-        if let Some(i) = UTILES.iter().position(|u| u.0.id == id) {
-            if lugares[i] == 0.0 {
-                lugares[i] = y;
-                y += UTILES[i].1 + AIRE;
-            }
+        let i = UTILES.iter().position(|u| u.0.id == id);
+        van.extend(i.filter(|i| !van.contains(i)));
+    }
+    let alto = |v: &[usize]| v.iter().map(|i| UTILES[*i].1 + AIRE).sum::<f32>();
+    let corte = if ARRIBA + alto(&van) + 4.0 <= tope {
+        van.len()
+    } else {
+        // Donde las dos quedan mas parejas
+        let mas_alta = |n: &usize| alto(&van[..*n]).max(alto(&van[*n..]));
+        (1..=van.len())
+            .min_by(|a, b| mas_alta(a).total_cmp(&mas_alta(b)))
+            .unwrap_or(0)
+    };
+    let mut sitios: [SitioWidget; UTILES.len()] = Default::default();
+    for (n, columna) in [&van[..corte], &van[corte..]].into_iter().enumerate() {
+        let mut y = ARRIBA;
+        for &i in columna {
+            sitios[i] = SitioWidget {
+                ve: true,
+                x: 16.0 + n as f32 * (UTIL + AIRE),
+                y,
+                ancho: UTIL,
+                alto: UTILES[i].1,
+            };
+            y += UTILES[i].1 + AIRE;
         }
     }
-    // Abajo quedan 16 px, como a los costados
-    (lugares, y + 4.0)
+    let columnas = if corte < van.len() { 2.0 } else { 1.0 };
+    let ancho = 32.0 + columnas * UTIL + (columnas - 1.0) * AIRE;
+    let alto = ARRIBA + alto(&van[..corte]).max(alto(&van[corte..])) + 4.0;
+    (sitios, ancho, alto)
 }
 
 #[cfg(test)]
@@ -376,11 +411,20 @@ mod tests {
     #[test]
     fn las_utilidades_se_apilan() {
         let todas = v("atajos despierta timer capturas");
-        assert_eq!(utiles(&todas), ([138.0, 274.0, 360.0, 552.0], 710.0));
-        assert_eq!(
-            utiles(&v("capturas atajos")),
-            ([292.0, 0.0, 0.0, 138.0], 432.0)
-        );
-        assert_eq!(utiles(&[]).1, 142.0);
+        let y = |s: &[SitioWidget]| s.iter().map(|s| s.y).collect::<Vec<_>>();
+        let (s, ancho, alto) = utiles(&todas, 1000.0);
+        assert_eq!(y(&s), [138.0, 274.0, 360.0, 552.0, 0.0]);
+        assert_eq!((ancho, alto), (400.0, 710.0));
+        let (s, _, alto) = utiles(&v("capturas atajos capturas nada"), 1000.0);
+        assert_eq!((s[3].y, s[0].y, alto), (138.0, 292.0, 432.0));
+        assert_eq!(utiles(&[], 1000.0).2, 142.0);
+        // Con los pendientes no entra en una pantalla baja: dos columnas
+        let todas = v("atajos pendientes despierta timer capturas");
+        assert_eq!(utiles(&todas, 1000.0).2, 970.0);
+        let (s, ancho, alto) = utiles(&todas, 700.0);
+        assert_eq!((ancho, alto), (780.0, 574.0));
+        assert_eq!((s[0].x, s[4].x, s[1].x, s[2].x), (16.0, 16.0, 396.0, 396.0));
+        // La de ahora es la mas alta de las dos columnas: tiene que entrar siempre (tamano.rs, POPUPS)
+        assert!(alto <= 710.0);
     }
 }
