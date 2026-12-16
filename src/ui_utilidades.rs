@@ -246,10 +246,8 @@ impl Utilidades {
     fn teclado(&self) {
         if self.con_mouse.replace(false) {
             self.tuvo.set(false);
-            // Si ya lo tenia prestado, se lo queda
-            if self.prestado.replace(false) {
-                return;
-            }
+            // Si lo tenia prestado, se lo queda
+            self.prestado.set(false);
             self.recordar_ventana();
             unsafe { SetForegroundWindow(monitores::ventana(TITULO) as HWND) };
         }
