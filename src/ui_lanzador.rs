@@ -16,6 +16,7 @@ use crate::recientes;
 use crate::sistema::{self, Energia};
 use crate::tema;
 use crate::ui_avisos::{avisar, Tipo};
+use crate::ui_color;
 use crate::ui_tablero;
 use crate::ventanas;
 use crate::{
@@ -850,7 +851,12 @@ impl Lanzador {
             .filter(|c| texto.is_empty() || normal(&c.texto).contains(texto))
             .map(|c| {
                 let (icono, titulo) = c.decir();
-                let f = simbolo(icono, &titulo, &avisos::hace(c.hora, ahora));
+                let mut f = simbolo(icono, &titulo, &avisos::hace(c.hora, ahora));
+                // Un color copiado se muestra (CAE-109)
+                if let Some(c) = ui_color::leer(&c.texto) {
+                    f.tipo = 3;
+                    (f.c1, f.c2, f.c3, f.c4) = (c, c, c, c);
+                }
                 (f, Accion::Copiado(c.clone()))
             })
             .collect()
@@ -1043,7 +1049,7 @@ impl Lanzador {
             Accion::Color => {
                 self.cerrar(true);
                 // Cuando el lanzador ya se fue
-                slint::Timer::single_shot(Duration::from_millis(420), crate::ui_color::alternar);
+                slint::Timer::single_shot(Duration::from_millis(420), ui_color::alternar);
             }
             Accion::Claridad => {
                 let nuevo = if tema::ajustes().oscuro() {

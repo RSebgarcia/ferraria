@@ -2,7 +2,7 @@
 import { TintaMini } from "panel-mini.slint";
 import { Simbolo, Linea } from "panel-tablero.slint";
 
-export struct CopiadoFila { icono: string, texto: string, hace: string, puesto: bool }
+export struct CopiadoFila { icono: string, texto: string, hace: string, puesto: bool, es-color: bool, tono: color }
 
 export component TarjetaCopiado inherits Rectangle {
     in property <[CopiadoFila]> filas;
@@ -91,7 +91,17 @@ export component TarjetaCopiado inherits Rectangle {
             height: 38px;
             border-radius: 14px;
             background: TintaMini.texto.transparentize(toque.pressed ? 0.9 : toque.has-hover ? 0.95 : 1);
-            Simbolo {
+            // Un color copiado se muestra (CAE-109)
+            if f.es-color: Rectangle {
+                x: 10px;
+                width: 22px;
+                height: 22px;
+                border-radius: 7px;
+                background: f.tono;
+                border-width: 1px;
+                border-color: TintaMini.contorno;
+            }
+            if !f.es-color: Simbolo {
                 x: 10px;
                 width: 22px;
                 text: f.puesto ? "\u{e5ca}" : toque.has-hover ? "\u{e14d}" : f.icono;

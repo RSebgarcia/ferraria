@@ -6,7 +6,7 @@
 
 use crate::portapapeles::{self, Clase, Copiado};
 use crate::ui_avisos::{avisar, Tipo};
-use crate::{ajustes, avisos, sistema, ui_utilidades, CopiadoFila, PanelUtilidades};
+use crate::{ajustes, avisos, sistema, ui_color, ui_utilidades, CopiadoFila, PanelUtilidades};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -74,11 +74,14 @@ impl Tarjeta {
         let filas = self.copiado.borrow();
         let filas = filas.iter().enumerate().map(|(i, c)| {
             let (icono, texto) = c.decir();
+            let color = ui_color::leer(&c.texto);
             CopiadoFila {
                 icono: icono.into(),
                 texto: texto.into(),
                 hace: avisos::hace(c.hora, ahora).into(),
                 puesto: puesto == Some(i),
+                es_color: color.is_some(),
+                tono: color.unwrap_or_default(),
             }
         });
         p.set_copiado(ModelRc::new(VecModel::from(filas.collect::<Vec<_>>())));

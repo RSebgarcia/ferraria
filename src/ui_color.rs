@@ -308,6 +308,62 @@ fn texto(formato: usize, [r, g, b]: Rgb) -> String {
     }
 }
 
+/// El color que dice ese texto, si es solo un color: #RGB, #RRGGBB, rgb() o hsl() (CAE-109).
+pub fn leer(t: &str) -> Option<slint::Color> {
+    let t = t.trim();
+    // Lo copiado puede ser un archivo entero
+    if t.len() > 32 {
+        return None;
+    }
+    let t = t.to_ascii_lowercase();
+    if let Some(h) = t.strip_prefix('#') {
+        if !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let v = u32::from_str_radix(h, 16).ok()?;
+        // En los cortos cada cifra vale por dos
+        let corto = |i: u32| ((v >> i & 15) * 17) as u8;
+        return match h.len() {
+            3 => Some(slint::Color::from_rgb_u8(corto(8), corto(4), corto(0))),
+            6 => Some(slint::Color::from_rgb_u8(
+                (v >> 16) as u8,
+                (v >> 8) as u8,
+                v as u8,
+            )),
+            _ => None,
+        };
+    }
+    let (que, n) = t.strip_suffix(')')?.split_once('(')?;
+    let n: Vec<&str> = n.split(',').map(str::trim).collect();
+    let [a, b, c] = n[..] else { return None };
+    match que {
+        "rgb" => Some(slint::Color::from_rgb_u8(
+            a.parse().ok()?,
+            b.parse().ok()?,
+            c.parse().ok()?,
+        )),
+        "hsl" => {
+            let por_ciento = |s: &str| {
+                let v: f32 = s.strip_suffix('%')?.parse().ok()?;
+                (0.0..=100.0).contains(&v).then_some(v / 100.0)
+            };
+            let h: f32 = a.parse().ok()?;
+            let (s, l) = (por_ciento(b)?, por_ciento(c)?);
+            let canal = |n: f32| {
+                let k = (n + h.rem_euclid(360.0) / 30.0) % 12.0;
+                let v = l - s * l.min(1.0 - l) * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0);
+                (v * 255.0).round() as u8
+            };
+            Some(slint::Color::from_rgb_u8(
+                canal(0.0),
+                canal(8.0),
+                canal(4.0),
+            ))
+        }
+        _ => None,
+    }
+}
+
 fn hsl(c: Rgb) -> [u32; 3] {
     let [r, g, b] = c.map(|v| v as f32 / 255.0);
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
@@ -360,6 +416,37 @@ mod tests {
         assert_eq!(texto(2, [255, 255, 255]), "hsl(0, 0%, 100%)");
         assert_eq!(texto(2, [0, 0, 255]), "hsl(240, 100%, 50%)");
         assert_eq!(texto(2, [255, 0, 1]), "hsl(0, 100%, 50%)");
+    }
+
+    #[test]
+    fn se_leen_los_colores_copiados() {
+        let es = |t: &str| leer(t).map(|c| [c.red(), c.green(), c.blue()]);
+        for c in [[255, 184, 10], [0, 0, 0], [255, 255, 255], [18, 52, 86]] {
+            assert_eq!(es(&texto(0, c)), Some(c));
+            assert_eq!(es(&texto(1, c)), Some(c));
+            // HSL redondea: puede quedar a un pelo
+            let h = es(&texto(2, c)).unwrap();
+            assert!(
+                h.iter().zip(c).all(|(a, b)| a.abs_diff(b) <= 3),
+                "{c:?} {h:?}"
+            );
+        }
+        assert_eq!(es(" #fb0\n"), Some([255, 187, 0]));
+        for t in [
+            "#12345",
+            "#+12345",
+            "# fondo",
+            "rgb(1, 2)",
+            "rgb(300, 0, 0)",
+            "hsl(10, 20, 30)",
+            "hsl(1, 200%, 3%)",
+            "color #FFB80A",
+            "#ñandu",
+            "",
+            "f(1,2,3)",
+        ] {
+            assert_eq!(es(t), None, "{t}");
+        }
     }
 
     #[test]
