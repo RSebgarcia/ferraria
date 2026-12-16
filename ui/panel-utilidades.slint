@@ -1,5 +1,5 @@
 // El panel de utilidades (CAE-59), como el de Stellaria: sale de la esquina de abajo a la derecha. Arriba, la fecha
-// y como esta todo; abajo, una tarjeta por cosa. Las medidas suman 400 x 710 (tambien en src/ui_utilidades.rs).
+// y como esta todo; abajo, una tarjeta por cosa. Que tarjetas van y donde lo dice src/widgets.rs.
 import { Cajon } from "cajon.slint";
 import { TintaMini } from "panel-mini.slint";
 import { Forma, Formas } from "formas.slint";
@@ -153,6 +153,8 @@ export component PanelUtilidades inherits Window {
     in property <bool> animar: true;
     in property <length> radio: 25px;
     in property <string> fecha: "Thursday, December 10";
+    // Donde empieza cada tarjeta (CAE-96): atajos, despierta, timer, capturas. 0 = no se ve
+    in property <[length]> lugares;
 
     in property <bool> hay-wifi;
     in property <bool> wifi;
@@ -267,8 +269,8 @@ export component PanelUtilidades inherits Window {
                 }
             }
 
-            Tarjeta {
-                y: 138px;
+            if root.lugares[0] > 0px: Tarjeta {
+                y: root.lugares[0];
                 height: 124px;
                 Encabezado {
                     icono: "\u{ea0b}";
@@ -346,8 +348,8 @@ export component PanelUtilidades inherits Window {
                 }
             }
 
-            Tarjeta {
-                y: 274px;
+            if root.lugares[1] > 0px: Tarjeta {
+                y: root.lugares[1];
                 height: 74px;
                 Rectangle {
                     x: 16px;
@@ -412,8 +414,8 @@ export component PanelUtilidades inherits Window {
                 }
             }
 
-            Tarjeta {
-                y: 360px;
+            if root.lugares[2] > 0px: Tarjeta {
+                y: root.lugares[2];
                 height: 180px;
                 Encabezado {
                     y: 15px;
@@ -468,8 +470,8 @@ export component PanelUtilidades inherits Window {
                 }
             }
 
-            Tarjeta {
-                y: 552px;
+            if root.lugares[3] > 0px: Tarjeta {
+                y: root.lugares[3];
                 height: 142px;
                 Encabezado {
                     icono: "\u{f7d2}";

@@ -4,6 +4,7 @@
 //! del repo). Si no esta o tiene un error, se usa la copia del repo que va adentro del programa,
 //! y el problema queda anotado en ferraria.log.
 
+use crate::widgets;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -34,6 +35,8 @@ pub struct Config {
     pub bordes: Bordes,
     #[serde(default)]
     pub tablero: Tablero,
+    #[serde(default)]
+    pub utilidades: Utilidades,
     #[serde(default)]
     pub lanzador: Lanzador,
     #[serde(default)]
@@ -222,11 +225,31 @@ impl Default for Lanzador {
 #[serde(default)]
 pub struct Tablero {
     pub letras: bool,
+    /// Que se ve en el inicio y en que orden (CAE-96).
+    pub widgets: Vec<String>,
+}
+
+/// Las tarjetas del panel de utilidades (CAE-96), de arriba hacia abajo.
+#[derive(Deserialize, Clone)]
+#[serde(default)]
+pub struct Utilidades {
+    pub tarjetas: Vec<String>,
+}
+
+impl Default for Utilidades {
+    fn default() -> Self {
+        Utilidades {
+            tarjetas: widgets::todos(widgets::UTILES.iter().map(|u| &u.0)),
+        }
+    }
 }
 
 impl Default for Tablero {
     fn default() -> Self {
-        Tablero { letras: true }
+        Tablero {
+            letras: true,
+            widgets: widgets::todos(widgets::DEL_TABLERO.iter()),
+        }
     }
 }
 

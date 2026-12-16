@@ -16,11 +16,16 @@ export struct OpcionAjuste {
     c2: color,
     c3: color,
     teclas: [string],
+    // Su lugar en el panel en chico (tipo 13)
+    x: float,
+    y: float,
+    ancho: float,
+    alto: float,
 }
 
 // tipo: 0 si o no, 1 deslizador, 2 boton (sin texto = solo informa), 3 para escribir, 4 para elegir (chips),
 // 5 para elegir (pegados), 6 esquemas de color, 7 parte de la barra, 8 atajos, 9 la barra en chico, 10 texto,
-// 11 tarjetas, 12 botones sueltos
+// 11 tarjetas, 12 botones sueltos, 13 un panel en chico (mide valor x maximo)
 export struct FilaAjuste {
     tipo: int,
     clave: string,
@@ -273,6 +278,8 @@ component Fila inherits Rectangle {
     property <int> por-renglon: f.tipo == 8 ? 2 : f.tipo == 11 ? 3 : 5;
     property <int> renglones: ceil(f.opciones.length / por-renglon);
     property <length> cada: (self.width - 12px - (por-renglon - 1) * 8px) / por-renglon;
+    // Cuanto se achica el panel del tipo 13
+    property <length> chico: min(0.34px, 170px / max(1, f.maximo));
     // Las que tienen icono, nombre y algo a la derecha
     property <bool> comun: f.tipo <= 2 || f.tipo == 5 || f.tipo == 7;
     property <length> control: f.tipo == 0 ? 52px : f.tipo == 1 ? 264px : f.tipo == 5 ? f.opciones.length * 96px : f.tipo == 7 ? 140px : f.boton != "" ? boton.width : 0px;
@@ -284,7 +291,8 @@ component Fila inherits Rectangle {
         : f.tipo == 8 ? renglones * 60px + 4px
         : f.tipo == 9 ? 64px
         : f.tipo == 10 ? parrafo.preferred-height + 12px
-        : f.tipo == 11 ? 116px : 52px;
+        : f.tipo == 11 ? 116px
+        : f.tipo == 13 ? f.maximo * chico + 36px : 52px;
     border-radius: 14px;
 
     if comun: Rectangle {
@@ -659,6 +667,31 @@ component Fila inherits Rectangle {
                     text: o.icono;
                     font-size: 18px;
                     color: o.id == "logo" ? TintaMini.primario : o.id == "apagado" ? TintaMini.error : TintaMini.texto-suave;
+                }
+            }
+        }
+    }
+    if f.tipo == 13: Rectangle {
+        x: 14px;
+        y: 8px;
+        width: parent.width - 28px;
+        height: parent.height - 16px;
+        border-radius: 16px;
+        background: TintaMini.superficie;
+        Rectangle {
+            width: f.valor * chico;
+            height: f.maximo * chico;
+            for o in f.opciones: Rectangle {
+                x: o.x * chico;
+                y: o.y * chico;
+                width: o.ancho * chico;
+                height: o.alto * chico;
+                border-radius: min(8px, self.height / 3);
+                background: o.icono == "" ? TintaMini.contenedor : TintaMini.realce;
+                Simbolo {
+                    text: o.icono;
+                    font-size: min(18px, parent.height * 0.7);
+                    color: TintaMini.sobre-realce;
                 }
             }
         }

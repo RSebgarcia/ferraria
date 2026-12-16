@@ -8,8 +8,10 @@ use crate::monitores::{self, Monitor};
 use crate::pomodoro::{self, Pomodoro};
 use crate::sistema::{self, Niveles, Orden};
 use crate::ui_avisos::{avisar, Tipo};
-use crate::{avisos, estado, radios, ui_color, ui_tablero, ventanas, PanelUtilidades};
-use slint::ComponentHandle;
+use crate::{
+    ajustes, avisos, estado, radios, ui_color, ui_tablero, ventanas, widgets, PanelUtilidades,
+};
+use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
@@ -26,9 +28,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_MENU, VK_SHIFT
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
 pub const TITULO: &str = "ferraria-utilidades";
-/// Medidas del panel en px logicos (como en ui/panel-utilidades.slint).
+/// El ancho del panel en px logicos (como en ui/panel-utilidades.slint). El alto depende de las tarjetas.
 pub const ANCHO: f32 = 400.0;
-const ALTO: f32 = 710.0;
 
 type Animar = Box<dyn Fn(bool)>;
 
@@ -37,6 +38,7 @@ struct Utilidades {
     mons: Vec<Monitor>,
     borde: f32,
     radio: f32,
+    alto: Cell<f32>,
     donde: Cell<usize>,
     /// Lo abrio el mouse desde el borde: se va apenas sale
     con_mouse: Cell<bool>,
@@ -112,6 +114,25 @@ pub fn repasar_animaciones() {
     }
 }
 
+/// Cambio que tarjetas se ven, o su orden (CAE-96).
+pub fn repasar_tarjetas() {
+    let Some(u) = utilidades() else { return };
+    // Lo que se saca no puede seguir andando sin donde frenarlo
+    if !ajustes::en_utiles("despierta") && u.panel.get_despierta() {
+        u.despertar(false);
+    }
+    let mut p = u.pomodoro.get();
+    if !ajustes::en_utiles("timer") && p.anda() {
+        p.alternar(ahora());
+        u.cambiar_pomodoro(p);
+    }
+    u.acomodar();
+    // Si estaba abierto, que tome la medida nueva la proxima vez
+    if u.panel.get_abierto() {
+        u.cerrar();
+    }
+}
+
 /// Como se apagan las animaciones. Se llama cuando ya estan todos los paneles.
 pub fn al_cambiar_juego(f: impl Fn(bool) + 'static) {
     if let Some(u) = utilidades() {
@@ -121,6 +142,13 @@ pub fn al_cambiar_juego(f: impl Fn(bool) + 'static) {
 }
 
 impl Utilidades {
+    fn acomodar(&self) {
+        let (lugares, alto) = widgets::utiles(&ajustes::otros().utiles);
+        self.alto.set(alto);
+        self.panel
+            .set_lugares(ModelRc::new(VecModel::from(lugares.to_vec())));
+    }
+
     fn abrir(self: &Rc<Self>, i: usize, mouse: bool) {
         let (p, m) = (&self.panel, self.mons[i]);
         let k = m.escala;
@@ -130,7 +158,7 @@ impl Utilidades {
         self.adentro.set(Instant::now());
         self.cierre.stop();
 
-        let (ancho, alto) = (ANCHO + self.radio, ALTO + self.radio);
+        let (ancho, alto) = (ANCHO + self.radio, self.alto.get() + self.radio);
         let w = p.window();
         crate::tamano::medir(w, ancho, alto);
         w.set_position(slint::PhysicalPosition::new(
@@ -183,7 +211,7 @@ impl Utilidades {
             let (x, y) = monitores::mouse();
             let lejos = |cuanto: f32| ((cuanto + self.borde + self.radio) * m.escala) as i32;
             let encima = (m.x + m.ancho - lejos(ANCHO)..m.x + m.ancho).contains(&x)
-                && (m.y + m.alto - lejos(ALTO)..m.y + m.alto).contains(&y);
+                && (m.y + m.alto - lejos(self.alto.get())..m.y + m.alto).contains(&y);
             if encima {
                 self.adentro.set(Instant::now());
             } else if self.adentro.get().elapsed() > Duration::from_millis(150) {
@@ -303,6 +331,9 @@ fn carpeta_de_capturas() -> String {
 }
 
 fn leer_radios() {
+    if !ajustes::en_utiles("atajos") {
+        return;
+    }
     std::thread::spawn(|| {
         let [w, b] = radios::leer();
         let _ = slint::invoke_from_event_loop(move || {
@@ -332,6 +363,7 @@ pub fn armar(
         mons: mons.to_vec(),
         borde: cfg.medidas.borde,
         radio: cfg.medidas.cajones,
+        alto: Cell::new(0.0),
         donde: Cell::new(0),
         con_mouse: Cell::new(false),
         adentro: Cell::new(Instant::now()),
@@ -383,6 +415,7 @@ pub fn armar(
     p.on_pomodoro_reiniciar(move || yo.cambiar_pomodoro(Pomodoro::default()));
     let yo = u.clone();
     p.on_captura(move |i| yo.capturar(i));
+    u.acomodar();
     u.contar();
     ELLAS.set(Some(u));
     // Desde ya, para que al abrirlo los botones no cambien a la vista

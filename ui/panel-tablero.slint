@@ -7,6 +7,8 @@ import { Forma, Formas } from "formas.slint";
 export struct DiaMes { numero: int, finde: bool, fuera: bool, hoy: bool }
 export struct DiaClima { nombre: string, fecha: string, icono: string, rango: string }
 export struct NotaTablero { texto: string, hace: string, mia: bool, entregada: bool }
+// Un widget del inicio: si se ve y donde (CAE-96)
+export struct SitioWidget { ve: bool, x: length, y: length, ancho: length, alto: length }
 export struct LectorTablero { id: string, titulo: string, artista: string, suena: bool, elegido: bool }
 
 export component Simbolo inherits Text {
@@ -465,7 +467,7 @@ component UltimaNota inherits Rectangle {
     globo := Rectangle {
         x: 124px;
         y: 10px;
-        width: 192px;
+        width: root.width - 136px;
         height: 46px;
         border-radius: 16px;
         background: nuevas > 0 ? TintaMini.contenedor-primario : TintaMini.realce;
@@ -497,7 +499,7 @@ component UltimaNota inherits Rectangle {
     Linea {
         x: 151px;
         y: 66px;
-        width: 128px;
+        width: root.width - 200px;
         height: 20px;
         text: yo.has-hover ? (yo-reunido ? "You: in a meeting" : "You: free to talk")
             : conectada ? otro + "  ·  " + (reunida ? "in a meeting" : "free to talk")
@@ -736,8 +738,10 @@ export component PanelTablero inherits Window {
     in property <string> mes;
     in property <bool> otro-mes;
     in property <[DiaMes]> dias;
-    // Un mes de seis semanas lo estira un renglon
-    property <length> alto-inicio: dias.length > 35 ? 367px : 349px;
+    // Donde va cada widget (CAE-96), en el orden de src/widgets.rs, y cuanto mide la pagina
+    in property <[SitioWidget]> sitios;
+    in property <length> ancho-inicio: 827px;
+    in property <length> alto-inicio: 349px;
     // Las notitas con la otra PC (CAE-97)
     in property <bool> con-notas;
     in property <string> nota-otro;
@@ -823,7 +827,7 @@ export component PanelTablero inherits Window {
     default-font-family: "Google Sans Flex";
 
     // El tamano de cada pagina (src/ui_tablero.rs usa los mismos)
-    property <[length]> anchos: [827px, 1000px, 940px, 840px];
+    property <[length]> anchos: [ancho-inicio, 1000px, 940px, 840px];
     property <[length]> altos: [alto-inicio, 320px, 382px, 462px];
     property <length> ancho: anchos[pestana];
     property <length> alto: altos[pestana];
@@ -959,14 +963,19 @@ export component PanelTablero inherits Window {
                     Rectangle {
                         x: 0px;
                         y: 0px;
-                        width: 827px;
+                        width: ancho-inicio;
                         height: alto-inicio;
+                        if ancho-inicio > 0px && !sitios[0].ve && !sitios[1].ve && !sitios[2].ve && !sitios[3].ve && !sitios[4].ve && !sitios[5].ve && !sitios[6].ve: Linea {
+                            text: "Nothing to show. Choose the widgets in the settings, Panels";
+                            color: TintaMini.texto-suave;
+                            horizontal-alignment: center;
+                        }
 
-                        Destacada {
-                            x: 0px;
-                            y: 0px;
-                            width: 275px;
-                            height: 98px;
+                        if sitios[0].ve: Destacada {
+                            x: sitios[0].x;
+                            y: sitios[0].y;
+                            width: sitios[0].ancho;
+                            height: sitios[0].alto;
                             border-radius: 42px;
                             r1: 210px;
                             adorno: Formas.flor;
@@ -1003,138 +1012,181 @@ export component PanelTablero inherits Window {
                             }
                         }
 
-                        Tarjeta {
-                            x: 287px;
-                            y: 0px;
-                            width: 328px;
-                            height: 98px;
+                        if sitios[1].ve: Tarjeta {
+                            x: sitios[1].x;
+                            y: sitios[1].y;
+                            width: sitios[1].ancho;
+                            height: sitios[1].alto;
                             border-radius: 28px;
                             clip: true;
                             Rectangle {
-                                x: 42px;
-                                y: 16px;
-                                width: 66px;
-                                height: 66px;
-                                border-radius: 33px;
-                                background: TintaMini.contenedor-alto;
-                                if foto.width == 0: Simbolo {
-                                    text: "\u{e7fd}";
-                                    lleno: true;
-                                    font-size: 34px;
-                                    color: TintaMini.texto-suave;
-                                }
-                                Image {
+                                width: parent.width;
+                                height: 98px;
+                                Rectangle {
+                                    x: 42px;
+                                    y: 16px;
                                     width: 66px;
                                     height: 66px;
-                                    source: foto;
-                                }
-                            }
-                            Forma {
-                                x: 12px;
-                                y: 8px;
-                                width: 46px;
-                                height: 46px;
-                                // Con las notitas, ahi va como estoy yo
-                                visible: !con-notas;
-                                forma: Formas.gema;
-                                tinta: TintaMini.contenedor-primario;
-                                Path {
-                                    width: 24px;
-                                    height: 24px;
-                                    viewbox-width: 24;
-                                    viewbox-height: 24;
-                                    fill: TintaMini.sobre-contenedor-primario;
-                                    commands: "M3 5.1 10.1 4.1 10.1 10.9 3 10.9zM11 4 21 2.6 21 10.9 11 10.9zM3 11.9 10.1 11.9 10.1 18.8 3 17.8zM11 11.9 21 11.9 21 20.3 11 18.9z";
-                                }
-                            }
-                            if !con-notas: Rectangle {
-                                Rectangle {
-                                    x: 116px;
-                                    y: 48px;
-                                    width: 10px;
-                                    height: 10px;
-                                    border-radius: 5px;
-                                    background: TintaMini.realce;
-                                }
-                                Rectangle {
-                                    x: 126px;
-                                    y: 36px;
-                                    width: 15px;
-                                    height: 15px;
-                                    border-radius: 7.5px;
-                                    background: TintaMini.realce;
-                                }
-                                Rectangle {
-                                    x: 128px;
-                                    y: 12px;
-                                    width: min(190px, so.preferred-width + 48px);
-                                    height: 29px;
-                                    border-radius: 14.5px;
-                                    background: TintaMini.realce;
-                                    Simbolo {
-                                        x: 12px;
-                                        width: 16px;
-                                        text: "\u{e6fa}";
-                                        font-size: 16px;
-                                        color: TintaMini.sobre-realce;
+                                    border-radius: 33px;
+                                    background: TintaMini.contenedor-alto;
+                                    if foto.width == 0: Simbolo {
+                                        text: "\u{e7fd}";
+                                        lleno: true;
+                                        font-size: 34px;
+                                        color: TintaMini.texto-suave;
                                     }
-                                    so := Linea {
-                                        x: 34px;
-                                        width: parent.width - 46px;
-                                        text: sistema;
-                                        font-size: 12.5px;
-                                        color: TintaMini.sobre-realce;
+                                    Image {
+                                        width: 66px;
+                                        height: 66px;
+                                        source: foto;
                                     }
                                 }
                                 Forma {
-                                    x: 98px;
-                                    y: 46px;
+                                    x: 12px;
+                                    y: 8px;
                                     width: 46px;
                                     height: 46px;
-                                    forma: Formas.concha;
-                                    tinta: TintaMini.contenedor-terciario;
-                                    Simbolo {
-                                        text: "\u{f381}";
-                                        font-size: 22px;
-                                        color: TintaMini.terciario;
+                                    // Con las notitas, ahi va como estoy yo
+                                    visible: !con-notas;
+                                    forma: Formas.gema;
+                                    tinta: TintaMini.contenedor-primario;
+                                    Path {
+                                        width: 24px;
+                                        height: 24px;
+                                        viewbox-width: 24;
+                                        viewbox-height: 24;
+                                        fill: TintaMini.sobre-contenedor-primario;
+                                        commands: "M3 5.1 10.1 4.1 10.1 10.9 3 10.9zM11 4 21 2.6 21 10.9 11 10.9zM3 11.9 10.1 11.9 10.1 18.8 3 17.8zM11 11.9 21 11.9 21 20.3 11 18.9z";
                                     }
                                 }
-                                Linea {
-                                    x: 152px;
-                                    y: 58px;
-                                    width: 164px;
-                                    height: 20px;
-                                    text: prendida;
-                                    font-size: 13.5px;
+                                if !con-notas: Rectangle {
+                                    Rectangle {
+                                        x: 116px;
+                                        y: 48px;
+                                        width: 10px;
+                                        height: 10px;
+                                        border-radius: 5px;
+                                        background: TintaMini.realce;
+                                    }
+                                    Rectangle {
+                                        x: 126px;
+                                        y: 36px;
+                                        width: 15px;
+                                        height: 15px;
+                                        border-radius: 7.5px;
+                                        background: TintaMini.realce;
+                                    }
+                                    Rectangle {
+                                        x: 128px;
+                                        y: 12px;
+                                        width: min(parent.width - 138px, so.preferred-width + 48px);
+                                        height: 29px;
+                                        border-radius: 14.5px;
+                                        background: TintaMini.realce;
+                                        Simbolo {
+                                            x: 12px;
+                                            width: 16px;
+                                            text: "\u{e6fa}";
+                                            font-size: 16px;
+                                            color: TintaMini.sobre-realce;
+                                        }
+                                        so := Linea {
+                                            x: 34px;
+                                            width: parent.width - 46px;
+                                            text: sistema;
+                                            font-size: 12.5px;
+                                            color: TintaMini.sobre-realce;
+                                        }
+                                    }
+                                    Forma {
+                                        x: 98px;
+                                        y: 46px;
+                                        width: 46px;
+                                        height: 46px;
+                                        forma: Formas.concha;
+                                        tinta: TintaMini.contenedor-terciario;
+                                        Simbolo {
+                                            text: "\u{f381}";
+                                            font-size: 22px;
+                                            color: TintaMini.terciario;
+                                        }
+                                    }
+                                    Linea {
+                                        x: 152px;
+                                        y: 58px;
+                                        width: parent.width - 164px;
+                                        height: 20px;
+                                        text: prendida;
+                                        font-size: 13.5px;
+                                    }
                                 }
-                            }
-                            // Las notitas (CAE-97): la ultima que llego; un clic abre la charla
-                            if con-notas: UltimaNota {
-                                otro: nota-otro;
-                                conectada: nota-conectada;
-                                reunida: nota-reunida;
-                                yo-reunido: root.yo-reunido;
-                                alternar-reunido => { root.alternar-reunido(); }
-                                ultima: nota-ultima;
-                                hace: nota-hace;
-                                nuevas: notas-nuevas;
-                                abierta: charla;
-                                clic => { root.abrir-charla(!charla); }
+                                // Las notitas (CAE-97): la ultima que llego; un clic abre la charla
+                                if con-notas: UltimaNota {
+                                    otro: nota-otro;
+                                    conectada: nota-conectada;
+                                    reunida: nota-reunida;
+                                    yo-reunido: root.yo-reunido;
+                                    alternar-reunido => { root.alternar-reunido(); }
+                                    ultima: nota-ultima;
+                                    hace: nota-hace;
+                                    nuevas: notas-nuevas;
+                                    abierta: charla;
+                                    clic => { root.abrir-charla(!charla); }
+                                }
                             }
                         }
 
-                        Destacada {
-                            x: 0px;
-                            y: 110px;
-                            width: 110px;
-                            height: alto-inicio - 110px;
+                        if sitios[2].ve: Destacada {
+                            x: sitios[2].x;
+                            y: sitios[2].y;
+                            width: sitios[2].ancho;
+                            height: sitios[2].alto;
                             border-radius: 16px;
                             r1: 180px;
                             adorno: Formas.trebol;
                             adorno-lado: 150px;
                             adorno-x: 30px;
                             adorno-y: self.height - 90px;
-                            VerticalLayout {
+                            // Con mucho lugar, en un solo renglon
+                            if sitios[2].ancho > 200px: HorizontalLayout {
+                                alignment: center;
+                                spacing: 14px;
+                                Text {
+                                    text: horas;
+                                    font-family: "Rubik";
+                                    font-size: 56px;
+                                    font-weight: 600;
+                                    color: TintaMini.secundario;
+                                    vertical-alignment: center;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 9px;
+                                    for _ in 2: Rectangle {
+                                        width: 8px;
+                                        height: 8px;
+                                        border-radius: 4px;
+                                        background: TintaMini.primario;
+                                    }
+                                }
+                                Text {
+                                    text: minutos;
+                                    font-family: "Rubik";
+                                    font-size: 56px;
+                                    font-weight: 600;
+                                    color: TintaMini.secundario;
+                                    vertical-alignment: center;
+                                }
+                                if segundos != "": Text {
+                                    text: segundos;
+                                    font-family: "Rubik";
+                                    font-size: 24px;
+                                    font-weight: 600;
+                                    color: TintaMini.terciario;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if sitios[2].ancho <= 200px: VerticalLayout {
                                 alignment: center;
                                 spacing: 2px;
                                 Text {
@@ -1174,14 +1226,14 @@ export component PanelTablero inherits Window {
                             }
                         }
 
-                        Tarjeta {
-                            x: 122px;
-                            y: 110px;
-                            width: 388px;
-                            height: alto-inicio - 110px;
-                            visible: !charla;
+                        if sitios[3].ve: Tarjeta {
+                            x: sitios[3].x;
+                            y: sitios[3].y;
+                            width: sitios[3].ancho;
+                            height: sitios[3].alto;
                             border-radius: 28px;
                             property <length> columna: (self.width - 32px) / 7;
+                            property <length> renglon: max(28px, dias.length > 35 ? (self.height - 89px) / 6 : (self.height - 99px) / 5);
                             TouchArea {
                                 scroll-event(e) => {
                                     if (e.delta-y != 0) {
@@ -1233,9 +1285,9 @@ export component PanelTablero inherits Window {
                             }
                             for d[i] in dias: Rectangle {
                                 x: 16px + Math.mod(i, 7) * columna;
-                                y: 72px + floor(i / 7) * 28px;
+                                y: 72px + floor(i / 7) * renglon;
                                 width: columna;
-                                height: 28px;
+                                height: renglon;
                                 if d.hoy: Forma {
                                     width: 33px;
                                     height: 33px;
@@ -1252,21 +1304,22 @@ export component PanelTablero inherits Window {
                             }
                         }
 
-                        Tarjeta {
-                            x: 522px;
-                            y: 110px;
-                            width: 93px;
-                            height: alto-inicio - 110px;
-                            visible: !charla;
+                        if sitios[4].ve: Tarjeta {
+                            x: sitios[4].x;
+                            y: sitios[4].y;
+                            width: sitios[4].ancho;
+                            height: sitios[4].alto;
                             border-radius: 16px;
+                            // Con mucho lugar van una al lado de la otra
+                            property <bool> acostadas: self.width > 230px;
                             for r[i] in [
                                 { icono: "\u{e322}", tinta: TintaMini.primario, valor: cpu },
                                 { icono: "\u{f7a3}", tinta: TintaMini.terciario, valor: ram },
                                 { icono: "\u{f3da}", tinta: TintaMini.secundario, valor: disco-c },
                             ]: Anillo {
-                                x: 16px;
-                                y: 16px + i * (alto-inicio - 203px) / 2;
-                                width: 61px;
+                                x: acostadas ? (parent.width + (i - 1) * (parent.width - 16px) * 2 / 3 - self.width) / 2 : (parent.width - self.width) / 2;
+                                y: acostadas ? (parent.height - self.height) / 2 : 16px + i * (parent.height - 93px) / 2;
+                                width: acostadas ? min(130px, min(parent.height - 48px, (parent.width - 64px) / 3)) : 61px;
                                 valor: r.valor;
                                 tinta: r.tinta;
                                 Simbolo {
@@ -1277,11 +1330,11 @@ export component PanelTablero inherits Window {
                             }
                         }
 
-                        Destacada {
-                            x: 627px;
-                            y: 0px;
-                            width: 200px;
-                            height: alto-inicio;
+                        if sitios[5].ve: Destacada {
+                            x: sitios[5].x;
+                            y: sitios[5].y;
+                            width: sitios[5].ancho;
+                            height: sitios[5].alto;
                             border-radius: 56px;
                             r1: 280px;
                             r2: 220px;
@@ -1289,102 +1342,105 @@ export component PanelTablero inherits Window {
                             adorno-lado: 260px;
                             adorno-x: 30px;
                             adorno-y: self.height - 150px;
-                            // Media vuelta alrededor de la tapa: por donde va la cancion
-                            Arco {
-                                x: 12px;
-                                y: 12px;
-                                width: 176px;
-                                height: 176px;
-                                desde: 180deg;
-                                vuelta: 180deg;
-                                grosor: 6px;
-                                tinta: TintaMini.realce;
-                            }
-                            Arco {
-                                x: 12px;
-                                y: 12px;
-                                width: 176px;
-                                height: 176px;
-                                desde: 180deg;
-                                vuelta: 180deg;
-                                grosor: 6px;
-                                tinta: TintaMini.primario;
-                                valor: avance;
-                            }
-                            Caratula {
-                                x: 28px;
-                                y: 28px;
-                                width: 144px;
-                                tapa: tapa-chica;
-                            }
-                            Linea {
-                                x: 16px;
-                                y: 200px;
-                                width: 168px;
-                                text: hay ? titulo : "No media";
-                                font-size: 15px;
-                                font-weight: 500;
-                                color: TintaMini.primario;
-                                horizontal-alignment: center;
-                            }
-                            Linea {
-                                x: 16px;
-                                y: 227px;
-                                width: 168px;
-                                text: !hay ? "No media" : album != "" ? album : "Unknown album";
-                                font-size: 12.5px;
-                                color: TintaMini.contorno;
-                                horizontal-alignment: center;
-                            }
-                            Linea {
-                                x: 16px;
-                                y: 250px;
-                                width: 168px;
-                                text: !hay ? "No media" : artista != "" ? artista : "Unknown artist";
-                                font-size: 13.5px;
-                                color: TintaMini.secundario;
-                                horizontal-alignment: center;
-                            }
-                            Control {
-                                x: 18px;
-                                y: 275px + (alto-inicio - 349px) / 2;
-                                width: 40px;
-                                height: 40px;
-                                icono: "\u{e045}";
-                                nombre: "Previous";
-                                puede: hay;
-                                clic => { root.control("anterior"); }
-                            }
-                            Control {
-                                x: 62px;
-                                y: 275px + (alto-inicio - 349px) / 2;
-                                width: 76px;
-                                height: 40px;
-                                icono: suena ? "\u{e034}" : "\u{e037}";
-                                nombre: "Play / pause";
-                                principal: true;
-                                marcado: suena;
-                                puede: hay;
-                                clic => { root.control("pausa"); }
-                            }
-                            Control {
-                                x: 142px;
-                                y: 275px + (alto-inicio - 349px) / 2;
-                                width: 40px;
-                                height: 40px;
-                                icono: "\u{e044}";
-                                nombre: "Next";
-                                puede: hay;
-                                clic => { root.control("siguiente"); }
+                            Rectangle {
+                                width: 200px;
+                                // Media vuelta alrededor de la tapa: por donde va la cancion
+                                Arco {
+                                    x: 12px;
+                                    y: 12px;
+                                    width: 176px;
+                                    height: 176px;
+                                    desde: 180deg;
+                                    vuelta: 180deg;
+                                    grosor: 6px;
+                                    tinta: TintaMini.realce;
+                                }
+                                Arco {
+                                    x: 12px;
+                                    y: 12px;
+                                    width: 176px;
+                                    height: 176px;
+                                    desde: 180deg;
+                                    vuelta: 180deg;
+                                    grosor: 6px;
+                                    tinta: TintaMini.primario;
+                                    valor: avance;
+                                }
+                                Caratula {
+                                    x: 28px;
+                                    y: 28px;
+                                    width: 144px;
+                                    tapa: tapa-chica;
+                                }
+                                Linea {
+                                    x: 16px;
+                                    y: 200px;
+                                    width: 168px;
+                                    text: hay ? titulo : "No media";
+                                    font-size: 15px;
+                                    font-weight: 500;
+                                    color: TintaMini.primario;
+                                    horizontal-alignment: center;
+                                }
+                                Linea {
+                                    x: 16px;
+                                    y: 227px;
+                                    width: 168px;
+                                    text: !hay ? "No media" : album != "" ? album : "Unknown album";
+                                    font-size: 12.5px;
+                                    color: TintaMini.contorno;
+                                    horizontal-alignment: center;
+                                }
+                                Linea {
+                                    x: 16px;
+                                    y: 250px;
+                                    width: 168px;
+                                    text: !hay ? "No media" : artista != "" ? artista : "Unknown artist";
+                                    font-size: 13.5px;
+                                    color: TintaMini.secundario;
+                                    horizontal-alignment: center;
+                                }
+                                Control {
+                                    x: 18px;
+                                    y: 275px + (alto-inicio - 349px) / 2;
+                                    width: 40px;
+                                    height: 40px;
+                                    icono: "\u{e045}";
+                                    nombre: "Previous";
+                                    puede: hay;
+                                    clic => { root.control("anterior"); }
+                                }
+                                Control {
+                                    x: 62px;
+                                    y: 275px + (alto-inicio - 349px) / 2;
+                                    width: 76px;
+                                    height: 40px;
+                                    icono: suena ? "\u{e034}" : "\u{e037}";
+                                    nombre: "Play / pause";
+                                    principal: true;
+                                    marcado: suena;
+                                    puede: hay;
+                                    clic => { root.control("pausa"); }
+                                }
+                                Control {
+                                    x: 142px;
+                                    y: 275px + (alto-inicio - 349px) / 2;
+                                    width: 40px;
+                                    height: 40px;
+                                    icono: "\u{e044}";
+                                    nombre: "Next";
+                                    puede: hay;
+                                    clic => { root.control("siguiente"); }
+                                }
                             }
                         }
 
                         // La charla ocupa el lugar del calendario y las medidas
-                        if charla && con-notas: Charla {
-                            x: 122px;
-                            y: 110px;
-                            width: 493px;
-                            height: alto-inicio - 110px;
+                        if sitios[6].ve: Charla {
+                            x: sitios[6].x;
+                            y: sitios[6].y;
+                            width: sitios[6].ancho;
+                            height: sitios[6].alto;
                             otro: nota-otro;
                             conectada: nota-conectada;
                             reunida: nota-reunida;

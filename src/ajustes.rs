@@ -68,6 +68,8 @@ pub struct Guardados {
     estado: Option<Vec<String>>,
     fondos: Option<String>,
     ciudad: Option<Ciudad>,
+    widgets: Option<Vec<String>>,
+    utiles: Option<Vec<String>>,
     medidas: Option<Medidas>,
     tamano: Option<Tamano>,
     si: BTreeMap<String, bool>,
@@ -90,6 +92,9 @@ pub struct Otros {
     /// La carpeta de los fondos
     pub fondos: String,
     pub ciudad: Ciudad,
+    /// Lo del tablero y lo de las utilidades (CAE-96), en orden
+    pub widgets: Vec<String>,
+    pub utiles: Vec<String>,
 }
 
 static OTROS: Mutex<Otros> = Mutex::new(Otros {
@@ -100,6 +105,8 @@ static OTROS: Mutex<Otros> = Mutex::new(Otros {
         nombre: String::new(),
         lugar: Vec::new(),
     },
+    widgets: Vec::new(),
+    utiles: Vec::new(),
 });
 
 fn campo(c: &mut Config, o: Opcion) -> &mut bool {
@@ -141,6 +148,8 @@ pub fn arrancar(c: &mut Config) {
                 nombre: c.clima.ciudad.clone(),
                 lugar: c.clima.lugar.clone(),
             },
+            widgets: c.tablero.widgets.clone(),
+            utiles: c.utilidades.tarjetas.clone(),
         }
     });
 }
@@ -162,6 +171,12 @@ fn mezclar(c: &mut Config, g: Guardados) {
     }
     if let Some(v) = g.ciudad {
         (c.clima.ciudad, c.clima.lugar) = (v.nombre, v.lugar);
+    }
+    if let Some(v) = g.widgets {
+        c.tablero.widgets = v;
+    }
+    if let Some(v) = g.utiles {
+        c.utilidades.tarjetas = v;
     }
     if let Some(v) = g.medidas {
         c.medidas = v;
@@ -217,6 +232,24 @@ pub fn poner_fondos(v: String) {
 pub fn poner_ciudad(v: Ciudad) {
     con(|o| o.ciudad = v.clone());
     estado::cambiar(|e| e.ajustes.ciudad = Some(v));
+}
+
+pub fn en_tablero(widget: &str) -> bool {
+    con(|o| o.widgets.iter().any(|w| w == widget))
+}
+
+pub fn en_utiles(tarjeta: &str) -> bool {
+    con(|o| o.utiles.iter().any(|t| t == tarjeta))
+}
+
+pub fn poner_widgets(v: Vec<String>) {
+    con(|o| o.widgets = v.clone());
+    estado::cambiar(|e| e.ajustes.widgets = Some(v));
+}
+
+pub fn poner_utiles(v: Vec<String>) {
+    con(|o| o.utiles = v.clone());
+    estado::cambiar(|e| e.ajustes.utiles = Some(v));
 }
 
 /// Valen al volver a abrir Ferraria.

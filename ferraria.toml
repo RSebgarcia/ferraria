@@ -56,7 +56,14 @@ al_cambiar_volumen = true   # mostrar ese panel tambien cada vez que cambia el v
 
 # El tablero (CAE-57): inicio, multimedia, rendimiento y tiempo. Clic en el reloj, Win+Alt+A o el borde de arriba.
 [tablero]
+# Lo que se ve en el inicio y en que orden (CAE-96). Las bajas (clima, persona) van arriba, las altas (reloj,
+# calendario, medidas) abajo, y la musica a la izquierda si esta primera o a la derecha si no.
+widgets = ["clima", "persona", "reloj", "calendario", "medidas", "musica"]
 letras = true   # la letra de lo que suena: le manda el titulo y el artista a lrclib.net, solo al mirar esa pestana
+
+# Las tarjetas del panel de utilidades, de arriba hacia abajo (CAE-96)
+[utilidades]
+tarjetas = ["atajos", "despierta", "timer", "capturas"]
 
 # El lanzador (CAE-58): tecla Win, Alt+Espacio o clic en el logo. Busca apps y ventanas, hace cuentas, y con ">"
 # o los botones de arriba: acciones, fondos, colores, atajos, emojis y portapapeles.

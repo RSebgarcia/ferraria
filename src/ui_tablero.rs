@@ -1,14 +1,14 @@
 //! El tablero (CAE-57), el "dashboard" de Stellaria: inicio, multimedia, rendimiento y tiempo. Abre con un clic
 //! en el reloj o el clima, con Win+Alt+A o llevando el mouse al centro del borde de arriba. Cerrado no mide nada.
 
-use crate::ajustes::{si, Opcion};
+use crate::ajustes::{self, si, Opcion};
 use crate::clima::Clima;
 use crate::config::Config;
 use crate::equipo::{self, Disco, Ficha, Lectura};
 use crate::letras::{self, Linea};
 use crate::medios::{self, Ahora, Pedido};
 use crate::monitores::{self, Monitor};
-use crate::{red, sistema, ui_notas, DiaClima, DiaMes, LectorTablero, PanelTablero};
+use crate::{red, sistema, ui_notas, widgets, DiaClima, DiaMes, LectorTablero, PanelTablero};
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -29,6 +29,7 @@ const RENDIMIENTO: i32 = 2;
 pub const TIEMPO: i32 = 3;
 
 /// El tamano de cada pagina en px logicos, y lo que se le suma (como en ui/panel-tablero.slint).
+/// La del inicio es la mas grande que puede ser: depende de los widgets (CAE-96).
 const PAGINAS: [(f32, f32); 4] = [
     (827.0, 367.0),
     (1000.0, 320.0),
@@ -42,13 +43,18 @@ const TAPAS: [f32; 2] = [144.0, 228.0];
 const LECTURAS: usize = 40;
 const GRAFICO: (f32, f32) = (303.0, 78.0);
 
+/// El ancho que tiene ahora la pagina de inicio.
+static ANCHO_INICIO: AtomicU32 = AtomicU32::new(PAGINAS[0].0.to_bits());
+
 /// Medio ancho de la zona del borde de arriba, sin la curva.
-pub const MEDIO_ANCHO: f32 = (PAGINAS[0].0 + DE_MAS.0) / 2.0;
+pub fn medio_ancho() -> f32 {
+    (f32::from_bits(ANCHO_INICIO.load(Ordering::Relaxed)) + DE_MAS.0) / 2.0
+}
 
 /// Lo que corre solo mientras esta abierto: al soltarlo, frena.
 struct Abierto {
     vivo: Arc<AtomicBool>,
-    a_medios: Sender<Pedido>,
+    a_medios: Option<Sender<Pedido>>,
 }
 
 impl Drop for Abierto {
@@ -75,6 +81,8 @@ struct Tablero {
     barra: f32,
     borde: f32,
     radio: f32,
+    /// Lo que mide la pagina de inicio
+    inicio: Cell<(f32, f32)>,
     donde: Cell<usize>,
     con_mouse: Cell<bool>,
     adentro: Cell<Instant>,
@@ -199,17 +207,37 @@ impl Tablero {
         centro(m, self.barra, self.borde)
     }
 
+    /// Pone los widgets del inicio en su lugar (CAE-96).
+    fn acomodar(&self) {
+        let (p, (a, m)) = (&self.panel, self.mes.get());
+        let seis = calendario(a, m, hoy()).len() > 35;
+        let v = ajustes::otros().widgets;
+        let (sitios, ancho, alto) = widgets::tablero(&v, p.get_charla(), seis);
+        self.inicio.set((ancho, alto));
+        ANCHO_INICIO.store(ancho.to_bits(), Ordering::Relaxed);
+        p.set_sitios(ModelRc::new(VecModel::from(sitios.to_vec())));
+        p.set_ancho_inicio(ancho);
+        p.set_alto_inicio(alto);
+    }
+
     /// Arranca lo que mide la PC y mira los reproductores.
     fn encender(self: &Rc<Self>, escala: f32) {
         let vivo = Arc::new(AtomicBool::new(true));
         let (v, pestana) = (vivo.clone(), self.pestana.clone());
+        // Los widgets que muestran algo de esto; si no estan, se mide solo en Rendimiento
+        let mirar = ajustes::en_tablero("medidas") || ajustes::en_tablero("persona");
         std::thread::spawn(move || {
             let f = equipo::ficha(escala);
             con_el_tablero(move |t| t.ficha(f));
             let mut medidor = equipo::Medidor::default();
             let mut espera = 300;
             while v.load(Ordering::Relaxed) {
-                let l = medidor.leer(pestana.load(Ordering::Relaxed) == RENDIMIENTO as u32);
+                let rendimiento = pestana.load(Ordering::Relaxed) == RENDIMIENTO as u32;
+                if !mirar && !rendimiento {
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
+                let l = medidor.leer(rendimiento);
                 con_el_tablero(move |t| t.lectura(l));
                 // La segunda va enseguida: la primera no alcanza para medir
                 for _ in 0..espera / 50 {
@@ -221,17 +249,35 @@ impl Tablero {
                 espera = 1000;
             }
         });
+        self.abierto.replace(Some(Abierto {
+            vivo,
+            a_medios: None,
+        }));
+        self.mirar_musica();
+    }
+
+    /// Empieza a mirar los reproductores, si algo de lo que se ve los muestra.
+    fn mirar_musica(&self) {
+        let mut abierto = self.abierto.borrow_mut();
+        let Some(a) = abierto.as_mut().filter(|a| a.a_medios.is_none()) else {
+            return;
+        };
+        if self.panel.get_pestana() != MULTIMEDIA && !ajustes::en_tablero("musica") {
+            return;
+        }
+        let escala = self.mons[self.donde.get()].escala;
         let lados = TAPAS.map(|l| (l * escala).round() as u32);
         let elegido = self.musica.borrow().elegido.clone();
-        let a_medios = medios::mirar(elegido, lados, |a| con_el_tablero(move |t| t.ahora(a)));
-        self.abierto.replace(Some(Abierto { vivo, a_medios }));
+        a.a_medios = Some(medios::mirar(elegido, lados, |a| {
+            con_el_tablero(move |t| t.ahora(a))
+        }));
     }
 
     fn cerrar(self: &Rc<Self>) {
         self.vigia.stop();
         self.abierto.replace(None);
         self.panel.set_abierto(false);
-        self.panel.set_charla(false);
+        self.poner_charla(false);
         self.cerrado.set(Some(Instant::now()));
         if !self.con_mouse.get() {
             unsafe {
@@ -255,7 +301,10 @@ impl Tablero {
         }
         if self.con_mouse.get() {
             let (x, y) = monitores::mouse();
-            let (ancho, alto) = PAGINAS[self.panel.get_pestana() as usize];
+            let (ancho, alto) = match self.panel.get_pestana() {
+                INICIO => self.inicio.get(),
+                p => PAGINAS[p as usize],
+            };
             let medio = (ancho + DE_MAS.0) / 2.0 + self.radio;
             let encima = (x as f32 - self.centro(&m)).abs() <= medio * m.escala
                 && (m.y..=m.y + ((alto + DE_MAS.1 + self.borde) * m.escala) as i32).contains(&y);
@@ -279,7 +328,8 @@ impl Tablero {
     fn mostrar(self: &Rc<Self>, pestana: i32) {
         self.panel.set_pestana(pestana);
         self.pestana.store(pestana as u32, Ordering::Relaxed);
-        self.panel.set_charla(false);
+        self.poner_charla(false);
+        self.mirar_musica();
         self.ver_notas();
         self.buscar_letra();
     }
@@ -288,7 +338,10 @@ impl Tablero {
 
     /// Con el inicio a la vista, las notitas ya se vieron: queda marcado cuantas eran nuevas.
     fn ver_notas(&self) {
-        if !self.panel.get_abierto() || self.panel.get_pestana() != INICIO {
+        if !self.panel.get_abierto()
+            || self.panel.get_pestana() != INICIO
+            || !ajustes::en_tablero("persona")
+        {
             return;
         }
         let v = ui_notas::ver();
@@ -322,7 +375,14 @@ impl Tablero {
             }
         }
         self.panel.set_notas_nuevas(0);
-        self.panel.set_charla(si);
+        self.poner_charla(si);
+    }
+
+    fn poner_charla(&self, si: bool) {
+        if self.panel.get_charla() != si {
+            self.panel.set_charla(si);
+            self.acomodar();
+        }
     }
 
     fn pintar_hora(&self) {
@@ -357,6 +417,7 @@ impl Tablero {
         p.set_mes(format!("{} {a}", MESES[m as usize - 1]).into());
         p.set_otro_mes((a, m) != (t.0, t.1));
         p.set_dias(ModelRc::new(VecModel::from(calendario(a, m, t))));
+        self.acomodar();
     }
 
     fn ficha(&self, f: Ficha) {
@@ -545,15 +606,29 @@ impl Tablero {
     }
 
     fn pedir(&self, p: Pedido) {
-        if let Some(a) = &*self.abierto.borrow() {
-            let _ = a.a_medios.send(p);
+        if let Some(a) = self.abierto.borrow().as_ref() {
+            if let Some(a) = &a.a_medios {
+                let _ = a.send(p);
+            }
         }
     }
 }
 
-/// Si se ve la pagina de inicio, donde estan las notitas.
+/// Si se ven las notitas, que estan en el inicio.
 pub fn en_inicio() -> bool {
-    tablero().is_some_and(|t| t.panel.get_abierto() && t.panel.get_pestana() == INICIO)
+    ajustes::en_tablero("persona")
+        && tablero().is_some_and(|t| t.panel.get_abierto() && t.panel.get_pestana() == INICIO)
+}
+
+/// Cambio que widgets se ven, o su orden (CAE-96).
+pub fn repasar_widgets() {
+    if let Some(t) = tablero() {
+        // Si estaba abierto, la proxima vez ya mide solo lo que se ve
+        if t.panel.get_abierto() {
+            t.cerrar();
+        }
+        t.acomodar();
+    }
 }
 
 /// Cambiaron las notitas, o la otra PC vino o se fue.
@@ -633,6 +708,7 @@ pub fn armar(
         barra: cfg.medidas.barra,
         borde: cfg.medidas.borde,
         radio: cfg.medidas.cajones,
+        inicio: Cell::new((PAGINAS[0].0, PAGINAS[0].1)),
         donde: Cell::new(0),
         con_mouse: Cell::new(false),
         adentro: Cell::new(Instant::now()),
@@ -674,6 +750,7 @@ pub fn armar(
         yo.musica.borrow_mut().elegido = id.to_string();
         yo.pedir(Pedido::Elegir(id.to_string()));
     });
+    t.acomodar();
     EL_TABLERO.set(Some(t));
     Ok(debil)
 }
