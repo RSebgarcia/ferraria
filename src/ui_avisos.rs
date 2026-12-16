@@ -356,6 +356,8 @@ pub fn armar(
             }
         },
         || {
+            // La barra marca de que programa es (CAE-111)
+            crate::ventanas::avisar();
             let _ = slint::invoke_from_event_loop(|| {
                 if let Some(c) = CAMBIO.with_borrow(|c| c.clone()) {
                     c();
