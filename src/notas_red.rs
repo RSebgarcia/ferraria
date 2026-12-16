@@ -820,6 +820,7 @@ mod tests {
     /// FERRARIA_ENSAYO=1: NOTAS_CODIGO=... cargo test -- --ignored --nocapture otra_pc
     /// Vive NOTAS_SEGUNDOS, se presenta como Ana y contesta "Got it: ..." a cada una. Con una que diga "meeting",
     /// entra o sale de una reunion; con una que diga "call", llama ella. NOTAS_FOTO es la ruta de su foto.
+    /// Con NOTAS_LLAMA llama sola, cada esos segundos.
     #[test]
     #[ignore]
     fn otra_pc_de_mentira() {
@@ -832,7 +833,12 @@ mod tests {
         let e = Enlace::nuevo(a.clone(), "Ana", PUERTO, true).unwrap();
         a.escribir("Are you coming down for dinner? I made pizza and it is getting cold");
         let (mut vistas, mut preguntas) = (0, 0);
-        for _ in 0..segundos * 10 {
+        let llama = std::env::var("NOTAS_LLAMA").map_or(0, |s| s.parse::<u64>().unwrap() * 10);
+        for i in 1..=segundos * 10 {
+            if llama > 0 && i % llama == 0 {
+                println!("llama: {}", a.llamar("Are you there?"));
+                e.despertar();
+            }
             let t = textos(&a);
             for n in &t[vistas..] {
                 println!("llego: {n}");

@@ -14,8 +14,8 @@ use crate::ui_lanzador::{self, LISTA_ATAJOS, VARIANTES};
 use crate::ui_notas::Pareja;
 use crate::widgets::{self, Widget, DEL_TABLERO, UTILES};
 use crate::{
-    avisos, clima, estado, fondos, inicio, tecla_win, tema, ui_bandeja, ui_notas, ui_reloj,
-    ui_tablero, ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes,
+    avisos, campanita, clima, estado, fondos, inicio, tecla_win, tema, ui_bandeja, ui_notas,
+    ui_reloj, ui_tablero, ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes,
     SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
@@ -1210,6 +1210,9 @@ impl Ventana {
             "notas_soltar" => ui_notas::soltar(),
             "notas_foto" => ui_notas::elegir_foto(),
             "notas_foto_windows" => ui_notas::poner_foto(String::new()),
+            "llamada_elegir" => ui_notas::elegir_sonido(),
+            "llamada_escuchar" => ui_notas::escuchar_sonido(),
+            "llamada_de_siempre" => ui_notas::sonido_de_siempre(),
             "carpeta" => sistema::abrir(&config::expandir(&ajustes::otros().fondos)),
             "archivo" => {
                 sistema::abrir(&config::carpeta().join("ferraria.toml").to_string_lossy());
@@ -1321,6 +1324,36 @@ fn notitas() -> Vec<FilaAjuste> {
                 "Sounds",
                 "When a note arrives or the other person calls. Silent in a meeting",
             ));
+            let propio = campanita::nombre_propio();
+            v.push(boton(
+                "llamada_elegir",
+                "\u{e405}",
+                "Call sound",
+                (propio.as_deref())
+                    .unwrap_or("What you hear when they call. It can be your own MP3"),
+                ("\u{e2c8}", "Choose"),
+            ));
+            let parar = campanita::probando();
+            v.push(boton(
+                "llamada_escuchar",
+                "\u{e050}",
+                "Listen to it",
+                "The way it rings here",
+                if parar {
+                    ("\u{e047}", "Stop")
+                } else {
+                    ("\u{e037}", "Play")
+                },
+            ));
+            if propio.is_some() {
+                v.push(boton(
+                    "llamada_de_siempre",
+                    "\u{e5d5}",
+                    "You chose your own sound",
+                    "You can go back to the one Ferraria brings",
+                    ("\u{e5d5}", "Use that one"),
+                ));
+            }
             v
         }
     }

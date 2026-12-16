@@ -28,6 +28,9 @@ windows = { version = "0.62", features = [
   "Graphics_Imaging",
   "Media_Ocr",
   "Media_Control",
+  # El sonido propio de la llamada (CAE-110)
+  "Media_Core",
+  "Media_Playback",
   "Storage_Streams",
   "UI_Notifications",
   "Win32_Graphics_Direct2D_Common",

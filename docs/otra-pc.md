@@ -147,6 +147,8 @@ emparejan una sola vez:
   Yes o No. Con No molestar no suena ni aparece, y en una reunión aparece sin sonar. Los mensajes también suenan al
   llegar; se apaga en "Sounds". **Las dos PC tienen que estar actualizadas:** a una vieja le llega como una notita
   común, sin foto.
+- **El sonido de la llamada se puede cambiar** ("Call sound"): es el que se escucha en esa PC cuando llaman. Queda una
+  copia al lado de las notitas, `ferraria-notas.llamada.<nombre>`, que no se sube.
 - **No se borra `ferraria-notas.dat`.** Ahí están las notitas y la clave, cifradas con la cuenta de Windows: si se
   borra, hay que emparejar de nuevo. Git no lo sigue.
 - **Si dice "Looking for the other PC" y no aparece:** las dos tienen que estar prendidas y en la misma red, y la

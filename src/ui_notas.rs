@@ -209,7 +209,8 @@ pub fn poner_foto(f: String) {
 /// Pregunta que archivo. Windows muestra su ventana de abrir, en un hilo aparte.
 pub fn elegir_foto() {
     std::thread::spawn(|| {
-        let Some(ruta) = preguntar_archivo() else {
+        let filtro = "Pictures\0*.jpg;*.jpeg;*.png;*.gif\0";
+        let Some(ruta) = preguntar_archivo(filtro, "Choose your picture") else {
             return;
         };
         match retrato::de_archivo(ruta.as_ref()) {
@@ -222,10 +223,53 @@ pub fn elegir_foto() {
     });
 }
 
-fn preguntar_archivo() -> Option<String> {
+/// El sonido propio de la llamada: al elegirlo se escucha.
+pub fn elegir_sonido() {
+    std::thread::spawn(|| {
+        let filtro = "Sounds\0*.mp3;*.wav;*.m4a;*.aac;*.wma;*.flac;*.ogg;*.opus\0";
+        let Some(ruta) = preguntar_archivo(filtro, "Choose the call sound") else {
+            return;
+        };
+        // Aparte: la ventana de abrir deja este hilo atado a ella
+        let puesto = std::thread::spawn(move || campanita::poner(ruta.as_ref())).join();
+        match puesto.unwrap_or(Err("Could not save the sound")) {
+            Ok(()) => {
+                // En plena llamada no se pisa lo que esta sonando
+                let _ = slint::invoke_from_event_loop(|| {
+                    if SUENA.get() == Llamada::Ninguna {
+                        campanita::probar(repasar_ajustes);
+                    }
+                    ui_ajustes::repasar();
+                });
+            }
+            Err(m) => avisar("\u{e405}", "Call sound", m, Tipo::Urgente),
+        }
+    });
+}
+
+pub fn sonido_de_siempre() {
+    campanita::sacar();
+    ui_ajustes::repasar();
+}
+
+/// El boton de escucharlo: otra vez lo corta.
+pub fn escuchar_sonido() {
+    if campanita::probando() {
+        campanita::callar();
+    } else if SUENA.get() == Llamada::Ninguna {
+        campanita::probar(repasar_ajustes);
+    }
+    ui_ajustes::repasar();
+}
+
+fn repasar_ajustes() {
+    let _ = slint::invoke_from_event_loop(ui_ajustes::repasar);
+}
+
+/// El filtro va como lo pide Windows: nombre y extensiones, cada uno cerrado con un cero.
+fn preguntar_archivo(filtro: &str, titulo: &str) -> Option<String> {
     let ancho = |t: &str| t.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    let filtro = ancho("Pictures\0*.jpg;*.jpeg;*.png;*.gif\0");
-    let titulo = ancho("Choose your picture");
+    let (filtro, titulo) = (ancho(filtro), ancho(titulo));
     let mut ruta = [0u16; 1024];
     unsafe {
         let mut o: OPENFILENAMEW = std::mem::zeroed();
