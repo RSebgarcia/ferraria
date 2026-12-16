@@ -1,6 +1,7 @@
 // El panel de utilidades (CAE-59), como el de Stellaria: sale de la esquina de abajo a la derecha. Arriba, la fecha
 // y como esta todo; abajo, una tarjeta por cosa. Que tarjetas van y donde lo dice src/widgets.rs.
 import { Cajon } from "cajon.slint";
+import { Toque } from "ayuda.slint";
 import { TintaMini } from "panel-mini.slint";
 import { Forma, Formas } from "formas.slint";
 import { Simbolo, Linea, Destacada, SitioWidget } from "panel-tablero.slint";
@@ -97,7 +98,8 @@ component Interruptor inherits Rectangle {
         lleno: prendido;
         color: tinta;
     }
-    toque := TouchArea {
+    toque := Toque {
+        ayuda: nombre;
         enabled: puede;
         mouse-cursor: puede ? pointer : default;
         clicked => {
@@ -110,6 +112,8 @@ component Interruptor inherits Rectangle {
 component Accion inherits Rectangle {
     in property <string> icono;
     in property <string> nombre;
+    // Si el nombre solo no alcanza
+    in property <string> ayuda;
     in property <bool> peligro;
     in property <bool> animar: true;
     callback clic();
@@ -141,7 +145,8 @@ component Accion inherits Rectangle {
         color: tinta;
         vertical-alignment: center;
     }
-    toque := TouchArea {
+    toque := Toque {
+        ayuda: root.ayuda;
         mouse-cursor: pointer;
         clicked => {
             root.clic();
@@ -162,7 +167,8 @@ component Paso inherits Rectangle {
         font-size: 18px;
         color: TintaMini.primario;
     }
-    toque := TouchArea {
+    toque := Toque {
+        ayuda: nombre;
         mouse-cursor: pointer;
         accessible-role: button;
         accessible-label: nombre;
@@ -672,21 +678,22 @@ export component PanelUtilidades inherits Window {
                     }
                 }
                 for c[i] in root.mas-capturas ? [
-                    { id: 5, icono: "\u{eb51}", nombre: "Scrolling" },
-                    { id: 6, icono: "\u{e069}", nombre: "Window" },
-                    { id: 7, icono: "\u{e30c}", nombre: "Full screen" },
-                    { id: 8, icono: "\u{e7a3}", nombre: "GIF" },
+                    { id: 5, icono: "\u{eb51}", nombre: "Scrolling", ayuda: "Capture a page longer than the screen" },
+                    { id: 6, icono: "\u{e069}", nombre: "Window", ayuda: "Capture one window" },
+                    { id: 7, icono: "\u{e30c}", nombre: "Full screen", ayuda: "Capture the whole screen" },
+                    { id: 8, icono: "\u{e7a3}", nombre: "GIF", ayuda: "Record an area as a GIF" },
                 ] : [
-                    { id: 0, icono: "\u{f7d2}", nombre: "Area" },
-                    { id: 4, icono: "\u{e262}", nombre: "Text" },
-                    { id: 1, icono: "\u{f679}", nombre: "Record" },
-                    { id: 2, icono: "\u{e413}", nombre: "Captures" },
+                    { id: 0, icono: "\u{f7d2}", nombre: "Area", ayuda: "Capture a part of the screen" },
+                    { id: 4, icono: "\u{e262}", nombre: "Text", ayuda: "Copy the text in a part of the screen" },
+                    { id: 1, icono: "\u{f679}", nombre: "Record", ayuda: "Record the screen as a video" },
+                    { id: 2, icono: "\u{e413}", nombre: "Captures", ayuda: "Open the folder with your captures" },
                 ]: Accion {
                     x: 16px + i * 86px;
                     y: 56px;
                     width: 78px;
                     icono: c.icono;
                     nombre: c.nombre;
+                    ayuda: c.ayuda;
                     peligro: c.id == 1 || c.id == 8;
                     animar: root.animar;
                     clic => {

@@ -46,6 +46,7 @@ mod tema;
 mod ui_ajustes;
 mod ui_arrastre;
 mod ui_avisos;
+mod ui_ayuda;
 mod ui_bandeja;
 mod ui_color;
 mod ui_copiado;
@@ -659,6 +660,19 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    // Que hace cada boton, al dejar el mouse encima (CAE-91)
+    let ayuda = ui_ayuda::armar(&mons)?;
+    (barras.iter()).for_each(|w| ui_ayuda::conectar(&w.as_weak()));
+    (listas.iter()).for_each(|w| ui_ayuda::conectar(&w.as_weak()));
+    (minis.iter()).for_each(|w| ui_ayuda::conectar(&w.as_weak()));
+    ui_ayuda::conectar(&isla);
+    ui_ayuda::conectar(&ventana);
+    ui_ayuda::conectar(&sesion);
+    ui_ayuda::conectar(&osd);
+    ui_ayuda::conectar(&tablero);
+    ui_ayuda::conectar(&lanzador);
+    ui_ayuda::conectar(&utilidades);
+
     // El tamano de cada ventana (CAE-92)
     let mut trajes: Vec<Box<dyn Fn()>> = Vec::new();
     let t = &mut trajes;
@@ -667,6 +681,7 @@ fn main() -> Result<(), slint::PlatformError> {
     barras.iter().for_each(|w| traje(t, w.as_weak(), g, true));
     relojes.iter().for_each(|w| traje(t, w.clone(), g, false));
     bandeja.iter().for_each(|w| traje(t, w.as_weak(), g, false));
+    traje(t, ayuda.clone(), g, false);
     traje(t, isla.clone(), g, false);
     traje(t, tostadas.clone(), g, false);
     traje(t, selector.clone(), g, false);
@@ -687,7 +702,9 @@ fn main() -> Result<(), slint::PlatformError> {
         let marcos: Vec<_> = marcos.iter().map(|m| m.as_weak()).collect();
         let barras: Vec<_> = barras.iter().map(|b| b.as_weak()).collect();
         let paneles: Vec<_> = paneles.iter().map(|p| p.as_weak()).collect();
-        let globos: Vec<_> = bandeja.iter().map(|g| g.as_weak()).collect();
+        let globos: Vec<_> = (bandeja.iter().map(|g| g.as_weak()))
+            .chain([ayuda.clone()])
+            .collect();
         let listas: Vec<_> = listas.iter().map(|l| l.as_weak()).collect();
         let minis: Vec<_> = minis.iter().map(|m| m.as_weak()).collect();
         let relojes = relojes.clone();
@@ -856,6 +873,7 @@ fn main() -> Result<(), slint::PlatformError> {
         monitores::mostrar(ui_avisos::ISLA, false);
         monitores::ubicar(ui_avisos::AVISOS, Capa::Aire);
         monitores::mostrar(ui_avisos::AVISOS, false);
+        ui_ayuda::ubicar();
         monitores::ubicar(ui_arrastre::TITULO, Capa::Arriba);
         monitores::mostrar(ui_arrastre::TITULO, false);
         let mut linea = format!(

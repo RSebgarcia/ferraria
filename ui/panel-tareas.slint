@@ -2,6 +2,7 @@
 // como un cajon (CAE-51), a la altura del icono. Las medidas estan tambien en src/ui_tareas.rs.
 // Arriba, la vista previa de cada ventana, con maximizar y cerrar (CAE-84).
 import { Cajon } from "cajon.slint";
+import { Toque } from "ayuda.slint";
 
 export struct FilaTarea {
     titulo: string,
@@ -19,11 +20,14 @@ export struct VistaTarea {
 
 component BotonVista inherits Rectangle {
     in property <string> icono;
+    in property <string> nombre;
     in property <color> tinta;
     callback clic();
     width: 28px;
     height: 28px;
     border-radius: 14px;
+    accessible-role: button;
+    accessible-label: nombre;
     background: tinta.transparentize(t.pressed ? 0.76 : t.has-hover ? 0.86 : 1);
     animate background { duration: 150ms; }
     Text {
@@ -34,7 +38,8 @@ component BotonVista inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    t := TouchArea {
+    t := Toque {
+        ayuda: nombre;
         mouse-cursor: pointer;
         clicked => {
             root.clic();
@@ -160,6 +165,7 @@ export component PanelTareas inherits Window {
                     x: parent.width - 68px;
                     y: 174px;
                     icono: v.maximizada ? "\u{e5d1}" : "\u{e5d0}";  // fullscreen_exit / fullscreen
+                    nombre: v.maximizada ? "Restore" : "Maximize";
                     tinta: texto-suave;
                     clic => {
                         root.vista-maximizar(i);
@@ -169,6 +175,7 @@ export component PanelTareas inherits Window {
                     x: parent.width - 36px;
                     y: 174px;
                     icono: "\u{e5cd}";  // close
+                    nombre: "Close window";
                     tinta: texto-suave;
                     clic => {
                         root.vista-cerrar(i);
@@ -247,7 +254,10 @@ export component PanelTareas inherits Window {
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
-                            equis := TouchArea {
+                            equis := Toque {
+                                ayuda: "Close window";
+                                accessible-role: button;
+                                accessible-label: self.ayuda;
                                 mouse-cursor: pointer;
                                 clicked => {
                                     root.cerrar-fila(i);

@@ -1,6 +1,7 @@
 // La ventana de ajustes (CAE-60), como la de Stellaria: a la izquierda las 7 paginas; a la derecha, la destacada de la
 // pagina y sus secciones. Que hay en cada una lo arma src/ui_ajustes.rs; aca esta como se dibuja cada tipo de fila.
 import { TintaMini } from "panel-mini.slint";
+import { Toque } from "ayuda.slint";
 import { Forma, Formas } from "formas.slint";
 import { Simbolo, Linea, Destacada } from "panel-tablero.slint";
 import { Chip } from "panel-utilidades.slint";
@@ -150,7 +151,8 @@ component Flecha inherits Rectangle {
         font-size: 20px;
         color: TintaMini.texto-suave;
     }
-    toque := TouchArea {
+    toque := Toque {
+        ayuda: nombre;
         enabled: puede;
         mouse-cursor: puede ? pointer : default;
         clicked => {

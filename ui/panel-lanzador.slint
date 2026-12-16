@@ -2,6 +2,7 @@
 // el primero queda pegado al cuadro de busqueda. Con los fondos el cajon se achica y la lista es una tira.
 import { Cajon, Curva } from "cajon.slint";
 import { TintaMini } from "panel-mini.slint";
+import { Toque } from "ayuda.slint";
 import { Destacada, Linea, Simbolo } from "panel-tablero.slint";
 import { Forma, Formas } from "formas.slint";
 
@@ -77,7 +78,8 @@ component BotonModo inherits Rectangle {
         lleno: actual;
         color: actual ? TintaMini.sobre-primario : toque.has-hover ? TintaMini.texto : TintaMini.texto-suave;
     }
-    toque := TouchArea {
+    toque := Toque {
+        ayuda: nombre;
         mouse-cursor: pointer;
         clicked => {
             root.clic();
@@ -103,7 +105,8 @@ component BotonFila inherits Rectangle {
         lleno: activo;
         color: activo ? TintaMini.terciario : TintaMini.texto-suave;
     }
-    toque := TouchArea {
+    toque := Toque {
+        ayuda: nombre;
         mouse-cursor: pointer;
         clicked => {
             root.clic();
@@ -372,7 +375,7 @@ component Fila inherits Rectangle {
         visible: con-botones || (datos.app && datos.favorita);
         x: parent.width - (con-botones ? 80px : 46px);
         icono: "\u{f09a}";  // star
-        nombre: "Favourite";
+        nombre: datos.favorita ? "Remove from favorites" : "Add to favorites";
         activo: datos.favorita;
         clic => {
             root.favorita();
@@ -382,7 +385,7 @@ component Fila inherits Rectangle {
         visible: con-botones;
         x: parent.width - 46px;
         icono: "\u{e8f5}";  // visibility_off
-        nombre: "Hide";
+        nombre: "Hide from the launcher";
         clic => {
             root.ocultar();
         }
