@@ -381,6 +381,8 @@ export component Barra inherits Window {
                         for t[i] in tareas: Rectangle {
                             // Mientras se la arrastra, sigue al mouse (por encima de las demas)
                             property <bool> en-mano: arrastrada != "" && arrastrada == t.clave;
+                            // El saltito de cada latido: el icono, la onda y el punto suben y bajan juntos
+                            property <length> salto: t.nueva && late == t.clave ? -3px * sin(180deg * fase) : 0px;
                             x: 3px + (self.en-mano ? max(-9px, min(9px, corrida-x)) : 0px);
                             y: 5px + i * 34px + (self.en-mano ? corrida-y : 0px);
                             z: self.en-mano ? 1 : 0;
@@ -394,6 +396,7 @@ export component Barra inherits Window {
                             if t.nueva && late == t.clave && fase > 0: Rectangle {
                                 width: 16px + 24px * fase;
                                 height: self.width;
+                                y: (parent.height - self.height) / 2 + salto;
                                 border-radius: self.width / 2;
                                 background: primario;
                                 opacity: 0.55 * (1 - fase);
@@ -415,8 +418,7 @@ export component Barra inherits Window {
                             }
                             Image {
                                 x: (parent.width - 20px) / 2;
-                                // Con cada latido da un saltito
-                                y: (parent.height - 20px) / 2 - (t.nueva && late == t.clave ? 3px * sin(180deg * fase) : 0px);
+                                y: (parent.height - 20px) / 2 + salto;
                                 width: 20px;
                                 height: 20px;
                                 source: t.icono;
@@ -431,7 +433,7 @@ export component Barra inherits Window {
                             }
                             if t.nueva: Novedad {
                                 x: parent.width - 12px;
-                                y: 0px;
+                                y: salto;
                                 tinta: primario;
                                 fondo: contenedor;
                             }
