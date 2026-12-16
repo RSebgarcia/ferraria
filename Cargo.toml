@@ -23,6 +23,10 @@ windows = { version = "0.62", features = [
   "ApplicationModel_DataTransfer",
   "Devices_Radios",
   "Foundation_Collections",
+  # Leer el texto de la pantalla (CAE-107)
+  "Globalization",
+  "Graphics_Imaging",
+  "Media_Ocr",
   "Media_Control",
   "Storage_Streams",
   "UI_Notifications",

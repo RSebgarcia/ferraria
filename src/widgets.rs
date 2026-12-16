@@ -100,7 +100,7 @@ pub const UTILES: [(Widget, f32); 6] = [
             "capturas",
             "\u{f7d2}",
             "Screen capture",
-            "An area, a recording and the folder",
+            "An area, its text, a recording and the folder",
         ),
         142.0,
     ),

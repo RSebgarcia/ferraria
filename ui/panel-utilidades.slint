@@ -283,6 +283,9 @@ export component PanelUtilidades inherits Window {
     in property <length> ancho: 400px;
 
     in property <bool> hay-wifi;
+    // Con ShareX la tarjeta de capturas tiene otra tanda de botones (CAE-107)
+    in property <bool> hay-sharex;
+    in-out property <bool> mas-capturas;
     in property <bool> wifi;
     in property <bool> hay-bluetooth;
     in property <bool> bluetooth;
@@ -314,7 +317,8 @@ export component PanelUtilidades inherits Window {
     in property <int> pomodoro-descanso: 5;
     // true = los del descanso
     callback pomodoro-minutos(bool, int);
-    // 0 una zona, 1 grabar, 2 la carpeta, 3 el selector de color
+    // 0 una zona, 1 grabar, 2 la carpeta, 3 el selector de color, 4 el texto de una zona, 5 en adelante los modos de
+    // ShareX
     callback captura(int);
     callback cerrar();
 
@@ -656,22 +660,37 @@ export component PanelUtilidades inherits Window {
                 height: 142px;
                 Encabezado {
                     icono: "\u{f7d2}";
-                    titulo: "Screen capture";
+                    titulo: root.mas-capturas ? "More captures" : "Screen capture";
                 }
-                for c[i] in [
-                    { icono: "\u{f7d2}", nombre: "Area" },
-                    { icono: "\u{f679}", nombre: "Record" },
-                    { icono: "\u{e413}", nombre: "My captures" },
+                if root.hay-sharex: Paso {
+                    x: 322px;
+                    y: 14px;
+                    icono: root.mas-capturas ? "\u{e5c4}" : "\u{e5d3}";
+                    nombre: root.mas-capturas ? "Back" : "More captures";
+                    clic => {
+                        root.mas-capturas = !root.mas-capturas;
+                    }
+                }
+                for c[i] in root.mas-capturas ? [
+                    { id: 5, icono: "\u{eb51}", nombre: "Scrolling" },
+                    { id: 6, icono: "\u{e069}", nombre: "Window" },
+                    { id: 7, icono: "\u{e30c}", nombre: "Full screen" },
+                    { id: 8, icono: "\u{e7a3}", nombre: "GIF" },
+                ] : [
+                    { id: 0, icono: "\u{f7d2}", nombre: "Area" },
+                    { id: 4, icono: "\u{e262}", nombre: "Text" },
+                    { id: 1, icono: "\u{f679}", nombre: "Record" },
+                    { id: 2, icono: "\u{e413}", nombre: "Captures" },
                 ]: Accion {
-                    x: 16px + i * 115px;
+                    x: 16px + i * 86px;
                     y: 56px;
-                    width: 106px;
+                    width: 78px;
                     icono: c.icono;
                     nombre: c.nombre;
-                    peligro: i == 1;
+                    peligro: c.id == 1 || c.id == 8;
                     animar: root.animar;
                     clic => {
-                        root.captura(i);
+                        root.captura(c.id);
                     }
                 }
             }
