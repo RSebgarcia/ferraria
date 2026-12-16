@@ -117,7 +117,7 @@ unsafe extern "system" fn gancho(codigo: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             && WIN.with_borrow_mut(|(win, mons)| {
                 win.tecla(vk, baja)
                     && si(Opcion::TeclaWin)
-                    && atajos::es_mio()
+                    && atajos::sin_stellaria()
                     // Jugando, la tecla es del juego; con un video en el otro monitor, no
                     && !mons.iter().any(|m| monitores::cubre(crate::ventanas::activa(), m))
             });
