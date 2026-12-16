@@ -5,6 +5,7 @@ import { TintaMini } from "panel-mini.slint";
 import { Forma, Formas } from "formas.slint";
 import { Simbolo, Linea, Destacada, SitioWidget } from "panel-tablero.slint";
 import { TarjetaPendientes, PendienteFila } from "tarjeta-pendientes.slint";
+import { TarjetaCopiado, CopiadoFila } from "tarjeta-copiado.slint";
 
 component Tarjeta inherits Rectangle {
     width: 368px;
@@ -276,7 +277,7 @@ export component PanelUtilidades inherits Window {
     in property <bool> animar: true;
     in property <length> radio: 25px;
     in property <string> fecha: "Thursday, December 10";
-    // Donde va cada tarjeta (CAE-96): atajos, despierta, timer, capturas, pendientes
+    // Donde va cada tarjeta (CAE-96): atajos, despierta, timer, capturas, pendientes, copiado
     in property <[SitioWidget]> lugares;
     // Con muchas, van en dos columnas
     in property <length> ancho: 400px;
@@ -328,6 +329,12 @@ export component PanelUtilidades inherits Window {
     callback pendientes-limpiar();
     callback pendiente-escribe(string);
     callback pendiente-rapida(int);
+    // Lo ultimo que se copio (CAE-103)
+    in property <[CopiadoFila]> copiado;
+    in property <int> copiado-estado;
+    callback copiado-poner(int);
+    callback copiado-leer();
+    callback copiado-prender();
     // Alguien va a escribir: el panel necesita el teclado
     callback teclado();
     public function enfocar() {
@@ -688,6 +695,20 @@ export component PanelUtilidades inherits Window {
                 rapida(i) => { root.pendiente-rapida(i); }
                 teclado => { root.teclado(); }
                 cerrar => { root.cerrar(); }
+            }
+
+            if root.lugares[5].ve: TarjetaCopiado {
+                x: root.lugares[5].x;
+                y: root.lugares[5].y;
+                width: 368px;
+                height: root.lugares[5].alto;
+                border-radius: 20px;
+                background: TintaMini.contenedor;
+                filas: root.copiado;
+                estado: root.copiado-estado;
+                poner(i) => { root.copiado-poner(i); }
+                leer => { root.copiado-leer(); }
+                prender => { root.copiado-prender(); }
             }
         }
     }

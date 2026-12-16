@@ -11,7 +11,7 @@ use crate::fondos::{self, Fondo};
 use crate::inicio;
 use crate::lanzador::{self, entender, normal, puntaje, Modo};
 use crate::monitores::{self, Monitor};
-use crate::portapapeles::{self, Clase, Copiado};
+use crate::portapapeles::{self, Copiado};
 use crate::recientes;
 use crate::sistema::{self, Energia};
 use crate::tema;
@@ -849,15 +849,7 @@ impl Lanzador {
         v.iter()
             .filter(|c| texto.is_empty() || normal(&c.texto).contains(texto))
             .map(|c| {
-                let linea = c.texto.lines().map(str::trim).find(|l| !l.is_empty());
-                let (icono, titulo) = match c.clase {
-                    Clase::Texto => ("\u{e26c}", linea.unwrap_or("Empty text")),
-                    Clase::Imagen => ("\u{e3f4}", "Image"),
-                    Clase::Archivos => ("\u{e873}", "Files"),
-                    Clase::Otro => ("\u{e14f}", "Content"),
-                };
-                // Puede ser un archivo entero en una linea
-                let titulo: String = titulo.chars().take(200).collect();
+                let (icono, titulo) = c.decir();
                 let f = simbolo(icono, &titulo, &avisos::hace(c.hora, ahora));
                 (f, Accion::Copiado(c.clone()))
             })

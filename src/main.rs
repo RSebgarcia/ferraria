@@ -45,6 +45,7 @@ mod ui_arrastre;
 mod ui_avisos;
 mod ui_bandeja;
 mod ui_color;
+mod ui_copiado;
 mod ui_estado;
 mod ui_lanzador;
 mod ui_mini;

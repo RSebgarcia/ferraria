@@ -72,7 +72,7 @@ const SEMANA: f32 = 18.0;
 const MINIMO: f32 = 480.0;
 
 /// En el orden en que las recibe el panel (`lugares` en ui/panel-utilidades.slint), con su alto.
-pub const UTILES: [(Widget, f32); 5] = [
+pub const UTILES: [(Widget, f32); 6] = [
     (
         w(
             "atajos",
@@ -112,6 +112,15 @@ pub const UTILES: [(Widget, f32); 5] = [
             "A list, with reminders at a time",
         ),
         248.0,
+    ),
+    (
+        w(
+            "copiado",
+            "\u{e14f}",
+            "Clipboard",
+            "What you copied last, one click to copy it again",
+        ),
+        212.0,
     ),
 ];
 /// El ancho de una tarjeta de las utilidades.
@@ -299,8 +308,26 @@ pub fn utiles(v: &[String], tope: f32) -> ([SitioWidget; UTILES.len()], f32, f32
             .min_by(|a, b| mas_alta(a).total_cmp(&mas_alta(b)))
             .unwrap_or(0)
     };
+    let mut columnas = [van[..corte].to_vec(), van[corte..].to_vec()];
+    if ARRIBA + alto(&columnas[0]).max(alto(&columnas[1])) + 4.0 > tope {
+        // Ni asi: el reparto mas parejo, cada columna en su orden aunque una tarjeta salte a la otra
+        let reparto = |m: u32| {
+            let de = |c: u32| {
+                let suyas = van.iter().enumerate();
+                let suyas = suyas.filter(move |(i, _)| (m >> i) & 1 == c);
+                suyas.map(|(_, u)| *u).collect::<Vec<_>>()
+            };
+            [de(0), de(1)]
+        };
+        // La primera va siempre a la izquierda
+        let todos = (0..1u32 << van.len()).step_by(2).map(reparto);
+        let mas_alta = |c: &[Vec<usize>; 2]| alto(&c[0]).max(alto(&c[1]));
+        columnas = todos
+            .min_by(|a, b| mas_alta(a).total_cmp(&mas_alta(b)))
+            .unwrap_or(columnas);
+    }
     let mut sitios: [SitioWidget; UTILES.len()] = Default::default();
-    for (n, columna) in [&van[..corte], &van[corte..]].into_iter().enumerate() {
+    for (n, columna) in columnas.iter().enumerate() {
         let mut y = ARRIBA;
         for &i in columna {
             sitios[i] = SitioWidget {
@@ -313,9 +340,9 @@ pub fn utiles(v: &[String], tope: f32) -> ([SitioWidget; UTILES.len()], f32, f32
             y += UTILES[i].1 + AIRE;
         }
     }
-    let columnas = if corte < van.len() { 2.0 } else { 1.0 };
-    let ancho = 32.0 + columnas * UTIL + (columnas - 1.0) * AIRE;
-    let alto = ARRIBA + alto(&van[..corte]).max(alto(&van[corte..])) + 4.0;
+    let cuantas = if columnas[1].is_empty() { 1.0 } else { 2.0 };
+    let ancho = 32.0 + cuantas * UTIL + (cuantas - 1.0) * AIRE;
+    let alto = ARRIBA + alto(&columnas[0]).max(alto(&columnas[1])) + 4.0;
     (sitios, ancho, alto)
 }
 
@@ -413,7 +440,7 @@ mod tests {
         let todas = v("atajos despierta timer capturas");
         let y = |s: &[SitioWidget]| s.iter().map(|s| s.y).collect::<Vec<_>>();
         let (s, ancho, alto) = utiles(&todas, 1000.0);
-        assert_eq!(y(&s), [138.0, 274.0, 360.0, 592.0, 0.0]);
+        assert_eq!(y(&s), [138.0, 274.0, 360.0, 592.0, 0.0, 0.0]);
         assert_eq!((ancho, alto), (400.0, 750.0));
         let (s, _, alto) = utiles(&v("capturas atajos capturas nada"), 1000.0);
         assert_eq!((s[3].y, s[0].y, alto), (138.0, 292.0, 432.0));
@@ -424,7 +451,23 @@ mod tests {
         let (s, ancho, alto) = utiles(&todas, 700.0);
         assert_eq!((ancho, alto), (780.0, 614.0));
         assert_eq!((s[0].x, s[4].x, s[1].x, s[2].x), (16.0, 16.0, 396.0, 396.0));
-        // La de ahora es la mas alta de las dos columnas: tiene que entrar siempre (tamano.rs, POPUPS)
-        assert!(alto <= 710.0);
+    }
+
+    /// Con cualquier eleccion y cualquier orden, el panel entra al tamano mas grande (tamano.rs, POPUPS).
+    #[test]
+    fn las_utilidades_entran_siempre() {
+        fn ordenes(falta: Vec<String>, va: Vec<String>, mirar: &dyn Fn(&[String])) {
+            mirar(&va);
+            for i in 0..falta.len() {
+                let (mut falta, mut va) = (falta.clone(), va.clone());
+                va.push(falta.remove(i));
+                ordenes(falta, va, mirar);
+            }
+        }
+        ordenes(todos(UTILES.iter().map(|u| &u.0)), Vec::new(), &|v| {
+            let (s, _, alto) = utiles(v, 735.0);
+            assert!(alto <= 735.0, "{v:?}: {alto}");
+            assert_eq!(s.iter().filter(|s| s.ve).count(), v.len());
+        });
     }
 }
