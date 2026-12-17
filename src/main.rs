@@ -11,6 +11,7 @@ mod barra_windows;
 mod bordes;
 mod brillo;
 mod campanita;
+mod carteles;
 mod clima;
 mod completa;
 mod config;

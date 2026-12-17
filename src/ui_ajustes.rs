@@ -695,6 +695,12 @@ impl Ventana {
                         "New songs and notifications at the top of the screen",
                     ),
                     llave(
+                        "solo_isla",
+                        "\u{e7f6}",
+                        "Only the island",
+                        "Windows doesn't show its own pop-up: one notice per message",
+                    ),
+                    llave(
                         "esquina",
                         "\u{e6fa}",
                         "Hot corner",
