@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 /// Lo que dura el pase en ui/cajon.slint, con un poco de aire.
-const DURA: u64 = 360;
+const DURA: u64 = 260;
 /// Hasta donde es "pegado": el icono de al lado (34 px entre tareas, 30 entre los del estado).
 const VECINO: f32 = 45.0;
 
@@ -105,17 +105,22 @@ pub fn ir<P: Panel>(titulo: &str, p: &P, lugar: Lugar, nueva: Caja, y: f32, abie
     };
     let otro = (vieja.y - y).abs() > 0.5;
     let v = vieja.caja;
-    let arriba = v.arriba.min(nueva.arriba);
+    // El borde de arriba se mide con la escala del monitor y lo demas con la del panel (los popups
+    // pueden ir mas chicos): todo se pasa a px del panel, donde se dibuja el cajon.
+    let (k, sf) = (lugar.m.escala, p.window().scale_factor());
+    let tope = |c: &Caja| (c.arriba * k).round() / sf;
+    let arriba = tope(&v).min(tope(&nueva));
     let ambas = Caja {
         ancho: v.ancho.max(nueva.ancho),
-        arriba,
-        alto: (v.arriba + v.alto).max(nueva.arriba + nueva.alto) - arriba,
+        arriba: arriba * sf / k,
+        alto: (tope(&v) + v.alto).max(tope(&nueva) + nueva.alto) - arriba,
     };
+    let (desde, hasta) = (tope(&v) - arriba, tope(&nueva) - arriba);
     if otro {
         p.entra(false);
     }
     p.meta(-1.0, -1.0);
-    p.caja(v.arriba - arriba, v.ancho, v.alto, false);
+    p.caja(desde, v.ancho, v.alto, false);
     lugar.aplicar(p.window(), ambas);
     let (w, t) = (p.as_weak(), titulo.to_string());
     // Un cuadro despues, ya con la ventana grande, sale hacia el lugar nuevo
@@ -123,7 +128,7 @@ pub fn ir<P: Panel>(titulo: &str, p: &P, lugar: Lugar, nueva: Caja, y: f32, abie
         let Some(p) = w.upgrade().filter(|_| serie_de(&t) == Some(serie)) else {
             return;
         };
-        p.caja(nueva.arriba - arriba, nueva.ancho, nueva.alto, true);
+        p.caja(hasta, nueva.ancho, nueva.alto, true);
         p.entra(true);
         // Al llegar, la ventana vuelve a medir solo el globo
         slint::Timer::single_shot(Duration::from_millis(DURA), move || {

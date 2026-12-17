@@ -82,9 +82,10 @@ export component Cajon inherits Rectangle {
             y: lleno ? 0px : caja-y;
             width: lleno || caja-ancho < 0 ? root.width : caja-ancho;
             height: lleno || caja-alto < 0 ? root.height : caja-alto;
+            // Sin rebote ni cola lenta: llega entero, y recien ahi entra el contenido (CAE-121)
             animate y, width, height {
-                duration: morfar && animar ? 340ms : 0ms;
-                easing: cubic-bezier(0.34, 1.08, 0.32, 1);
+                duration: morfar && animar ? 240ms : 0ms;
+                easing: cubic-bezier(0.4, 0, 0.2, 1);
             }
 
             // Lo que asoma del lado del borde mientras rebota: tapa el hueco que deja al pasarse
@@ -140,8 +141,8 @@ export component Cajon inherits Rectangle {
                     height: parent.height;
                     opacity: entra ? 1 : 0;
                     animate opacity {
-                        duration: entra && animar ? 260ms : 0ms;
-                        delay: entra && animar ? 80ms : 0ms;
+                        duration: entra && animar ? 180ms : 0ms;
+                        delay: entra && animar ? (morfar ? 230ms : 60ms) : 0ms;
                         easing: cubic-bezier(0.34, 0.8, 0.34, 1);
                     }
                     @children
