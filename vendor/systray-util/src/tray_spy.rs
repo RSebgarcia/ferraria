@@ -136,6 +136,9 @@ pub(crate) struct IconEventData {
   pub guid: Option<uuid::Uuid>,
   pub tooltip: Option<String>,
   pub icon_handle: Option<isize>,
+  /// CAE-116: read while the program waits for the reply. Some destroy the
+  /// icon right after it (Electron), and the tray showed an empty slot.
+  pub icon_image: Option<image::RgbaImage>,
   pub callback_message: Option<u32>,
   pub version: Option<u32>,
   pub is_visible: bool,
@@ -150,6 +153,9 @@ impl From<NotifyIconData> for IconEventData {
     } else {
       None
     };
+
+    let icon_image =
+      icon_handle.and_then(|handle| Util::icon_to_image(handle).ok());
 
     let guid = if icon_data.guid_item != windows_core::GUID::default()
       && icon_data.flags.0 & NIF_GUID.0 != 0
@@ -201,6 +207,7 @@ impl From<NotifyIconData> for IconEventData {
       guid,
       tooltip,
       icon_handle,
+      icon_image,
       callback_message,
       version,
       is_visible,
@@ -236,6 +243,8 @@ impl From<TbButtonItem> for IconEventData {
       guid,
       tooltip: Some(tooltip),
       icon_handle,
+      icon_image: icon_handle
+        .and_then(|handle| Util::icon_to_image(handle).ok()),
       callback_message: Some(tb_item.callback_message),
       version: Some(tb_item.version),
       // Determined by the parent `TBBUTTON` struct. This value is set

@@ -23,6 +23,7 @@ mod inicio;
 mod lanzador;
 mod letras;
 mod medios;
+mod menu_nativo;
 mod miniatura;
 mod monitores;
 mod notas;
@@ -41,6 +42,7 @@ mod retrato;
 mod sharex;
 mod sistema;
 mod sonido;
+mod steam;
 mod tamano;
 mod tecla_win;
 mod teclado;
@@ -54,6 +56,7 @@ mod ui_color;
 mod ui_copiado;
 mod ui_estado;
 mod ui_lanzador;
+mod ui_menu;
 mod ui_mini;
 mod ui_notas;
 mod ui_osd;
@@ -664,6 +667,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
 
     // Menu de sesion, panel de volumen y bordes sensibles (CAE-56)
     let sesion = ui_sesion::armar(&mons_p, &cfg_p)?;
+    // El menu de los iconos de la bandeja (CAE-116)
+    let menu = ui_menu::armar(&barras, &mons_p, &cfg_p)?;
     let osd = ui_osd::armar(&mons_p, &cfg_p, a_sistema.clone())?;
     // Las utilidades (CAE-59)
     let utilidades = ui_utilidades::armar(&mons_p, &cfg_p, a_sistema.clone())?;
@@ -702,7 +707,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         let listas: Vec<_> = listas.iter().map(|p| p.as_weak()).collect();
         let minis: Vec<_> = minis.iter().map(|p| p.as_weak()).collect();
         let (isla, tostadas) = (isla.clone(), tostadas.clone());
-        let (sesion, osd) = (sesion.clone(), osd.clone());
+        let (sesion, osd, menu) = (sesion.clone(), osd.clone(), menu.clone());
         let (tablero, lanzador) = (tablero.clone(), lanzador.clone());
         let (utilidades, ventana) = (utilidades.clone(), ventana.clone());
         ui_utilidades::al_cambiar_juego(move |v| {
@@ -715,6 +720,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
             poner(&isla, |p| p.set_animar(v));
             poner(&tostadas, |p| p.set_animar(v));
             poner(&sesion, |p| p.set_animar(v));
+            poner(&menu, |p| p.set_animar(v));
             poner(&osd, |p| p.set_animar(v));
             poner(&tablero, |p| p.set_animar(v));
             poner(&lanzador, |p| p.set_animar(v));
@@ -753,6 +759,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     minis.iter().for_each(|w| traje(t, w.as_weak(), p, false));
     traje(t, flota.clone(), p, false);
     traje(t, sesion.clone(), p, false);
+    traje(t, menu.clone(), p, false);
     traje(t, osd.clone(), p, false);
     traje(t, tablero.clone(), p, false);
     traje(t, lanzador.clone(), p, false);
@@ -794,7 +801,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                     let (minis, flota) = (minis.clone(), flota.clone());
                     let relojes = relojes.clone();
                     let (isla, tostadas) = (isla.clone(), tostadas.clone());
-                    let (sesion, osd) = (sesion.clone(), osd.clone());
+                    let (sesion, osd, menu) = (sesion.clone(), osd.clone(), menu.clone());
                     let (tablero, lanzador) = (tablero.clone(), lanzador.clone());
                     let (utilidades, selector) = (utilidades.clone(), selector.clone());
                     let ventana = ventana.clone();
@@ -838,7 +845,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                         let relojes: Vec<_> = relojes.iter().filter_map(|r| r.upgrade()).collect();
                         let (flota, isla, tostadas) =
                             (flota.upgrade(), isla.upgrade(), tostadas.upgrade());
-                        let (sesion, osd) = (sesion.upgrade(), osd.upgrade());
+                        let (sesion, osd, menu) = (sesion.upgrade(), osd.upgrade(), menu.upgrade());
                         let (tablero, lanzador) = (tablero.upgrade(), lanzador.upgrade());
                         let (utilidades, selector) = (utilidades.upgrade(), selector.upgrade());
                         let ventana = ventana.upgrade();
@@ -847,6 +854,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                             .chain(isla.iter().map(|v| v.global::<TintaMini>()))
                             .chain(tostadas.iter().map(|v| v.global::<TintaMini>()))
                             .chain(sesion.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(menu.iter().map(|v| v.global::<TintaMini>()))
                             .chain(osd.iter().map(|v| v.global::<TintaMini>()))
                             .chain(tablero.iter().map(|v| v.global::<TintaMini>()))
                             .chain(lanzador.iter().map(|v| v.global::<TintaMini>()))
@@ -919,6 +927,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         }
         for t in [
             ui_sesion::TITULO,
+            ui_menu::TITULO,
             ui_osd::TITULO,
             ui_tablero::TITULO,
             ui_lanzador::TITULO,

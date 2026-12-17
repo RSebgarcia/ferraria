@@ -181,9 +181,11 @@ impl SystrayIcon {
         .tooltip
         .as_ref()
         .is_some_and(|t| &self.tooltip != t)
+      // CAE-116: the image and not the handle, which Windows reuses.
       || icon_data
-        .icon_handle
-        .is_some_and(|handle| self.icon_handle != Some(handle))
+        .icon_image
+        .as_ref()
+        .is_some_and(|image| self.icon_image.as_ref() != Some(image))
       || icon_data
         .callback_message
         .is_some_and(|msg| self.callback_message != Some(msg))
@@ -323,18 +325,11 @@ impl Systray {
             found_icon.tooltip = tooltip.clone();
           }
 
-          if let Some(icon_handle) = icon_data.icon_handle {
-            // Avoid re-reading the icon image if it's the same as the
-            // existing icon.
-            if found_icon.icon_handle != Some(icon_handle) {
-              if let Ok(new_icon_image) = Util::icon_to_image(icon_handle)
-              {
-                found_icon.icon_handle = Some(icon_handle);
-                found_icon.icon_image_hash =
-                  Some(SystrayIcon::icon_image_hash(&new_icon_image));
-                found_icon.icon_image = Some(new_icon_image);
-              }
-            }
+          if let Some(icon_image) = &icon_data.icon_image {
+            found_icon.icon_handle = icon_data.icon_handle;
+            found_icon.icon_image_hash =
+              Some(SystrayIcon::icon_image_hash(icon_image));
+            found_icon.icon_image = Some(icon_image.clone());
           }
 
           if let Some(callback_message) = icon_data.callback_message {
@@ -360,9 +355,7 @@ impl Systray {
             }
           })?;
 
-          let icon_image = icon_data
-            .icon_handle
-            .and_then(|icon_handle| Util::icon_to_image(icon_handle).ok());
+          let icon_image = icon_data.icon_image.clone();
 
           let icon_image_hash =
             icon_image.as_ref().map(SystrayIcon::icon_image_hash);
