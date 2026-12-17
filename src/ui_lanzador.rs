@@ -296,6 +296,16 @@ pub fn fondo_al_azar() {
     }
 }
 
+/// Al soltar Win, esa tecla le llega al programa de atras, y Windows le da el teclado al que recibio lo ultimo:
+/// pedirlo solo no alcanza (CAE-115).
+fn tomar_teclado() {
+    let mia = monitores::ventana(TITULO);
+    unsafe { SetForegroundWindow(mia as HWND) };
+    if ventanas::activa() != mia {
+        ventanas::activar(mia);
+    }
+}
+
 impl Lanzador {
     fn abrir(self: &Rc<Self>, m: Monitor, escrito: &str) {
         let (p, k) = (&self.panel, m.escala);
@@ -325,8 +335,8 @@ impl Lanzador {
         monitores::mostrar(TITULO, true);
         unsafe {
             self.antes.set(GetForegroundWindow() as isize);
-            SetForegroundWindow(monitores::ventana(TITULO) as HWND);
         }
+        tomar_teclado();
         p.invoke_enfocar();
         p.set_abierto(true);
         self.abierto.set(Some(Instant::now()));
@@ -370,7 +380,7 @@ impl Lanzador {
             self.cerrar(false);
         } else {
             // Windows no se lo dio: se insiste, que sin teclado no sirve
-            unsafe { SetForegroundWindow(mia as HWND) };
+            tomar_teclado();
         }
     }
 
