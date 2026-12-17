@@ -69,20 +69,6 @@ export component PanelTareas inherits Window {
     in property <length> caja-alto: -1px;
     in property <bool> morfar;
     in property <bool> entra: true;
-    // Donde quedo el cajon: el programa recorta la ventana a eso
-    out property <length> region-y: cajon.caja-arriba;
-    out property <length> region-ancho: cajon.caja-ancho-real;
-    out property <length> region-alto: cajon.caja-alto-real;
-    callback caja-movio();
-    changed region-y => {
-        root.caja-movio();
-    }
-    changed region-ancho => {
-        root.caja-movio();
-    }
-    changed region-alto => {
-        root.caja-movio();
-    }
     // El numero de la lista que se ve y el de la que se esta esperando (los usa el programa)
     in-out property <int> serie;
     in-out property <int> pedida;

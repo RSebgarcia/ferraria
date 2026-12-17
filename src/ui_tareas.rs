@@ -524,12 +524,7 @@ pub fn armar(
         // Las vistas previas (CAE-84)
         let l = lista.clone();
         p.on_previa_movio(move || l.mover_previas());
-        let (t, pw) = (lista.titulo.clone(), p.as_weak());
-        p.on_caja_movio(move || {
-            if let Some(p) = pw.upgrade() {
-                crate::pase::recortar(&t, &p);
-            }
-        });
+
         let (l, t) = (lista.clone(), traer.clone());
         p.on_vista_elegir(move |i| {
             if let Some(h) = l.vista(i) {

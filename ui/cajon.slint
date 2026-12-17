@@ -48,8 +48,6 @@ export component Cajon inherits Rectangle {
     // false un instante al cambiar el contenido: el nuevo aparece fundiendose
     in property <bool> entra: true;
     out property <length> caja-arriba: caja.y;
-    out property <length> caja-ancho-real: caja.width;
-    out property <length> caja-alto-real: caja.height;
     // Donde quedo el panel dentro de la ventana, para que el contenido sepa su lugar
     out property <length> panel-x: lado == 1 || lado == 3 ? radio : 0px;
     out property <length> panel-y: lado == 0 || lado == 2 || esquina ? radio : 0px;
