@@ -31,6 +31,7 @@ mod monitores;
 mod notas;
 mod notas_red;
 mod novedades;
+mod pase;
 mod pendientes;
 mod pestanas;
 mod pomodoro;
