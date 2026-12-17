@@ -224,6 +224,22 @@ fn llave(clave: &str, icono: &str, titulo: &str, detalle: &str) -> FilaAjuste {
     }
 }
 
+/// Los iconos de la bandeja que se ocultaron (CAE-116), para devolverlos.
+fn de_la_bandeja() -> Vec<FilaAjuste> {
+    let ocultos = ui_bandeja::ocultos();
+    if ocultos.is_empty() {
+        let detalle = "Right click an icon in the bar for its menu, with the option to hide it";
+        return vec![fila(2, "", "\u{e8f5}", "Hidden tray icons", detalle)];
+    }
+    (ocultos.iter())
+        .map(|(nombre, clave)| {
+            let que = format!("mostrar_icono:{clave}");
+            let b = ("\u{e8f4}", "Show");
+            boton(&que, "\u{e8f5}", nombre, "Hidden from the bar", b)
+        })
+        .collect()
+}
+
 fn boton(clave: &str, icono: &str, titulo: &str, detalle: &str, b: (&str, &str)) -> FilaAjuste {
     FilaAjuste {
         boton_icono: b.0.into(),
@@ -785,6 +801,7 @@ impl Ventana {
                     ),
                 ],
             ),
+            seccion("System tray", de_la_bandeja()),
             seccion(
                 "Open on hover",
                 vec![
@@ -902,17 +919,17 @@ impl Ventana {
             "Win key opens the launcher",
             "Off, it opens the Start menu",
         )];
+        v.push(llave(
+            "fijadas",
+            "\u{e6aa}",
+            "Pinned apps at the top",
+            "Up to ten: wheel to see them all, drag to reorder, right click to unpin",
+        ));
         let nombres = self.apps.borrow();
         let ocultas = estado::leer().lanzador.ocultas;
         if ocultas.is_empty() {
-            let detalle = "Ctrl+F pins an app and Ctrl+H hides it. Right click or → for its files and actions";
-            v.push(fila(
-                2,
-                "",
-                "\u{f09a}",
-                "Favorites and hidden apps",
-                detalle,
-            ));
+            let detalle = "The star or Ctrl+F pins an app and Ctrl+H hides it. Right click or → for its files and actions";
+            v.push(fila(2, "", "\u{f09a}", "Pin and hide apps", detalle));
         }
         v.extend(ocultas.iter().map(|id| {
             let nombre = nombres.get(id).map_or(id.as_str(), |n| n.as_str());
@@ -1218,7 +1235,10 @@ impl Ventana {
                 sistema::abrir(&config::carpeta().join("ferraria.toml").to_string_lossy());
             }
             _ => {
-                if let Some(id) = que.strip_prefix("mostrar_app:") {
+                if let Some(clave) = que.strip_prefix("mostrar_icono:") {
+                    ui_bandeja::ocultar(clave, false);
+                    self.pintar(false);
+                } else if let Some(id) = que.strip_prefix("mostrar_app:") {
                     estado::cambiar(|e| e.lanzador.ocultas.retain(|o| o != id));
                     self.pintar(false);
                 }

@@ -1,6 +1,8 @@
 // Los minipaneles de la barra (CAE-54), como los "popouts" de Stellaria: sonido, red, teclado y la ventana
 // activa. Uno por monitor: sale de la barra como un cajon (CAE-51), a la altura de su icono, y cambia de
 // contenido segun `tipo`.
+import { Icono } from "icono.slint";
+import { Toque } from "ayuda.slint";
 import { Cajon } from "cajon.slint";
 
 // Los roles de Material 3 que usan (los de aca son solo para el modo edicion)
@@ -75,6 +77,8 @@ component Simbolo inherits Text {
 component Boton inherits Rectangle {
     in property <string> icono;
     in property <string> texto;
+    // Que hace, si no lleva texto
+    in property <string> ayuda;
     in property <color> fondo: TintaMini.realce;
     in property <color> tinta: TintaMini.sobre-realce;
     callback clic();
@@ -82,6 +86,8 @@ component Boton inherits Rectangle {
     horizontal-stretch: 1;
     border-radius: toque.pressed ? 10px : 20px;
     background: fondo;
+    accessible-role: button;
+    accessible-label: texto != "" ? texto : ayuda;
     animate border-radius { duration: 350ms; easing: cubic-bezier(0.42, 1.67, 0.21, 0.9); }
     animate background { duration: 200ms; }
     Rectangle {
@@ -105,7 +111,8 @@ component Boton inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    toque := TouchArea {
+    toque := Toque {
+        ayuda: root.ayuda;
         mouse-cursor: pointer;
         clicked => {
             root.clic();
@@ -442,10 +449,8 @@ export component PanelMini inherits Window {
                         }
                         for a in apps: Rectangle {
                             height: 56px;
-                            Image {
-                                x: 0px;
-                                width: 28px;
-                                height: 28px;
+                            Icono {
+                                x: (28px - self.width) / 2;
                                 source: a.icono;
                             }
                             if a.icono.width == 0: Simbolo {
@@ -495,8 +500,11 @@ export component PanelMini inherits Window {
                                     font-size: 18px;
                                     color: tinta;
                                 }
-                                toque-a := TouchArea {
+                                toque-a := Toque {
+                                    ayuda: (a.mudo ? "Unmute " : "Mute ") + a.nombre;
                                     mouse-cursor: pointer;
+                                    accessible-role: button;
+                                    accessible-label: self.ayuda;
                                     clicked => {
                                         root.silenciar-app(a.id);
                                     }
@@ -696,9 +704,7 @@ export component PanelMini inherits Window {
                                                 height: 28px;
                                                 border-radius: 14px;
                                                 background: TintaMini.realce;
-                                                Image {
-                                                    width: 18px;
-                                                    height: 18px;
+                                                Icono {
                                                     source: g.icono;
                                                 }
                                                 if g.icono.width == 0: Simbolo {
@@ -788,8 +794,11 @@ export component PanelMini inherits Window {
                                                     font-size: 16px;
                                                     color: TintaMini.texto-suave;
                                                 }
-                                                toque-x := TouchArea {
+                                                toque-x := Toque {
+                                                    ayuda: "Dismiss";
                                                     mouse-cursor: pointer;
+                                                    accessible-role: button;
+                                                    accessible-label: self.ayuda;
                                                     clicked => {
                                                         root.aviso-descartar(a.id);
                                                     }
@@ -835,9 +844,7 @@ export component PanelMini inherits Window {
                             height: 40px;
                             Rectangle {
                                 width: 32px;
-                                Image {
-                                    width: 32px;
-                                    height: 32px;
+                                Icono {
                                     source: ventana-icono;
                                 }
                                 if ventana-icono.width == 0: Simbolo {
@@ -866,13 +873,14 @@ export component PanelMini inherits Window {
                         HorizontalLayout {
                             spacing: 8px;
                             for b in [
-                                { icono: "\u{f675}", que: "izq" },  // splitscreen_left
-                                { icono: "\u{f674}", que: "der" },  // splitscreen_right
-                                { icono: "\u{e931}", que: "min" },
-                                { icono: ventana-maximizada ? "\u{f1cf}" : "\u{f1ce}", que: "max" },
-                                { icono: "\u{e5cd}", que: "cerrar" },
+                                { icono: "\u{f675}", que: "izq", nombre: "Snap left" },  // splitscreen_left
+                                { icono: "\u{f674}", que: "der", nombre: "Snap right" },  // splitscreen_right
+                                { icono: "\u{e931}", que: "min", nombre: "Minimize" },
+                                { icono: ventana-maximizada ? "\u{f1cf}" : "\u{f1ce}", que: "max", nombre: ventana-maximizada ? "Restore" : "Maximize" },
+                                { icono: "\u{e5cd}", que: "cerrar", nombre: "Close window" },
                             ]: Boton {
                                 icono: b.icono;
+                                ayuda: b.nombre;
                                 width: (root.ancho - 64px) / 5;
                                 fondo: b.que == "cerrar" ? TintaMini.alerta : TintaMini.realce;
                                 tinta: b.que == "cerrar" ? TintaMini.sobre-alerta : TintaMini.sobre-realce;

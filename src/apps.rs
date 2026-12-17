@@ -1,7 +1,7 @@
 //! El programa de una ventana (CAE-20): su icono y su nombre, sacados del propio .exe, y una clave para
 //! agrupar sus ventanas (CAE-71).
 
-use slint::{Rgba8Pixel, SharedPixelBuffer};
+use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use std::collections::HashMap;
 use std::mem::zeroed;
 use std::ptr::null_mut;
@@ -16,8 +16,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows_sys::Win32::Foundation::{CloseHandle, HWND};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDIBits, SelectObject,
-    BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS,
+    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDIBits, GetObjectW,
+    SelectObject, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -27,14 +27,13 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::Shell::ExtractIconExW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, DrawIconEx, GetWindowThreadProcessId, SendMessageTimeoutW, DI_NORMAL, HICON,
-    ICON_BIG, SMTO_ABORTIFHUNG, WM_GETICON,
+    DestroyIcon, DrawIconEx, GetIconInfo, GetWindowThreadProcessId, SendMessageTimeoutW, DI_NORMAL,
+    HICON, ICONINFO, ICON_BIG, SMTO_ABORTIFHUNG, WM_GETICON,
 };
 
-/// Lado del icono en pixeles (se dibuja a 22 px logicos en la barra).
-const LADO: u32 = 32;
-/// El de las apps en las notificaciones: en la isla va a 40 px logicos.
-const LADO_APP: u32 = 48;
+/// De que lado se le piden los iconos a Windows (CAE-114). Los da mal achicados si se le pide justo el que se va a ver:
+/// se guardan grandes y cada lugar los achica con `achicar`. El mas grande que se muestra es de 48 px logicos.
+const LADO: u32 = 96;
 
 /// Los navegadores de los que se sabe leer las pestanas (los de la familia de Chrome).
 const NAVEGADORES: [&str; 5] = ["msedge", "chrome", "brave", "vivaldi", "chromium"];
@@ -88,7 +87,11 @@ pub fn de_ventana(hwnd: isize) -> Option<App> {
             Some(id) => de_identidad(id).nombre,
             None => descripcion(&ruta).unwrap_or(exe),
         },
-        icono: de_la_ventana.or_else(|| icono(&ruta)),
+        // El de la ventana viene de 32 pixeles: antes, el del menu Inicio, que es el mismo en grande
+        icono: (propia.as_deref())
+            .and_then(|id| de_identidad(id).icono)
+            .or(de_la_ventana)
+            .or_else(|| icono(&ruta)),
         navegador: navegador && clave == ruta,
     };
     if definitiva {
@@ -145,7 +148,7 @@ pub fn de_identidad(id: &str) -> App {
                 CoTaskMemFree(Some(n.0 as *const _));
             }
         }
-        app.icono = imagen(&i, LADO_APP);
+        app.icono = imagen(&i, LADO);
     }
     if let Ok(mut c) = CACHE.lock() {
         c.get_or_insert_with(HashMap::new)
@@ -154,8 +157,29 @@ pub fn de_identidad(id: &str) -> App {
     app
 }
 
-/// La imagen que el Explorador muestra para eso.
-pub fn imagen(i: &IShellItem, medida: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+/// La imagen que el Explorador muestra para eso, de `lado` pixeles.
+pub fn imagen(i: &IShellItem, lado: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+    let mut img = pedir(i, LADO)?;
+    // Los que no tienen uno grande vienen chicos en el medio de lo transparente (los de las herramientas de Windows)
+    if ocupa(&img) < 0.85 {
+        img = pedir(i, 48).unwrap_or(img);
+    }
+    Some(achicar(&img, lado))
+}
+
+/// Que parte del lado llena el dibujo.
+fn ocupa(img: &SharedPixelBuffer<Rgba8Pixel>) -> f32 {
+    let w = img.width() as usize;
+    let (mut x, mut y) = ((w, 0), (w, 0));
+    for (i, _) in (img.as_slice().iter().enumerate()).filter(|(_, p)| p.a > 40) {
+        x = (x.0.min(i % w), x.1.max(i % w + 1));
+        y = (y.0.min(i / w), y.1.max(i / w + 1));
+    }
+    let largo = |(a, b): (usize, usize)| b.saturating_sub(a);
+    largo(x).max(largo(y)) as f32 / w as f32
+}
+
+fn pedir(i: &IShellItem, medida: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     unsafe {
         let lado = medida as i32;
         let f: IShellItemImageFactory = i.cast().ok()?;
@@ -279,8 +303,12 @@ fn anchos(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
-/// El icono grande del .exe, como pixeles RGBA de LADO x LADO.
+/// El icono del .exe: el grande que muestra el Explorador o, si no se puede, el de 32 pixeles que trae adentro.
 fn icono(ruta: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+    let archivo = unsafe { SHCreateItemFromParsingName(&HSTRING::from(ruta), None) };
+    if let Some(i) = archivo.ok().and_then(|i: IShellItem| imagen(&i, LADO)) {
+        return Some(i);
+    }
     unsafe {
         let r = anchos(ruta);
         let mut grande: HICON = null_mut();
@@ -293,14 +321,32 @@ fn icono(ruta: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     }
 }
 
-/// Un icono de Windows, como pixeles RGBA de LADO x LADO.
+/// De cuantos pixeles es (casi siempre, 32).
+unsafe fn medida(icono: HICON) -> u32 {
+    let mut i: ICONINFO = zeroed();
+    let mut b: BITMAP = zeroed();
+    if GetIconInfo(icono, &mut i) == 0 {
+        return 32;
+    }
+    let largo = size_of::<BITMAP>() as i32;
+    GetObjectW(i.hbmColor, largo, (&raw mut b).cast());
+    DeleteObject(i.hbmColor);
+    DeleteObject(i.hbmMask);
+    match b.bmWidth {
+        n @ 16..=256 => n as u32,
+        _ => 32,
+    }
+}
+
+/// Un icono de Windows, como pixeles RGBA de su propio tamano.
 fn dibujar(icono: HICON) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     unsafe {
         let dc = CreateCompatibleDC(null_mut());
+        let lado = medida(icono);
         let mut info: BITMAPINFO = zeroed();
         info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-        info.bmiHeader.biWidth = LADO as i32;
-        info.bmiHeader.biHeight = -(LADO as i32); // de arriba hacia abajo
+        info.bmiHeader.biWidth = lado as i32;
+        info.bmiHeader.biHeight = -(lado as i32); // de arriba hacia abajo
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 32;
         let mut bits = null_mut();
@@ -313,15 +359,15 @@ fn dibujar(icono: HICON) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
                 0,
                 0,
                 icono,
-                LADO as i32,
-                LADO as i32,
+                lado as i32,
+                lado as i32,
                 0,
                 null_mut(),
                 DI_NORMAL,
             );
             SelectObject(dc, viejo);
-            let px = std::slice::from_raw_parts(bits as *const u8, (LADO * LADO * 4) as usize);
-            res = Some(a_rgba(px, LADO));
+            let px = std::slice::from_raw_parts(bits as *const u8, (lado * lado * 4) as usize);
+            res = Some(a_rgba(px, lado));
             DeleteObject(bmp);
         }
         DeleteDC(dc);
@@ -329,65 +375,94 @@ fn dibujar(icono: HICON) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     }
 }
 
-/// Windows guarda BGRA premultiplicado; Slint quiere RGBA comun.
-/// Achica un icono a `lado` x `lado` promediando cada area, con la transparencia bien pesada (CAE-86).
-/// El dibujo por software de Slint achica salteando pixeles, sin suavizar: por eso cada icono tiene que
-/// llegarle del tamano exacto en que se ve. ponytail: agrandar no se hace; queda como viene.
+/// Achica un icono para que su lado mayor mida `lado`, con un filtro que conserva los bordes nitidos (Lanczos) y la
+/// transparencia bien pesada (CAE-86, CAE-114). El dibujo por software de Slint achica salteando pixeles, sin suavizar:
+/// por eso cada icono tiene que llegarle del tamano exacto en que se ve.
+/// ponytail: agrandar no se hace; uno chico se ve chico, pero nitido.
 pub fn achicar(img: &SharedPixelBuffer<Rgba8Pixel>, lado: u32) -> SharedPixelBuffer<Rgba8Pixel> {
     let (w, h) = (img.width(), img.height());
-    if lado == 0 || (lado >= w && lado >= h) {
+    let mayor = w.max(h);
+    if lado == 0 || lado >= mayor {
         return img.clone();
     }
-    // Para cada pixel nuevo, los viejos que toca y cuanto de cada uno
-    let pesos = |n: u32| -> Vec<Vec<(usize, f32)>> {
-        let paso = n as f32 / lado as f32;
-        (0..lado)
-            .map(|d| {
-                let (a, b) = (d as f32 * paso, (d + 1) as f32 * paso);
-                (a.floor() as u32..(b.ceil() as u32).min(n))
-                    .map(|s| {
-                        let peso = (b.min(s as f32 + 1.0) - a.max(s as f32)) / paso;
-                        (s as usize, peso)
-                    })
-                    .collect()
+    let paso = mayor as f32 / lado as f32;
+    let nuevo = |n: u32| ((n as f32 / paso).round() as u32).max(1);
+    let (nw, nh) = (nuevo(w), nuevo(h));
+    // Para cada pixel nuevo, desde cual de los viejos y cuanto de cada uno
+    let pesos = |n: u32, d: u32| -> Vec<(usize, Vec<f32>)> {
+        let paso = n as f32 / d as f32;
+        (0..d)
+            .map(|i| {
+                let centro = (i as f32 + 0.5) * paso;
+                let desde = (centro - 3.0 * paso).max(0.0) as u32;
+                let hasta = ((centro + 3.0 * paso).ceil() as u32).min(n);
+                let mut v: Vec<f32> = (desde..hasta)
+                    .map(|s| lanczos((s as f32 + 0.5 - centro) / paso))
+                    .collect();
+                let suma: f32 = v.iter().sum();
+                v.iter_mut().for_each(|p| *p /= suma);
+                (desde as usize, v)
             })
             .collect()
     };
-    let (px, py) = (pesos(w), pesos(h));
-    let src = img.as_slice();
-    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(lado, lado);
-    let dst = buf.make_mut_slice();
-    for (y, fy) in py.iter().enumerate() {
-        for (x, fx) in px.iter().enumerate() {
+    let (px, py) = (pesos(w, nw), pesos(h, nh));
+    // Primero de costado y despues de arriba abajo, con el color multiplicado por la transparencia
+    let mut medio = Vec::with_capacity((nw * h) as usize);
+    for fila in img.as_slice().chunks_exact(w as usize) {
+        for (desde, v) in &px {
             let mut s = [0f32; 4];
-            for &(sy, wy) in fy {
-                for &(sx, wx) in fx {
-                    let p = src[sy * w as usize + sx];
-                    let peso = wx * wy * p.a as f32;
-                    s[0] += p.r as f32 * peso;
-                    s[1] += p.g as f32 * peso;
-                    s[2] += p.b as f32 * peso;
-                    s[3] += peso;
-                }
+            for (p, q) in fila[*desde..].iter().zip(v) {
+                let a = p.a as f32 * q;
+                s[0] += p.r as f32 * a;
+                s[1] += p.g as f32 * a;
+                s[2] += p.b as f32 * a;
+                s[3] += a;
             }
-            let color = |v: f32| {
-                if s[3] > 0.0 {
-                    (v / s[3]).round().min(255.0) as u8
-                } else {
-                    0
-                }
-            };
-            dst[y * lado as usize + x] = Rgba8Pixel {
-                r: color(s[0]),
-                g: color(s[1]),
-                b: color(s[2]),
-                a: s[3].round().min(255.0) as u8,
-            };
+            medio.push(s);
+        }
+    }
+    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(nw, nh);
+    let filas = buf.make_mut_slice().chunks_exact_mut(nw as usize);
+    for (fila, (desde, v)) in filas.zip(&py) {
+        for (x, d) in fila.iter_mut().enumerate() {
+            let mut s = [0f32; 4];
+            for (i, q) in v.iter().enumerate() {
+                let m = &medio[(desde + i) * nw as usize + x];
+                (0..4).for_each(|c| s[c] += m[c] * q);
+            }
+            // Lo que no llega a verse queda limpio. `as u8` corta lo que se pasa de 0 a 255
+            if s[3] >= 0.5 {
+                *d = Rgba8Pixel {
+                    r: (s[0] / s[3]).round() as u8,
+                    g: (s[1] / s[3]).round() as u8,
+                    b: (s[2] / s[3]).round() as u8,
+                    a: s[3].round() as u8,
+                };
+            }
         }
     }
     buf
 }
 
+fn lanczos(x: f32) -> f32 {
+    if x.abs() < 1e-4 {
+        return 1.0;
+    }
+    if x.abs() >= 3.0 {
+        return 0.0;
+    }
+    let p = std::f32::consts::PI * x;
+    3.0 * p.sin() * (p / 3.0).sin() / (p * p)
+}
+
+/// Para dibujarlo en esa ventana a `px` logicos (ui/icono.slint).
+pub fn para(i: Option<SharedPixelBuffer<Rgba8Pixel>>, px: f32, w: &slint::Window) -> Image {
+    let lado = (px * w.scale_factor()).round() as u32;
+    i.map(|i| Image::from_rgba8(achicar(&i, lado)))
+        .unwrap_or_default()
+}
+
+/// Windows guarda BGRA premultiplicado; Slint quiere RGBA comun.
 pub fn a_rgba(px: &[u8], lado: u32) -> SharedPixelBuffer<Rgba8Pixel> {
     // Los iconos viejos no traen transparencia: lo dibujado pasa a opaco
     let sin_alfa = px.chunks(4).all(|c| c[3] == 0);
@@ -420,7 +495,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn achicar_promedia_sin_oscurecer_los_bordes() {
+    fn achicar_no_oscurece_los_bordes() {
         // 32 x 32: la mitad izquierda roja opaca, la derecha transparente (negra)
         let mut img = SharedPixelBuffer::<Rgba8Pixel>::new(32, 32);
         for (i, p) in img.make_mut_slice().iter_mut().enumerate() {

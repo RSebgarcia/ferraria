@@ -1,10 +1,12 @@
 // La miniatura que sigue al mouse mientras se arrastra una tarea (CAE-75): la ventana en vivo, que es y a
 // que espacio va a ir. Es una sola para todos los monitores.
+import { Icono } from "icono.slint";
 import { TintaMini } from "panel-mini.slint";
 
 export component PanelArrastre inherits Window {
     in property <string> titulo;
     in property <image> icono;
+    in property <image> icono-grande;
     // Adonde va si se suelta ahora ("" = a ningun lado)
     in property <string> destino;
     // Windows dibuja la vista previa encima del recuadro; sin ella (minimizada) va el icono grande
@@ -31,17 +33,13 @@ export component PanelArrastre inherits Window {
             height: 150px;
             border-radius: 12px;
             background: TintaMini.contenedor;
-            if !con-previa: Image {
-                width: 48px;
-                height: 48px;
-                source: icono;
+            if !con-previa: Icono {
+                source: icono-grande;
             }
         }
-        Image {
+        Icono {
             x: 16px;
             y: 173px;
-            width: 24px;
-            height: 24px;
             source: icono;
         }
         Text {

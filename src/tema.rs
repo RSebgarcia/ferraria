@@ -447,7 +447,7 @@ fn fondo_de_windows() -> Option<PathBuf> {
 }
 
 /// La ruta completa del primer proceso que se llame como alguno de `nombres`.
-fn ruta_de_proceso(nombres: &[&str]) -> Option<PathBuf> {
+pub fn ruta_de_proceso(nombres: &[&str]) -> Option<PathBuf> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,

@@ -210,6 +210,8 @@ impl Default for Bordes {
 pub struct Lanzador {
     /// La tecla Win sola lo abre en vez del menu Inicio.
     pub tecla_win: bool,
+    /// La franja de apps fijadas, arriba a la derecha (CAE-114).
+    pub fijadas: bool,
     /// De donde salen los fondos si Wallpaper Engine no esta abierto.
     pub fondos: String,
 }
@@ -218,6 +220,7 @@ impl Default for Lanzador {
     fn default() -> Self {
         Lanzador {
             tecla_win: true,
+            fijadas: true,
             fondos: r"%USERPROFILE%\Pictures".into(),
         }
     }

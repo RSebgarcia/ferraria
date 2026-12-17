@@ -20,6 +20,8 @@ use std::time::Duration;
 pub struct Grupo {
     pub nombre: String,
     pub navegador: bool,
+    /// Tiene algo sin ver (CAE-111)
+    pub nueva: bool,
     pub ventanas: Vec<Ventana>,
 }
 
@@ -125,7 +127,7 @@ impl Lista {
             self.y.get(),
             self.titulo.clone(),
         );
-        let (nombre, navegador) = (g.nombre, g.navegador);
+        let (nombre, navegador, nueva) = (g.nombre, g.navegador, g.nueva);
         // Las vistas previas nacen invisibles; se ven cuando el cajon sale
         let con_vistas: Vec<_> = g.ventanas.iter().take(VISTAS).cloned().collect();
         let mia = monitores::ventana(&self.titulo);
@@ -150,7 +152,8 @@ impl Lista {
                     let n = if navegador { f.len() } else { cuantas };
                     let f = if lista { f } else { Vec::new() };
                     p.set_programa(nombre.into());
-                    p.set_detalle(detalle(n, navegador).into());
+                    let mas = if nueva { " · new activity" } else { "" };
+                    p.set_detalle((detalle(n, navegador) + mas).into());
                     lugar.ubicar(&p, vistas.len(), f.len(), y);
                     p.set_vistas(ModelRc::new(VecModel::from(vistas)));
                     p.set_filas(ModelRc::new(VecModel::from(a_slint(f))));

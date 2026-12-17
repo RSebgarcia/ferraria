@@ -248,7 +248,7 @@ impl Isla {
     fn aviso(self: &Rc<Self>, a: Aviso) {
         let p = &self.panel;
         p.set_app(a.app.nombre.to_uppercase().into());
-        p.set_app_icono(a.app.icono.map(Image::from_rgba8).unwrap_or_default());
+        p.set_app_icono(crate::apps::para(a.app.icono, 40.0, p.window()));
         p.set_titulo_aviso(a.titulo.into());
         p.set_cuerpo(a.cuerpo.into());
         self.abrir("aviso", ALTO_AVISO);
@@ -356,6 +356,8 @@ pub fn armar(
             }
         },
         || {
+            // La barra marca de que programa es (CAE-111)
+            crate::ventanas::avisar();
             let _ = slint::invoke_from_event_loop(|| {
                 if let Some(c) = CAMBIO.with_borrow(|c| c.clone()) {
                     c();

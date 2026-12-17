@@ -1,0 +1,26 @@
+// La ayuda de los botones (CAE-91): al dejar el mouse encima, dice que hace. La ventana que la muestra la maneja
+// src/ui_ayuda.rs, y es una sola para todos los paneles.
+export global Ayuda {
+    // El texto ("" = ninguno) y el lugar del boton en su ventana; `costado`: al lado y no debajo, para los que van
+    // en columna
+    callback mostrar(string, length, length, length, length, bool);
+    // Un clic la esconde: ya se sabe que hace
+    callback callar();
+}
+
+// Un TouchArea con ayuda, para los botones que son solo un icono
+export component Toque inherits TouchArea {
+    in property <string> ayuda;
+    in property <bool> costado;
+    // El lugar cambia mientras el panel sale: la ayuda espera a que se quede quieto
+    property <{ texto: string, x: length, y: length }> dice: self.has-hover
+        ? { texto: ayuda, x: self.absolute-position.x, y: self.absolute-position.y } : { texto: "", x: 0px, y: 0px };
+    changed dice => {
+        Ayuda.mostrar(dice.texto, dice.x, dice.y, self.width, self.height, costado);
+    }
+    changed pressed => {
+        if (self.pressed) {
+            Ayuda.callar();
+        }
+    }
+}

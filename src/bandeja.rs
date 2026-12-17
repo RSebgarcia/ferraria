@@ -24,6 +24,8 @@ pub struct Icono {
     pub imagen: Option<SharedPixelBuffer<Rgba8Pixel>>,
     /// La ventana que lo puso y su proceso, para saber si el programa sigue abierto.
     dueno: Option<(isize, u32)>,
+    /// No dijo por donde mandarle los clics (CAE-116)
+    sordo: bool,
 }
 
 /// El proceso de una ventana (0 si ya no existe).
@@ -34,6 +36,27 @@ fn proceso(ventana: isize) -> u32 {
 }
 
 impl Icono {
+    /// El .exe del programa que lo puso.
+    pub fn ruta(&self) -> Option<String> {
+        crate::apps::ruta_del_proceso(self.dueno?.1)
+    }
+
+    /// El proceso que lo puso.
+    pub fn pid(&self) -> Option<u32> {
+        Some(self.dueno?.1).filter(|&p| p != 0)
+    }
+
+    /// Los de Windows a los que no se les puede mandar un clic: se abre directamente su pantalla. Al volver a
+    /// presentarse cuando arranca Ferraria, no dicen por donde hablarles.
+    pub fn de_windows(&self) -> Option<&'static str> {
+        match self.id.as_str() {
+            _ if !self.sordo => None,
+            "7820ae73-23e3-4229-82c1-e41cb67d5b9c" => Some("ms-settings:sound"),
+            "ba82e2dc-f405-47ad-b032-cf0faa0e3933" => Some("windowsdefender:"),
+            _ => None,
+        }
+    }
+
     /// No todos avisan que sacan su icono (CAE-76): no lo hace uno que se cierra de golpe, ni Wallpaper
     /// Engine, que con cada bandeja que arranca cambia de ventana y pone otro. Se compara tambien el
     /// proceso porque Windows reusa los numeros de ventana.
@@ -155,6 +178,7 @@ fn convertir(i: &SystrayIcon) -> Icono {
     };
     Icono {
         dueno: i.window_handle.map(|v| (v, proceso(v))),
+        sordo: i.callback_message.is_none(),
         id: i.stable_id.to_string(),
         clave,
         texto: i.tooltip.trim().to_string(),

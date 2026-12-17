@@ -1,10 +1,13 @@
 // La isla (CAE-55), como la de Stellaria: sale de arriba, al centro, con la cancion que empieza a sonar y
 // sus controles, o con la notificacion que acaba de llegar. Se va sola.
 import { Cajon } from "cajon.slint";
+import { Icono } from "icono.slint";
+import { Toque } from "ayuda.slint";
 import { TintaMini } from "panel-mini.slint";
 
 component Boton inherits Rectangle {
     in property <string> icono;
+    in property <string> nombre;
     in property <bool> principal;
     in property <bool> activo;
     in property <bool> puede: true;
@@ -15,6 +18,8 @@ component Boton inherits Rectangle {
     border-radius: self.width / 2;
     background: principal ? TintaMini.primario : transparent;
     opacity: puede ? 1 : 0.38;
+    accessible-role: button;
+    accessible-label: nombre;
     Rectangle {
         border-radius: parent.border-radius;
         background: tinta.transparentize(!puede ? 1 : toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
@@ -28,7 +33,8 @@ component Boton inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    toque := TouchArea {
+    toque := Toque {
+        ayuda: nombre;
         enabled: puede;
         mouse-cursor: puede ? pointer : default;
         clicked => {
@@ -195,15 +201,16 @@ export component PanelIsla inherits Window {
                     alignment: center;
                     spacing: 6px;
                     for b in [
-                        { que: "mezclar", icono: "\u{e043}" },
-                        { que: "anterior", icono: "\u{e045}" },
-                        { que: "pausa", icono: suena ? "\u{e034}" : "\u{e037}" },
-                        { que: "siguiente", icono: "\u{e044}" },
-                        { que: "repetir", icono: repite == 2 ? "\u{e041}" : "\u{e040}" },
+                        { que: "mezclar", nombre: "Shuffle", icono: "\u{e043}" },
+                        { que: "anterior", nombre: "Previous", icono: "\u{e045}" },
+                        { que: "pausa", nombre: suena ? "Pause" : "Play", icono: suena ? "\u{e034}" : "\u{e037}" },
+                        { que: "siguiente", nombre: "Next", icono: "\u{e044}" },
+                        { que: "repetir", nombre: "Repeat", icono: repite == 2 ? "\u{e041}" : "\u{e040}" },
                     ]: Rectangle {
                         width: b.que == "pausa" ? 46px : 36px;
                         Boton {
                             icono: b.icono;
+                            nombre: b.nombre;
                             principal: b.que == "pausa";
                             activo: (b.que == "mezclar" && mezcla) || (b.que == "repetir" && repite > 0);
                             puede: b.que == "mezclar" ? puede-mezclar : b.que == "repetir" ? puede-repetir : true;
@@ -280,10 +287,8 @@ export component PanelIsla inherits Window {
             }
 
             if modo == "aviso": Rectangle {
-                Image {
-                    x: 16px;
-                    width: 40px;
-                    height: 40px;
+                Icono {
+                    x: 16px + (40px - self.width) / 2;
                     source: app-icono;
                 }
                 if app-icono.width == 0: Text {

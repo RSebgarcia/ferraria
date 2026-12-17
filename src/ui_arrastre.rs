@@ -4,7 +4,7 @@ use crate::miniatura::Miniatura;
 use crate::monitores::{self, Monitor};
 use crate::ui_tareas::Grupo;
 use crate::{apps, ventanas, PanelArrastre};
-use slint::{ComponentHandle, Image};
+use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
 
 pub const TITULO: &str = "ferraria-arrastre";
@@ -75,8 +75,9 @@ impl Flotante {
             n => format!("{} · {n} windows", g.nombre).into(),
         });
         let icono = apps::de_ventana(v.hwnd).and_then(|a| a.icono);
-        self.panel
-            .set_icono(icono.map(Image::from_rgba8).unwrap_or_default());
+        let p = &self.panel;
+        p.set_icono(apps::para(icono.clone(), 24.0, p.window()));
+        p.set_icono_grande(apps::para(icono, 48.0, p.window()));
         // De una minimizada Windows no tiene que mostrar
         let previa = (!ventanas::minimizada(v.hwnd))
             .then(|| Miniatura::nueva(monitores::ventana(TITULO), v.hwnd))

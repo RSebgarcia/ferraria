@@ -23,10 +23,12 @@ mod inicio;
 mod lanzador;
 mod letras;
 mod medios;
+mod menu_nativo;
 mod miniatura;
 mod monitores;
 mod notas;
 mod notas_red;
+mod novedades;
 mod pendientes;
 mod pestanas;
 mod pomodoro;
@@ -34,11 +36,13 @@ mod portapapeles;
 mod radios;
 mod recientes;
 mod red;
+mod registro;
 mod reserva;
 mod retrato;
 mod sharex;
 mod sistema;
 mod sonido;
+mod steam;
 mod tamano;
 mod tecla_win;
 mod teclado;
@@ -46,11 +50,13 @@ mod tema;
 mod ui_ajustes;
 mod ui_arrastre;
 mod ui_avisos;
+mod ui_ayuda;
 mod ui_bandeja;
 mod ui_color;
 mod ui_copiado;
 mod ui_estado;
 mod ui_lanzador;
+mod ui_menu;
 mod ui_mini;
 mod ui_notas;
 mod ui_osd;
@@ -83,7 +89,20 @@ fn main() -> Result<(), slint::PlatformError> {
     if barra_windows::recado() {
         return Ok(());
     }
-    let pedido = barra_windows::presentarse();
+    let Some(pedido) = barra_windows::presentarse() else {
+        // Ya hay una abierta: la segunda sobra (el acceso del menu Inicio, CAE-112)
+        return Ok(());
+    };
+    registro::anotar_panicos();
+    let r = correr(pedido);
+    registro::anotar(&match &r {
+        Ok(()) => "cierre normal".to_string(),
+        Err(e) => format!("se cerro por un error: {e}"),
+    });
+    r
+}
+
+fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     let inicio = Instant::now();
     // Si se reinicio desde los ajustes (CAE-60), la de antes tiene que soltar todo primero
     let pagina = ui_ajustes::esperar_a_la_anterior();
@@ -255,7 +274,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let (glaze, todos) = (glaze.clone(), todos.clone());
             std::thread::spawn(move || {
                 if let Err(e) = glaze.cambiar_modo(&nuevo) {
-                    registrar(&format!("modo de ventanas: {e}"));
+                    registro::anotar(&format!("modo de ventanas: {e}"));
                 }
                 let quedo = glaze.modo();
                 let _ = slint::invoke_from_event_loop(move || {
@@ -318,6 +337,8 @@ fn main() -> Result<(), slint::PlatformError> {
             let mut de_glaze: Option<glazewm::Escritorios> = None;
             // El orden en que aparecio cada ventana: los botones no saltan de lugar al usarlas
             let mut llegada: Vec<isize> = Vec::new();
+            // Que programas tienen algo sin ver (CAE-111)
+            let mut novedades = novedades::Novedades::nuevas();
             while let Ok(primero) = avisos.recv() {
                 let mut preguntar = primero;
                 std::thread::sleep(Duration::from_millis(100));
@@ -351,6 +372,11 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                 }
                 let frente = ventanas::activa();
+                novedades.releer(frente);
+                // Los programas con boton en alguna barra, y las novedades de los que no tienen
+                let mut con_ventana: Vec<apps::App> = Vec::new();
+                // Lo mas nuevo de lo marcado: (cuando, que se marca)
+                let mut marcas: Vec<(i64, String)> = Vec::new();
                 let (mut nuevos, mut arribas) = (Vec::new(), Vec::new());
                 let por_monitor: Vec<_> = esquinas
                     .iter()
@@ -381,6 +407,9 @@ fn main() -> Result<(), slint::PlatformError> {
                         let mut grupos_aca = HashMap::new();
                         let mut tareas = Vec::new();
                         for (a, v) in juntas {
+                            let nueva = novedades.de(&a);
+                            marcas.extend(nueva.map(|h| (h, a.clave.clone())));
+                            con_ventana.push(a.clone());
                             let nombre = if a.nombre.is_empty() {
                                 v[0].titulo.clone()
                             } else {
@@ -389,6 +418,7 @@ fn main() -> Result<(), slint::PlatformError> {
                             let grupo = ui_tareas::Grupo {
                                 nombre,
                                 navegador: a.navegador,
+                                nueva: nueva.is_some(),
                                 ventanas: v
                                     .iter()
                                     .map(|t| pestanas::Ventana {
@@ -405,6 +435,7 @@ fn main() -> Result<(), slint::PlatformError> {
                                     .map(|i| apps::achicar(&i, (20.0 * k).round() as u32)),
                                 v.iter().any(|t| t.hwnd == frente),
                                 v.iter().all(|t| t.minimizada),
+                                nueva.is_some(),
                             ));
                         }
                         nuevos.push(grupos_aca);
@@ -472,30 +503,63 @@ fn main() -> Result<(), slint::PlatformError> {
                 if let Ok(mut a) = activas.lock() {
                     *a = arribas;
                 }
+                // Las ventanas de otro espacio no tienen boton: se marca el espacio
+                let mut espacios_nuevos: Vec<String> = Vec::new();
+                if let Some(m) = manejadas.lock().ok().filter(|_| novedades.hay()) {
+                    let mut lejos = Vec::new();
+                    for (&h, v) in m.iter() {
+                        let Some(a) = apps::de_ventana(h) else {
+                            continue;
+                        };
+                        if con_ventana.iter().any(|c| c.clave == a.clave) {
+                            continue;
+                        }
+                        if let Some(h) = novedades.de(&a) {
+                            marcas.push((h, v.espacio.clone()));
+                            espacios_nuevos.push(v.espacio.clone());
+                        }
+                        lejos.push(a);
+                    }
+                    con_ventana.extend(lejos);
+                }
+                if novedades.guardar_sin_ventana(&con_ventana) {
+                    let _ = slint::invoke_from_event_loop(ui_bandeja::repintar);
+                }
+                let late = marcas
+                    .into_iter()
+                    .max()
+                    .filter(|(h, _)| novedades.es_nueva(*h))
+                    .map(|(_, que)| que);
                 let destinos = destinos.clone();
                 let con_glaze = de_glaze.is_some();
                 let _ = slint::invoke_from_event_loop(move || {
                     for (b, (tareas, icono, titulo, espacios)) in destinos.iter().zip(por_monitor) {
                         let Some(b) = b.upgrade() else { continue };
                         b.set_tareas_movibles(con_glaze);
+                        if let Some(que) = &late {
+                            b.set_late(que.into());
+                            b.set_latidos(b.get_latidos() + 1);
+                        }
                         b.set_app_icono(icono.map(slint::Image::from_rgba8).unwrap_or_default());
                         b.set_app_nombre_img(
                             titulo.map(slint::Image::from_rgba8).unwrap_or_default(),
                         );
                         let tareas: Vec<Tarea> = tareas
                             .into_iter()
-                            .map(|(clave, cuantas, icono, activa, minimizada)| Tarea {
+                            .map(|(clave, cuantas, icono, activa, minimizada, nueva)| Tarea {
                                 clave: clave.into(),
                                 cuantas,
                                 icono: icono.map(slint::Image::from_rgba8).unwrap_or_default(),
                                 activa,
                                 minimizada,
+                                nueva,
                             })
                             .collect();
                         b.set_tareas(slint::ModelRc::new(slint::VecModel::from(tareas)));
                         let lista: Vec<Pastilla> = espacios
                             .into_iter()
                             .map(|(nombre, estado)| Pastilla {
+                                nueva: espacios_nuevos.contains(&nombre),
                                 nombre: nombre.into(),
                                 estado,
                             })
@@ -603,6 +667,8 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Menu de sesion, panel de volumen y bordes sensibles (CAE-56)
     let sesion = ui_sesion::armar(&mons_p, &cfg_p)?;
+    // El menu de los iconos de la bandeja (CAE-116)
+    let menu = ui_menu::armar(&barras, &mons_p, &cfg_p)?;
     let osd = ui_osd::armar(&mons_p, &cfg_p, a_sistema.clone())?;
     // Las utilidades (CAE-59)
     let utilidades = ui_utilidades::armar(&mons_p, &cfg_p, a_sistema.clone())?;
@@ -636,28 +702,44 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // El modo juego (CAE-59) apaga las animaciones de todos los paneles
     {
+        let barras: Vec<_> = barras.iter().map(|b| b.as_weak()).collect();
         let modos: Vec<_> = paneles.iter().map(|p| p.as_weak()).collect();
         let listas: Vec<_> = listas.iter().map(|p| p.as_weak()).collect();
         let minis: Vec<_> = minis.iter().map(|p| p.as_weak()).collect();
         let (isla, tostadas) = (isla.clone(), tostadas.clone());
-        let (sesion, osd) = (sesion.clone(), osd.clone());
+        let (sesion, osd, menu) = (sesion.clone(), osd.clone(), menu.clone());
         let (tablero, lanzador) = (tablero.clone(), lanzador.clone());
         let (utilidades, ventana) = (utilidades.clone(), ventana.clone());
         ui_utilidades::al_cambiar_juego(move |v| {
             let v = v && ajustes::si(ajustes::Opcion::Animaciones);
             poner(&ventana, |p| p.set_animar(v));
+            barras.iter().for_each(|b| poner(b, |b| b.set_animar(v)));
             modos.iter().for_each(|p| poner(p, |p| p.set_animar(v)));
             listas.iter().for_each(|p| poner(p, |p| p.set_animar(v)));
             minis.iter().for_each(|p| poner(p, |p| p.set_animar(v)));
             poner(&isla, |p| p.set_animar(v));
             poner(&tostadas, |p| p.set_animar(v));
             poner(&sesion, |p| p.set_animar(v));
+            poner(&menu, |p| p.set_animar(v));
             poner(&osd, |p| p.set_animar(v));
             poner(&tablero, |p| p.set_animar(v));
             poner(&lanzador, |p| p.set_animar(v));
             poner(&utilidades, |p| p.set_animar(v));
         });
     }
+
+    // Que hace cada boton, al dejar el mouse encima (CAE-91)
+    let ayuda = ui_ayuda::armar(&mons)?;
+    (barras.iter()).for_each(|w| ui_ayuda::conectar(&w.as_weak()));
+    (listas.iter()).for_each(|w| ui_ayuda::conectar(&w.as_weak()));
+    (minis.iter()).for_each(|w| ui_ayuda::conectar(&w.as_weak()));
+    ui_ayuda::conectar(&isla);
+    ui_ayuda::conectar(&ventana);
+    ui_ayuda::conectar(&sesion);
+    ui_ayuda::conectar(&osd);
+    ui_ayuda::conectar(&tablero);
+    ui_ayuda::conectar(&lanzador);
+    ui_ayuda::conectar(&utilidades);
 
     // El tamano de cada ventana (CAE-92)
     let mut trajes: Vec<Box<dyn Fn()>> = Vec::new();
@@ -667,6 +749,7 @@ fn main() -> Result<(), slint::PlatformError> {
     barras.iter().for_each(|w| traje(t, w.as_weak(), g, true));
     relojes.iter().for_each(|w| traje(t, w.clone(), g, false));
     bandeja.iter().for_each(|w| traje(t, w.as_weak(), g, false));
+    traje(t, ayuda.clone(), g, false);
     traje(t, isla.clone(), g, false);
     traje(t, tostadas.clone(), g, false);
     traje(t, selector.clone(), g, false);
@@ -676,6 +759,7 @@ fn main() -> Result<(), slint::PlatformError> {
     minis.iter().for_each(|w| traje(t, w.as_weak(), p, false));
     traje(t, flota.clone(), p, false);
     traje(t, sesion.clone(), p, false);
+    traje(t, menu.clone(), p, false);
     traje(t, osd.clone(), p, false);
     traje(t, tablero.clone(), p, false);
     traje(t, lanzador.clone(), p, false);
@@ -687,7 +771,9 @@ fn main() -> Result<(), slint::PlatformError> {
         let marcos: Vec<_> = marcos.iter().map(|m| m.as_weak()).collect();
         let barras: Vec<_> = barras.iter().map(|b| b.as_weak()).collect();
         let paneles: Vec<_> = paneles.iter().map(|p| p.as_weak()).collect();
-        let globos: Vec<_> = bandeja.iter().map(|g| g.as_weak()).collect();
+        let globos: Vec<_> = (bandeja.iter().map(|g| g.as_weak()))
+            .chain([ayuda.clone()])
+            .collect();
         let listas: Vec<_> = listas.iter().map(|l| l.as_weak()).collect();
         let minis: Vec<_> = minis.iter().map(|m| m.as_weak()).collect();
         let relojes = relojes.clone();
@@ -715,7 +801,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     let (minis, flota) = (minis.clone(), flota.clone());
                     let relojes = relojes.clone();
                     let (isla, tostadas) = (isla.clone(), tostadas.clone());
-                    let (sesion, osd) = (sesion.clone(), osd.clone());
+                    let (sesion, osd, menu) = (sesion.clone(), osd.clone(), menu.clone());
                     let (tablero, lanzador) = (tablero.clone(), lanzador.clone());
                     let (utilidades, selector) = (utilidades.clone(), selector.clone());
                     let ventana = ventana.clone();
@@ -759,7 +845,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         let relojes: Vec<_> = relojes.iter().filter_map(|r| r.upgrade()).collect();
                         let (flota, isla, tostadas) =
                             (flota.upgrade(), isla.upgrade(), tostadas.upgrade());
-                        let (sesion, osd) = (sesion.upgrade(), osd.upgrade());
+                        let (sesion, osd, menu) = (sesion.upgrade(), osd.upgrade(), menu.upgrade());
                         let (tablero, lanzador) = (tablero.upgrade(), lanzador.upgrade());
                         let (utilidades, selector) = (utilidades.upgrade(), selector.upgrade());
                         let ventana = ventana.upgrade();
@@ -768,6 +854,7 @@ fn main() -> Result<(), slint::PlatformError> {
                             .chain(isla.iter().map(|v| v.global::<TintaMini>()))
                             .chain(tostadas.iter().map(|v| v.global::<TintaMini>()))
                             .chain(sesion.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(menu.iter().map(|v| v.global::<TintaMini>()))
                             .chain(osd.iter().map(|v| v.global::<TintaMini>()))
                             .chain(tablero.iter().map(|v| v.global::<TintaMini>()))
                             .chain(lanzador.iter().map(|v| v.global::<TintaMini>()))
@@ -840,6 +927,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         for t in [
             ui_sesion::TITULO,
+            ui_menu::TITULO,
             ui_osd::TITULO,
             ui_tablero::TITULO,
             ui_lanzador::TITULO,
@@ -856,6 +944,7 @@ fn main() -> Result<(), slint::PlatformError> {
         monitores::mostrar(ui_avisos::ISLA, false);
         monitores::ubicar(ui_avisos::AVISOS, Capa::Aire);
         monitores::mostrar(ui_avisos::AVISOS, false);
+        ui_ayuda::ubicar();
         monitores::ubicar(ui_arrastre::TITULO, Capa::Arriba);
         monitores::mostrar(ui_arrastre::TITULO, false);
         let mut linea = format!(
@@ -866,7 +955,7 @@ fn main() -> Result<(), slint::PlatformError> {
         if let Some(a) = &aviso {
             linea.push_str(&format!("\nconfiguracion: {a}"));
         }
-        registrar(&linea);
+        registro::anotar(&linea);
     });
 
     let r = slint::run_event_loop();
@@ -896,14 +985,4 @@ fn traje<T: slint::ComponentHandle + 'static>(
 /// Color de Slint -> RGBA en un u32 (el texto vertical va al 80 % de opacidad).
 fn empacar(c: slint::Color) -> u32 {
     u32::from_be_bytes([c.red(), c.green(), c.blue(), 204])
-}
-
-/// Deja una linea en ferraria.log, al lado del ejecutable (no hay consola).
-fn registrar(linea: &str) {
-    if let Some(dir) = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-    {
-        let _ = std::fs::write(dir.join("ferraria.log"), format!("{linea}\n"));
-    }
 }

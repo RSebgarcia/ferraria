@@ -9,16 +9,19 @@
 //!   registro de los escritorios) y `vigilar` lo pasa como un aviso.
 
 use std::mem::{size_of, zeroed};
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::OnceLock;
-use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT, TRUE};
+use windows_sys::w;
+use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, RECT, TRUE, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegGetValueW, RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER,
     KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, RRF_RT_REG_BINARY, RRF_RT_REG_SZ,
@@ -31,14 +34,16 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_LWIN, VK_MENU, VK_RIGHT, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW,
-    GetWindow, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, GetAncestor, GetClassNameW,
+    GetForegroundWindow, GetMessageW, GetWindow, GetWindowLongW, GetWindowPlacement, GetWindowRect,
+    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
+    PostMessageW, RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW,
     SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindow, ShowWindowAsync, GA_ROOT,
-    GWL_EXSTYLE, GW_OWNER, MSG, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SWP_ASYNCWINDOWPOS,
-    SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE,
-    WINDOWPLACEMENT, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE,
-    WPF_ASYNCWINDOWPLACEMENT, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GWL_EXSTYLE, GW_OWNER, HSHELL_HIGHBIT, HSHELL_REDRAW, MSG, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
+    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+    SW_SHOWMINNOACTIVE, WINDOWPLACEMENT, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE,
+    WNDCLASSW, WPF_ASYNCWINDOWPLACEMENT, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_POPUP,
 };
 
 const CLAVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
@@ -481,6 +486,56 @@ pub fn mudar_minimizada(hwnd: isize, de: (i32, i32), a: (i32, i32)) {
 
 static AVISO: OnceLock<Sender<bool>> = OnceLock::new();
 
+/// Pide que se redibuje la barra aunque no haya cambiado ninguna ventana.
+pub fn avisar() {
+    if let Some(a) = AVISO.get() {
+        let _ = a.send(false);
+    }
+}
+
+/// El numero del mensaje con que Windows le cuenta las cosas a una barra de tareas.
+static SHELLHOOK: AtomicU32 = AtomicU32::new(0);
+
+unsafe extern "system" fn de_barra(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // HSHELL_FLASH: una ventana pide atencion (CAE-111)
+    if msg == SHELLHOOK.load(Ordering::Relaxed) && w as u32 == HSHELL_REDRAW | HSHELL_HIGHBIT {
+        crate::novedades::pide_atencion(l);
+        return 0;
+    }
+    DefWindowProcW(h, msg, w, l)
+}
+
+/// Una ventana que nunca se ve, para que Windows avise como a su barra de tareas. La atiende el hilo que
+/// la crea.
+unsafe fn escuchar_como_barra() {
+    let nombre = w!("ferraria-oyente");
+    let modulo = GetModuleHandleW(null());
+    let mut c: WNDCLASSW = zeroed();
+    c.lpfnWndProc = Some(de_barra);
+    c.hInstance = modulo;
+    c.lpszClassName = nombre;
+    RegisterClassW(&c);
+    SHELLHOOK.store(RegisterWindowMessageW(w!("SHELLHOOK")), Ordering::Relaxed);
+    let nada = null_mut();
+    let h = CreateWindowExW(
+        WS_EX_TOOLWINDOW,
+        nombre,
+        nombre,
+        WS_POPUP,
+        0,
+        0,
+        0,
+        0,
+        nada,
+        nada,
+        modulo,
+        null(),
+    );
+    if h.is_null() || RegisterShellHookWindow(h) == 0 {
+        eprintln!("No se va a saber que ventanas piden atencion");
+    }
+}
+
 unsafe extern "system" fn evento(
     _: HWINEVENTHOOK,
     _: u32,
@@ -492,9 +547,7 @@ unsafe extern "system" fn evento(
 ) {
     // Solo las ventanas de verdad (no sus botones ni sus partes)
     if objeto == 0 && hijo == 0 && !hwnd.is_null() && GetAncestor(hwnd, GA_ROOT) == hwnd {
-        if let Some(a) = AVISO.get() {
-            let _ = a.send(false);
-        }
+        avisar();
     }
 }
 
@@ -524,6 +577,7 @@ pub fn vigilar(aviso: Sender<bool>) {
                 WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
             );
         }
+        escuchar_como_barra();
         let mut msg: MSG = zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             DispatchMessageW(&msg);

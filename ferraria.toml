@@ -67,9 +67,10 @@ letras = true   # la letra de lo que suena: le manda el titulo y el artista a lr
 tarjetas = ["atajos", "pendientes", "copiado", "despierta", "timer", "capturas"]
 
 # El lanzador (CAE-58): tecla Win, Alt+Espacio o clic en el logo. Busca apps y ventanas, hace cuentas, y con ">"
-# o los botones de arriba: acciones, fondos, colores, atajos, emojis y portapapeles.
+# acciones, fondos, colores, atajos, emojis y portapapeles.
 [lanzador]
 tecla_win = true                        # la tecla Win sola abre el lanzador; false = el menu Inicio de siempre
+fijadas   = true                        # arriba a la derecha, hasta diez apps favoritas para abrir con un clic
 fondos    = '%USERPROFILE%\Pictures'    # las imagenes para elegir si Wallpaper Engine no esta abierto
 
 # La barra de tareas de Windows se esconde mientras Ferraria esta abierta, y vuelve sola si se cierra o se cae
