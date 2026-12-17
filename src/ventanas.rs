@@ -38,8 +38,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetMessageW, GetWindow, GetWindowLongW, GetWindowPlacement, GetWindowRect,
     GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
     PostMessageW, RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW,
-    SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindow, ShowWindowAsync, GA_ROOT,
-    GWL_EXSTYLE, GW_OWNER, HSHELL_HIGHBIT, HSHELL_REDRAW, MSG, SC_MINIMIZE, SM_CXPADDEDBORDER,
+    SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindowAsync, GA_ROOT, GWL_EXSTYLE,
+    GW_OWNER, HSHELL_HIGHBIT, HSHELL_REDRAW, MSG, SC_MINIMIZE, SC_RESTORE, SM_CXPADDEDBORDER,
     SM_CXSIZEFRAME, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_RESTORE,
     SW_SHOWMINNOACTIVE, WINDOWPLACEMENT, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE,
     WM_SYSCOMMAND, WNDCLASSW, WPF_ASYNCWINDOWPLACEMENT, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
@@ -365,7 +365,21 @@ pub fn activar(hwnd: isize) {
     let h = hwnd as HWND;
     unsafe {
         if IsIconic(h) != 0 {
-            ShowWindow(h, SW_RESTORE);
+            // Como la barra de Windows: el programa se restaura solo. Con ShowWindow desde afuera, mas
+            // el Alt de abajo, Power BI volvia en blanco y sin botones (CAE-124)
+            PostMessageW(h, WM_SYSCOMMAND, SC_RESTORE as usize, 0);
+            for _ in 0..20 {
+                std::thread::sleep(std::time::Duration::from_millis(15));
+                if IsIconic(h) == 0 {
+                    break;
+                }
+            }
+        }
+        // Despues de un clic en la barra Windows suele dejarlo pasar sin mas: el Alt solo si hace falta,
+        // porque al programa le llega y algunos (Power BI) reaccionan a el
+        SetForegroundWindow(h);
+        if GetForegroundWindow() == h {
+            return;
         }
         // Windows solo deja pasar el frente a otra ventana a quien acaba de tocar el teclado:
         // con Alt apretado mientras se pide alcanza, y evita AttachThreadInput (AGENTS.md).
