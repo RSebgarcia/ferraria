@@ -93,6 +93,17 @@ impl Lugar {
         }
     }
 
+    /// Toda la columna al lado de la barra donde puede ir un cajon, con el alto en px del panel (que
+    /// se dibuja con escala `sf`) (CAE-121).
+    pub fn columna(&self, sf: f32) -> Caja {
+        let pantalla = self.m.alto as f32 / self.m.escala;
+        Caja {
+            ancho: 0.0,
+            arriba: self.borde,
+            alto: (pantalla - 2.0 * self.borde) * self.m.escala / sf,
+        }
+    }
+
     pub fn aplicar(&self, w: &slint::Window, c: Caja) {
         let k = self.m.escala;
         crate::tamano::medir(w, c.ancho, c.alto);
@@ -513,6 +524,12 @@ pub fn armar(
         // Las vistas previas (CAE-84)
         let l = lista.clone();
         p.on_previa_movio(move || l.mover_previas());
+        let (t, pw) = (lista.titulo.clone(), p.as_weak());
+        p.on_caja_movio(move || {
+            if let Some(p) = pw.upgrade() {
+                crate::pase::recortar(&t, &p);
+            }
+        });
         let (l, t) = (lista.clone(), traer.clone());
         p.on_vista_elegir(move |i| {
             if let Some(h) = l.vista(i) {

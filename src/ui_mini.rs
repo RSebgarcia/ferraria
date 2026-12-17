@@ -482,6 +482,12 @@ pub fn conectar(
         });
         let m = mini.clone();
         p.on_previa_movio(move || m.mover_previa());
+        let pw = p.as_weak();
+        p.on_caja_movio(move || {
+            if let Some(p) = pw.upgrade() {
+                crate::pase::recortar(&titulo(i), &p);
+            }
+        });
         let m = mini.clone();
         p.on_ventana_hacer(move |que| m.en_ventana(&que));
         let m = mini.clone();

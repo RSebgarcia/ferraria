@@ -1,14 +1,19 @@
 //! El pase de un globo a su vecino (CAE-121): con un globo abierto, al pasar al icono de al lado el
-//! cajon se desliza y cambia de tamano hasta el lugar nuevo, y el contenido nuevo aparece fundiendose.
-//! Mientras dura, la ventana abarca los dos lugares y el cajon va de uno al otro adentro (ui/cajon.slint).
+//! cajon se desliza y cambia de tamano hasta el lugar nuevo, y el contenido nuevo aparece cuando llega.
 //! Desde un icono lejano, o con el globo cerrado, se pone de una, como siempre.
+//!
+//! La ventana del globo no se mueve nunca: ocupa toda la columna al lado de la barra y el cajon va
+//! adentro, donde toca. Windows la recorta a la forma del cajon (`recortar`), asi lo de afuera ni se ve
+//! ni ataja el mouse. Si la ventana se moviera, Windows mostraria un cuadro la imagen vieja en el lugar
+//! nuevo: un pedazo del globo anterior flotando.
 
 use crate::ui_tareas::{Caja, Lugar};
-use crate::{PanelMini, PanelTareas};
+use crate::{monitores, PanelMini, PanelTareas};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::Duration;
+use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
 
 /// Lo que dura el pase en ui/cajon.slint, con un poco de aire.
 const DURA: u64 = 260;
@@ -17,14 +22,14 @@ const VECINO: f32 = 45.0;
 
 /// Lo que el pase le pide al panel.
 pub trait Panel: ComponentHandle + 'static {
-    /// Donde va el cajon dentro de la ventana (medidas negativas: la llena) y si se anima.
+    /// Donde va el cajon dentro de la ventana y si se anima.
     fn caja(&self, y: f32, ancho: f32, alto: f32, morfar: bool);
     fn entra(&self, v: bool);
-    /// La medida final de la ventana: cuando la tenga, el cajon la llena (sin medida: -1).
-    fn meta(&self, ancho: f32, alto: f32);
     fn animar(&self) -> bool;
     /// Lo que cambie de ahora en mas, sin animar.
     fn frenar(&self);
+    /// Donde esta el cajon ahora, en px del panel: arriba, ancho y alto.
+    fn donde(&self) -> (f32, f32, f32);
 }
 
 macro_rules! panel {
@@ -40,15 +45,18 @@ macro_rules! panel {
             fn entra(&self, v: bool) {
                 self.set_entra(v);
             }
-            fn meta(&self, ancho: f32, alto: f32) {
-                self.set_meta_ancho(ancho);
-                self.set_meta_alto(alto);
-            }
             fn animar(&self) -> bool {
                 self.get_animar()
             }
             fn frenar(&self) {
                 self.set_morfar(false);
+            }
+            fn donde(&self) -> (f32, f32, f32) {
+                (
+                    self.get_region_y(),
+                    self.get_region_ancho(),
+                    self.get_region_alto(),
+                )
             }
         }
     };
@@ -77,6 +85,33 @@ pub fn olvidar(titulo: &str) {
     PUESTOS.with(|p| p.borrow_mut().remove(titulo));
 }
 
+/// Recorta la ventana a donde esta el cajon ahora (se llama cada vez que se mueve).
+pub fn recortar<P: Panel>(titulo: &str, p: &P) {
+    let h = monitores::ventana(titulo);
+    if h == 0 {
+        return;
+    }
+    let sf = p.window().scale_factor();
+    let (y, ancho, alto) = p.donde();
+    let px = |v: f32| (v * sf).round() as i32;
+    unsafe {
+        // Windows se queda con la region: no hay que borrarla
+        let r = CreateRectRgn(0, px(y), px(ancho), px(y + alto));
+        SetWindowRgn(h as _, r, 1);
+    }
+}
+
+/// El contenido aparece un cuadro despues: si se escondiera y mostrara en el mismo momento, Slint no
+/// veria el cambio y no esperaria a que llegue el cajon.
+fn mostrar_despues<P: Panel>(p: &P) {
+    let w = p.as_weak();
+    slint::Timer::single_shot(Duration::from_millis(16), move || {
+        if let Some(p) = w.upgrade() {
+            p.entra(true);
+        }
+    });
+}
+
 /// Pone el globo en `nueva`, la de su icono a la altura `y`. Si estaba `abierto` en el icono de al
 /// lado, pasa animado; en el mismo icono solo acompana el cambio de tamano, sin fundido.
 pub fn ir<P: Panel>(titulo: &str, p: &P, lugar: Lugar, nueva: Caja, y: f32, abierto: bool) {
@@ -96,48 +131,34 @@ pub fn ir<P: Panel>(titulo: &str, p: &P, lugar: Lugar, nueva: Caja, y: f32, abie
             },
         )
     });
-    let vieja = antes.filter(|a| abierto && p.animar() && (a.y - y).abs() <= VECINO);
-    let Some(vieja) = vieja else {
-        p.meta(-1.0, -1.0);
-        p.caja(0.0, -1.0, -1.0, false);
-        p.entra(true);
-        return lugar.aplicar(p.window(), nueva);
-    };
-    let otro = (vieja.y - y).abs() > 0.5;
-    let v = vieja.caja;
     // El borde de arriba se mide con la escala del monitor y lo demas con la del panel (los popups
     // pueden ir mas chicos): todo se pasa a px del panel, donde se dibuja el cajon.
     let (k, sf) = (lugar.m.escala, p.window().scale_factor());
-    let tope = |c: &Caja| (c.arriba * k).round() / sf;
-    let arriba = tope(&v).min(tope(&nueva));
-    let ambas = Caja {
-        ancho: v.ancho.max(nueva.ancho),
-        arriba: arriba * sf / k,
-        alto: (tope(&v) + v.alto).max(tope(&nueva) + nueva.alto) - arriba,
+    let columna = lugar.columna(sf);
+    let tope = (columna.arriba * k).round();
+    let en_columna = |c: &Caja| ((c.arriba * k).round() - tope) / sf;
+    let ventana = move |ancho: f32| Caja { ancho, ..columna };
+
+    let vieja = antes.filter(|a| abierto && p.animar() && (a.y - y).abs() <= VECINO);
+    let Some(vieja) = vieja else {
+        p.caja(en_columna(&nueva), nueva.ancho, nueva.alto, false);
+        mostrar_despues(p);
+        lugar.aplicar(p.window(), ventana(nueva.ancho));
+        return recortar(titulo, p);
     };
-    let (desde, hasta) = (tope(&v) - arriba, tope(&nueva) - arriba);
-    if otro {
+    if (vieja.y - y).abs() > 0.5 {
         p.entra(false);
     }
-    p.meta(-1.0, -1.0);
-    p.caja(desde, v.ancho, v.alto, false);
-    lugar.aplicar(p.window(), ambas);
+    // Solo se ensancha si hace falta; el borde de arriba no se mueve
+    lugar.aplicar(p.window(), ventana(vieja.caja.ancho.max(nueva.ancho)));
+    p.caja(en_columna(&nueva), nueva.ancho, nueva.alto, true);
+    mostrar_despues(p);
     let (w, t) = (p.as_weak(), titulo.to_string());
-    // Un cuadro despues, ya con la ventana grande, sale hacia el lugar nuevo
-    slint::Timer::single_shot(Duration::from_millis(16), move || {
-        let Some(p) = w.upgrade().filter(|_| serie_de(&t) == Some(serie)) else {
-            return;
-        };
-        p.caja(hasta, nueva.ancho, nueva.alto, true);
-        p.entra(true);
-        // Al llegar, la ventana vuelve a medir solo el globo
-        slint::Timer::single_shot(Duration::from_millis(DURA), move || {
-            if let Some(p) = w.upgrade().filter(|_| serie_de(&t) == Some(serie)) {
-                // El cajon queda donde esta hasta que la ventana mide lo justo; ahi la llena solo
-                p.frenar();
-                p.meta(nueva.ancho, nueva.alto);
-                lugar.aplicar(p.window(), nueva);
-            }
-        });
+    slint::Timer::single_shot(Duration::from_millis(DURA), move || {
+        if let Some(p) = w.upgrade().filter(|_| serie_de(&t) == Some(serie)) {
+            p.frenar();
+            lugar.aplicar(p.window(), ventana(nueva.ancho));
+            recortar(&t, &p);
+        }
     });
 }

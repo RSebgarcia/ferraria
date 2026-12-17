@@ -38,8 +38,8 @@ export component Cajon inherits Rectangle {
     in property <bool> animar: true;
     in property <length> radio: 8px;
     in property <color> superficie: #1b1416;
-    // El pase de un globo a otro (CAE-121): donde va el cajon dentro de la ventana, que mientras tanto abarca
-    // el lugar viejo y el nuevo. Sin pase (medidas negativas) llena la ventana.
+    // Donde va el cajon dentro de la ventana (CAE-121): la ventana ocupa la columna al lado de la barra y
+    // el cajon va donde toca, y de un globo a otro se desliza. Sin medidas (negativas) llena la ventana.
     in property <length> caja-y: 0px;
     in property <length> caja-ancho: -1px;
     in property <length> caja-alto: -1px;
@@ -47,12 +47,9 @@ export component Cajon inherits Rectangle {
     in property <bool> morfar;
     // false un instante al cambiar el contenido: el nuevo aparece fundiendose
     in property <bool> entra: true;
-    // Al terminar el pase: la medida que va a tener la ventana. Cuando ya la tiene, el cajon la llena, en
-    // el mismo cuadro; si lo llenara antes, se estiraria a la ventana grande hasta que se achique.
-    in property <length> meta-ancho: -1px;
-    in property <length> meta-alto: -1px;
-    property <bool> lleno: meta-alto >= 0 && abs(self.height - meta-alto) < 1px && abs(self.width - meta-ancho) < 1px;
     out property <length> caja-arriba: caja.y;
+    out property <length> caja-ancho-real: caja.width;
+    out property <length> caja-alto-real: caja.height;
     // Donde quedo el panel dentro de la ventana, para que el contenido sepa su lugar
     out property <length> panel-x: lado == 1 || lado == 3 ? radio : 0px;
     out property <length> panel-y: lado == 0 || lado == 2 || esquina ? radio : 0px;
@@ -79,9 +76,9 @@ export component Cajon inherits Rectangle {
         opacity: 0;
 
         caja := Rectangle {
-            y: lleno ? 0px : caja-y;
-            width: lleno || caja-ancho < 0 ? root.width : caja-ancho;
-            height: lleno || caja-alto < 0 ? root.height : caja-alto;
+            y: caja-y;
+            width: caja-ancho < 0 ? root.width : caja-ancho;
+            height: caja-alto < 0 ? root.height : caja-alto;
             // Sin rebote ni cola lenta: llega entero, y recien ahi entra el contenido (CAE-121)
             animate y, width, height {
                 duration: morfar && animar ? 240ms : 0ms;
