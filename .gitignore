@@ -3,3 +3,5 @@
 ferraria-estado.toml
 ferraria-notas.*
 ferraria-pendientes.*
+# Lo que Ferraria le arma a Edge (CAE-119)
+edge-ferraria/
