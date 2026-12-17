@@ -17,9 +17,6 @@ use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
 
 /// Lo que dura el pase en ui/cajon.slint, con un poco de aire.
 const DURA: u64 = 260;
-/// El ancho fijo de la ventana, el del globo mas ancho (392) con aire: si cambiara de ancho, Windows la
-/// redibujaria un cuadro con un recuadro de mas. Lo que se ve lo dice el recorte.
-const ANCHO_VENTANA: f32 = 400.0;
 /// Hasta donde es "pegado": el icono de al lado (34 px entre tareas, 30 entre los del estado).
 const VECINO: f32 = 45.0;
 
@@ -122,6 +119,19 @@ pub fn recortar<P: Panel>(titulo: &str, p: &P) {
     }
 }
 
+/// Recorta la ventana a un rectangulo dado (px del panel), sin esperar a que el cajon llegue.
+fn recortar_a(titulo: &str, sf: f32, y: f32, ancho: f32, alto: f32) {
+    let h = monitores::ventana(titulo);
+    if h == 0 {
+        return;
+    }
+    let px = |v: f32| (v * sf).round() as i32;
+    unsafe {
+        let r = CreateRectRgn(0, px(y), px(ancho), px(y + alto));
+        SetWindowRgn(h as _, r, 1);
+    }
+}
+
 /// El contenido aparece un cuadro despues: si se escondiera y mostrara en el mismo momento, Slint no
 /// veria el cambio y no esperaria a que llegue el cajon.
 fn mostrar_despues<P: Panel>(p: &P) {
@@ -157,18 +167,19 @@ pub fn ir<P: Panel>(titulo: &str, p: &P, lugar: Lugar, nueva: Caja, y: f32, abie
     let (k, sf) = (lugar.m.escala, p.window().scale_factor());
     let columna = lugar.columna(sf);
     let tope = (columna.arriba * k).round();
-    let en_columna = |c: &Caja| ((c.arriba * k).round() - tope) / sf;
-    let ventana = move |ancho: f32| Caja {
-        ancho: ancho.max(ANCHO_VENTANA),
-        ..columna
-    };
+    let en_columna = move |c: &Caja| ((c.arriba * k).round() - tope) / sf;
+    let ventana = move |ancho: f32| Caja { ancho, ..columna };
 
     let vieja = antes.filter(|a| abierto && p.animar() && (a.y - y).abs() <= VECINO);
     let Some(vieja) = vieja else {
         p.caja(en_columna(&nueva), nueva.ancho, nueva.alto, false);
         mostrar_despues(p);
-        lugar.aplicar(p.window(), ventana(nueva.ancho));
+        // Primero el recorte y despues el tamano: si se achicara antes, Windows mostraria un cuadro
+        // con la tira que sobra
         recorrido(titulo, None);
+        p.frenar();
+        recortar_a(titulo, sf, en_columna(&nueva), nueva.ancho, nueva.alto);
+        lugar.aplicar(p.window(), ventana(nueva.ancho));
         return recortar(titulo, p);
     };
     if (vieja.y - y).abs() > 0.5 {
@@ -187,8 +198,9 @@ pub fn ir<P: Panel>(titulo: &str, p: &P, lugar: Lugar, nueva: Caja, y: f32, abie
     slint::Timer::single_shot(Duration::from_millis(DURA), move || {
         if let Some(p) = w.upgrade().filter(|_| serie_de(&t) == Some(serie)) {
             p.frenar();
-            lugar.aplicar(p.window(), ventana(nueva.ancho));
             recorrido(&t, None);
+            recortar_a(&t, sf, en_columna(&nueva), nueva.ancho, nueva.alto);
+            lugar.aplicar(p.window(), ventana(nueva.ancho));
             recortar(&t, &p);
         }
     });
