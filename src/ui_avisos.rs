@@ -1,13 +1,14 @@
 //! La isla y los avisos (CAE-55). La isla sale de arriba al centro con cada notificacion y cada cancion
 //! nueva; los avisos salen abajo a la derecha para confirmar algo. Hay una ventana de cada una, que va al
-//! monitor donde esta el mouse. Con No molestar, o un juego en pantalla completa, no salen.
+//! monitor donde esta el mouse. La notificacion se puede tocar (CAE-117).
+//! Con No molestar, o un juego en pantalla completa, no salen.
 
 use crate::ajustes::{si, Opcion};
 use crate::avisos::{self, Aviso};
 use crate::config::Config;
 use crate::medios::{self, Cancion, Pedido};
 use crate::monitores::{self, Monitor};
-use crate::{ui_tablero, PanelAvisos, PanelIsla, Tostada};
+use crate::{novedades, ui_tablero, PanelAvisos, PanelIsla, Tostada};
 use slint::{ComponentHandle, Image, Model, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -164,6 +165,8 @@ struct Isla {
     barra: f32,
     radio: f32,
     espera: slint::Timer,
+    /// La notificacion que muestra
+    actual: RefCell<Option<Aviso>>,
 }
 
 impl Isla {
@@ -247,11 +250,36 @@ impl Isla {
 
     fn aviso(self: &Rc<Self>, a: Aviso) {
         let p = &self.panel;
+        *self.actual.borrow_mut() = Some(a.clone());
         p.set_app(a.app.nombre.to_uppercase().into());
         p.set_app_icono(crate::apps::para(a.app.icono, 40.0, p.window()));
         p.set_titulo_aviso(a.titulo.into());
         p.set_cuerpo(a.cuerpo.into());
         self.abrir("aviso", ALTO_AVISO);
+    }
+}
+
+impl Isla {
+    /// Lo que se toco en la notificacion: "abrir" su programa, "descartar"la o "callar" todo (CAE-117).
+    fn tocar(self: &Rc<Self>, que: &str) {
+        let Some(a) = self.actual.borrow_mut().take() else {
+            return;
+        };
+        match que {
+            "abrir" => novedades::abrir(&a.app),
+            "callar" => avisos::poner_no_molestar(true),
+            _ => {}
+        }
+        // Ya se atendio; si se callo, sigue en el historial para despues
+        if que != "callar" {
+            avisos::descartar(Some(a.hora));
+        }
+        self.cerrar();
+        if let Some(c) = CAMBIO.with_borrow(|c| c.clone()) {
+            c();
+        }
+        // El punto de la barra
+        crate::ventanas::avisar();
     }
 }
 
@@ -343,10 +371,13 @@ pub fn armar(
         barra: cfg.medidas.barra,
         radio: cfg.medidas.cajones,
         espera: slint::Timer::default(),
+        actual: RefCell::default(),
     });
     let i = isla.clone();
     isla.panel.on_encima(move |v| i.encima(v));
     isla.panel.on_contestar(crate::ui_notas::contestar);
+    let i = isla.clone();
+    isla.panel.on_tocar_aviso(move |que| i.tocar(&que));
     LA_ISLA.set(Some(isla));
 
     avisos::arrancar(

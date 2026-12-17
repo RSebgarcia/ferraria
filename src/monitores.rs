@@ -3,6 +3,7 @@
 
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
+use windows_sys::w;
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
@@ -11,7 +12,7 @@ use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
-    GetWindowRect, IsZoomed, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
+    GetWindowRect, IsZoomed, SetLayeredWindowAttributes, SetPropW, SetWindowLongPtrW, SetWindowPos,
     ShowWindow, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, GWL_STYLE, HWND_BOTTOM, HWND_NOTOPMOST,
     HWND_TOPMOST, LWA_ALPHA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WINDOWPOS, WM_WINDOWPOSCHANGING, WS_CAPTION,
@@ -114,6 +115,9 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
             ex |= (WS_EX_LAYERED | WS_EX_TRANSPARENT) as isize;
         }
         ShowWindow(hwnd, SW_HIDE);
+        // El marco ocupa el monitor entero: sin esta marca, Windows lo toma por un programa en pantalla completa y
+        // deja de mostrar notificaciones (CAE-117)
+        SetPropW(hwnd, w!("NonRudeHWND"), hwnd);
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         if capa == Capa::Fondo {
