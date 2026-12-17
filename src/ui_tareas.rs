@@ -420,10 +420,15 @@ pub fn armar(
         let l = lista.clone();
         p.on_encima(move |v| l.sobre_cajon(v));
 
-        // Clic en el icono: la ultima ventana usada del programa
+        // Clic en el icono: la ultima ventana usada del programa. Si ya esta al frente, se minimiza
+        // (CAE-124); la barra no toma el teclado, asi que la del frente sigue siendo la del programa
         let (l, t) = (lista.clone(), traer.clone());
         b.on_tarea_clic(move |clave| {
-            if let Some(v) = l.grupo(&clave).and_then(|g| g.ventanas.first().cloned()) {
+            let Some(g) = l.grupo(&clave) else { return };
+            let frente = ventanas::activa();
+            if g.ventanas.iter().any(|v| v.hwnd == frente) {
+                ventanas::minimizar(frente);
+            } else if let Some(v) = g.ventanas.first().cloned() {
                 let t = t.clone();
                 std::thread::spawn(move || t(v.hwnd));
             }
