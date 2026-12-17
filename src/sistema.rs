@@ -153,6 +153,7 @@ pub fn arrancar(mut partes: Vec<String>, pintar: impl Fn(Vista) + Send + 'static
                 if let Some(m) = sonido.as_ref().and_then(|s| s.microfono_en_uso()) {
                     ui_notas::microfono(m);
                 }
+                ui_notas::inactividad();
             }
             // Las consolas no informan su distribucion: queda la ultima conocida
             if let Some(l) = teclado::actual() {

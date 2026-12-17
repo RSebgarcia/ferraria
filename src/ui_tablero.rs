@@ -359,6 +359,8 @@ impl Tablero {
         p.set_nota_conectada(v.ahora.conectada);
         p.set_nota_reunida(v.ahora.otro_reunido);
         p.set_yo_reunido(v.ahora.yo_reunido);
+        p.set_nota_ausente(v.ahora.otro_ausente);
+        p.set_yo_ausente(v.ahora.yo_ausente);
         p.set_nota_ultima(texto.into());
         p.set_nota_hace(hace.into());
         p.set_notas(ModelRc::new(VecModel::from(v.notas)));
