@@ -294,6 +294,8 @@ export component PanelMini inherits Window {
     in property <length> caja-alto: -1px;
     in property <bool> morfar;
     in property <bool> entra: true;
+    in property <length> meta-ancho: -1px;
+    in property <length> meta-alto: -1px;
     // "volumen", "red", "teclado", "ventana" o "avisos"
     in property <string> tipo: "volumen";
     out property <length> ancho: tipo == "volumen" ? 364px : tipo == "red" ? 344px : tipo == "teclado" ? 324px : 392px;
@@ -390,6 +392,8 @@ export component PanelMini inherits Window {
             caja-alto: root.caja-alto;
             morfar: root.morfar;
             entra: root.entra;
+            meta-ancho: root.meta-ancho;
+            meta-alto: root.meta-alto;
 
             // Si no entra en la pantalla, se desplaza con la rueda
             Flickable {

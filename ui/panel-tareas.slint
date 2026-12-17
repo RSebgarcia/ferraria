@@ -69,6 +69,8 @@ export component PanelTareas inherits Window {
     in property <length> caja-alto: -1px;
     in property <bool> morfar;
     in property <bool> entra: true;
+    in property <length> meta-ancho: -1px;
+    in property <length> meta-alto: -1px;
     // El numero de la lista que se ve y el de la que se esta esperando (los usa el programa)
     in-out property <int> serie;
     in-out property <int> pedida;
@@ -117,6 +119,8 @@ export component PanelTareas inherits Window {
             caja-alto: root.caja-alto;
             morfar: root.morfar;
             entra: root.entra;
+            meta-ancho: root.meta-ancho;
+            meta-alto: root.meta-alto;
 
             Text {
                 x: 18px;

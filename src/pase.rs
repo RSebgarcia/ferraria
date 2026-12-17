@@ -20,7 +20,11 @@ pub trait Panel: ComponentHandle + 'static {
     /// Donde va el cajon dentro de la ventana (medidas negativas: la llena) y si se anima.
     fn caja(&self, y: f32, ancho: f32, alto: f32, morfar: bool);
     fn entra(&self, v: bool);
+    /// La medida final de la ventana: cuando la tenga, el cajon la llena (sin medida: -1).
+    fn meta(&self, ancho: f32, alto: f32);
     fn animar(&self) -> bool;
+    /// Lo que cambie de ahora en mas, sin animar.
+    fn frenar(&self);
 }
 
 macro_rules! panel {
@@ -36,8 +40,15 @@ macro_rules! panel {
             fn entra(&self, v: bool) {
                 self.set_entra(v);
             }
+            fn meta(&self, ancho: f32, alto: f32) {
+                self.set_meta_ancho(ancho);
+                self.set_meta_alto(alto);
+            }
             fn animar(&self) -> bool {
                 self.get_animar()
+            }
+            fn frenar(&self) {
+                self.set_morfar(false);
             }
         }
     };
@@ -87,6 +98,7 @@ pub fn ir<P: Panel>(titulo: &str, p: &P, lugar: Lugar, nueva: Caja, y: f32, abie
     });
     let vieja = antes.filter(|a| abierto && p.animar() && (a.y - y).abs() <= VECINO);
     let Some(vieja) = vieja else {
+        p.meta(-1.0, -1.0);
         p.caja(0.0, -1.0, -1.0, false);
         p.entra(true);
         return lugar.aplicar(p.window(), nueva);
@@ -102,6 +114,7 @@ pub fn ir<P: Panel>(titulo: &str, p: &P, lugar: Lugar, nueva: Caja, y: f32, abie
     if otro {
         p.entra(false);
     }
+    p.meta(-1.0, -1.0);
     p.caja(v.arriba - arriba, v.ancho, v.alto, false);
     lugar.aplicar(p.window(), ambas);
     let (w, t) = (p.as_weak(), titulo.to_string());
@@ -115,7 +128,9 @@ pub fn ir<P: Panel>(titulo: &str, p: &P, lugar: Lugar, nueva: Caja, y: f32, abie
         // Al llegar, la ventana vuelve a medir solo el globo
         slint::Timer::single_shot(Duration::from_millis(DURA), move || {
             if let Some(p) = w.upgrade().filter(|_| serie_de(&t) == Some(serie)) {
-                p.caja(0.0, -1.0, -1.0, false);
+                // El cajon queda donde esta hasta que la ventana mide lo justo; ahi la llena solo
+                p.frenar();
+                p.meta(nueva.ancho, nueva.alto);
                 lugar.aplicar(p.window(), nueva);
             }
         });

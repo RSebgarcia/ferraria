@@ -47,6 +47,11 @@ export component Cajon inherits Rectangle {
     in property <bool> morfar;
     // false un instante al cambiar el contenido: el nuevo aparece fundiendose
     in property <bool> entra: true;
+    // Al terminar el pase: la medida que va a tener la ventana. Cuando ya la tiene, el cajon la llena, en
+    // el mismo cuadro; si lo llenara antes, se estiraria a la ventana grande hasta que se achique.
+    in property <length> meta-ancho: -1px;
+    in property <length> meta-alto: -1px;
+    property <bool> lleno: meta-alto >= 0 && abs(self.height - meta-alto) < 1px && abs(self.width - meta-ancho) < 1px;
     out property <length> caja-arriba: caja.y;
     // Donde quedo el panel dentro de la ventana, para que el contenido sepa su lugar
     out property <length> panel-x: lado == 1 || lado == 3 ? radio : 0px;
@@ -74,9 +79,9 @@ export component Cajon inherits Rectangle {
         opacity: 0;
 
         caja := Rectangle {
-            y: caja-y;
-            width: caja-ancho < 0 ? root.width : caja-ancho;
-            height: caja-alto < 0 ? root.height : caja-alto;
+            y: lleno ? 0px : caja-y;
+            width: lleno || caja-ancho < 0 ? root.width : caja-ancho;
+            height: lleno || caja-alto < 0 ? root.height : caja-alto;
             animate y, width, height {
                 duration: morfar && animar ? 340ms : 0ms;
                 easing: cubic-bezier(0.34, 1.08, 0.32, 1);
