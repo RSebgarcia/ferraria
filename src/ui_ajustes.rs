@@ -224,6 +224,22 @@ fn llave(clave: &str, icono: &str, titulo: &str, detalle: &str) -> FilaAjuste {
     }
 }
 
+/// Los iconos de la bandeja que se ocultaron (CAE-116), para devolverlos.
+fn de_la_bandeja() -> Vec<FilaAjuste> {
+    let ocultos = ui_bandeja::ocultos();
+    if ocultos.is_empty() {
+        let detalle = "Right click an icon in the bar for its menu, with the option to hide it";
+        return vec![fila(2, "", "\u{e8f5}", "Hidden tray icons", detalle)];
+    }
+    (ocultos.iter())
+        .map(|(nombre, clave)| {
+            let que = format!("mostrar_icono:{clave}");
+            let b = ("\u{e8f4}", "Show");
+            boton(&que, "\u{e8f5}", nombre, "Hidden from the bar", b)
+        })
+        .collect()
+}
+
 fn boton(clave: &str, icono: &str, titulo: &str, detalle: &str, b: (&str, &str)) -> FilaAjuste {
     FilaAjuste {
         boton_icono: b.0.into(),
@@ -785,6 +801,7 @@ impl Ventana {
                     ),
                 ],
             ),
+            seccion("System tray", de_la_bandeja()),
             seccion(
                 "Open on hover",
                 vec![
@@ -1218,7 +1235,10 @@ impl Ventana {
                 sistema::abrir(&config::carpeta().join("ferraria.toml").to_string_lossy());
             }
             _ => {
-                if let Some(id) = que.strip_prefix("mostrar_app:") {
+                if let Some(clave) = que.strip_prefix("mostrar_icono:") {
+                    ui_bandeja::ocultar(clave, false);
+                    self.pintar(false);
+                } else if let Some(id) = que.strip_prefix("mostrar_app:") {
                     estado::cambiar(|e| e.lanzador.ocultas.retain(|o| o != id));
                     self.pintar(false);
                 }

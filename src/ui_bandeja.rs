@@ -1,13 +1,13 @@
 //! La bandeja en la interfaz (CAE-21, CAE-65): pinta los iconos en cada barra y muestra su tooltip.
-//! Se comporta como la de Stellaria: los clics van directo al programa (el derecho abre su propio
-//! menu), al pasar el mouse aparece solo el texto de ayuda, y si hay mas de 4 iconos se pliegan
+//! Se comporta como la de Stellaria: los clics van directo al programa (el derecho abre su menu
+//! con nuestro estilo, CAE-116), al pasar el mouse aparece solo el texto de ayuda, y si hay mas de 4 iconos se pliegan
 //! detras de una flecha. El orden se elige arrastrando y se recuerda.
 
 use crate::ajustes::{si, Opcion};
 use crate::apps;
 use crate::bandeja::{self, Accion, Icono};
 use crate::monitores::{self, Monitor};
-use crate::{estado, novedades, Barra, IconoBandeja, PanelBandeja};
+use crate::{estado, novedades, sistema, ui_menu, Barra, IconoBandeja, PanelBandeja};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
@@ -61,9 +61,18 @@ impl Contexto {
         iconos
     }
 
+    /// Los que no se ocultaron (CAE-116).
+    fn visibles(&self) -> Vec<Icono> {
+        let mut v = self.ordenados();
+        if let Ok(e) = self.estado.lock() {
+            v.retain(|i| !e.bandeja_ocultos.contains(&i.clave));
+        }
+        v
+    }
+
     /// Redibuja la bandeja de todas las barras; cada una puede estar desplegada o no.
     fn pintar(&self) {
-        let iconos = self.ordenados();
+        let iconos = self.visibles();
         let plegable = iconos.len() > A_LA_VISTA && si(Opcion::Plegar);
         for b in self.barras.iter().filter_map(|b| b.upgrade()) {
             // Se dibujan a 17 px (ui/barra.slint)
@@ -82,7 +91,7 @@ impl Contexto {
 
     /// Lleva un icono al lugar `destino` y guarda el orden.
     fn mover_a(&self, clave: &str, destino: usize) {
-        let mut claves: Vec<String> = self.ordenados().into_iter().map(|i| i.clave).collect();
+        let mut claves: Vec<String> = self.visibles().into_iter().map(|i| i.clave).collect();
         let Some(desde) = claves.iter().position(|c| c == clave) else {
             return;
         };
@@ -104,10 +113,7 @@ impl Contexto {
 
     /// Cuantos iconos quedan plegados detras de la flecha.
     fn plegados(&self) -> usize {
-        self.iconos
-            .lock()
-            .map(|i| i.len().saturating_sub(A_LA_VISTA))
-            .unwrap_or(0)
+        self.visibles().len().saturating_sub(A_LA_VISTA)
     }
 }
 
@@ -116,6 +122,38 @@ pub fn repintar() {
     if let Some(c) = LA_BANDEJA.with_borrow(|c| c.clone()) {
         c.pintar();
     }
+}
+
+/// Saca un icono de la barra, o lo devuelve (CAE-116). El programa sigue abierto.
+pub fn ocultar(clave: &str, si: bool) {
+    let Some(c) = LA_BANDEJA.with_borrow(|c| c.clone()) else {
+        return;
+    };
+    if let Ok(mut e) = c.estado.lock() {
+        e.bandeja_ocultos.retain(|o| o != clave);
+        if si {
+            e.bandeja_ocultos.push(clave.into());
+        }
+        estado::cambiar(|g| g.bandeja_ocultos = e.bandeja_ocultos.clone());
+    }
+    c.pintar();
+}
+
+/// Los ocultos: su clave y como se llaman.
+pub fn ocultos() -> Vec<(String, String)> {
+    let Some(c) = LA_BANDEJA.with_borrow(|c| c.clone()) else {
+        return Vec::new();
+    };
+    let hay = c.ordenados();
+    let claves = (c.estado.lock())
+        .map(|e| e.bandeja_ocultos.clone())
+        .unwrap_or_default();
+    let nombre = |k: &str| match hay.iter().find(|i| i.clave == k) {
+        Some(i) => i.nombre.clone(),
+        // Cerrado: queda la clave, que es el nombre en minusculas
+        None => k.strip_prefix("n:").unwrap_or("Tray icon").into(),
+    };
+    claves.into_iter().map(|k| (nombre(&k), k)).collect()
 }
 
 thread_local! {
@@ -159,7 +197,6 @@ pub fn armar(
             let id = id.to_string();
             let _ = tx.send(match como.as_str() {
                 "doble" => Accion::DobleClic(id),
-                "der" => Accion::ClicDerecho(id),
                 "medio" => Accion::ClicMedio(id),
                 _ => Accion::ClicIzquierdo(id),
             });
@@ -169,8 +206,21 @@ pub fn armar(
         let m = mons[i];
         let titulo = format!("ferraria-bandeja-{i}");
 
-        let tx1 = tx.clone();
-        b.on_bandeja_clic(move |id, como| clic(&tx1, id, como));
+        let (tx1, c, tit) = (tx.clone(), ctx.clone(), titulo.clone());
+        b.on_bandeja_clic(move |id, como| {
+            let icono = c.visibles().into_iter().find(|i| i.id == id.as_str());
+            match (icono, como.as_str()) {
+                (Some(ic), "der") => {
+                    monitores::mostrar(&tit, false);
+                    let y = (monitores::mouse().1 - m.y) as f32 / m.escala;
+                    ui_menu::abrir(i, y, ic, &tx1);
+                }
+                (Some(ic), "izq") if ic.de_windows().is_some() => {
+                    sistema::abrir(ic.de_windows().unwrap_or_default());
+                }
+                _ => clic(&tx1, id, como),
+            }
+        });
 
         // Mouse sobre un icono (o la flecha): el programa se entera, como con la bandeja de
         // Windows, y aparece el tooltip al lado; al salir, se va.

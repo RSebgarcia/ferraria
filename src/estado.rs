@@ -9,6 +9,11 @@ pub struct Estado {
     /// Orden elegido de los iconos de la bandeja (por clave); los que no estan van al final.
     #[serde(default)]
     pub orden: Vec<String>,
+    /// Los iconos de la bandeja que no se muestran (CAE-116), por clave, y los que dibujan su propio menu.
+    #[serde(default)]
+    pub bandeja_ocultos: Vec<String>,
+    #[serde(default)]
+    pub bandeja_propios: Vec<String>,
     /// Hasta cuando se vieron las notificaciones (CAE-53), en la hora de Windows (100 ns desde 1601).
     #[serde(default)]
     pub avisos_vistos: i64,
