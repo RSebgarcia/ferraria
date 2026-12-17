@@ -433,6 +433,47 @@ pub fn microfono(en_uso: bool) {
     }
 }
 
+/// Cada dos segundos, del hilo de `sistema` (CAE-123): sin tocar la PC un buen rato, y sin un video andando, la
+/// otra PC ve "away".
+pub fn inactividad() {
+    let Some(c) = CUADERNO.get() else { return };
+    let si = ausente();
+    if c.ahora().yo_ausente != si {
+        c.poner_ahora(|a| a.yo_ausente = si);
+        despertar();
+    }
+}
+
+/// Cuanto sin mouse ni teclado para estar "away".
+const AUSENTE_MS: u32 = 10 * 60 * 1000;
+
+fn ausente() -> bool {
+    use windows_sys::Win32::System::Power::{
+        CallNtPowerInformation, SystemExecutionState, ES_DISPLAY_REQUIRED,
+    };
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    unsafe {
+        let mut l = LASTINPUTINFO {
+            cbSize: size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        if GetLastInputInfo(&mut l) == 0 || GetTickCount().wrapping_sub(l.dwTime) < AUSENTE_MS {
+            return false;
+        }
+        // Un video (el navegador, un reproductor) le pide a Windows que no apague la pantalla: mirando no es irse
+        let mut estado: u32 = 0;
+        let r = CallNtPowerInformation(
+            SystemExecutionState,
+            std::ptr::null(),
+            0,
+            (&mut estado as *mut u32).cast(),
+            size_of::<u32>() as u32,
+        );
+        !(r == 0 && estado & ES_DISPLAY_REQUIRED != 0)
+    }
+}
+
 /// A mano, desde la tarjeta.
 pub fn alternar_reunido() {
     poner_reunido(|antes| !antes);

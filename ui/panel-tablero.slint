@@ -452,6 +452,9 @@ component UltimaNota inherits Rectangle {
     // En una reunion (CAE-99): la otra persona y uno
     in property <bool> reunida;
     in property <bool> yo-reunido;
+    // Hace rato que nadie toca la PC (CAE-123)
+    in property <bool> ausente;
+    in property <bool> yo-ausente;
     in property <image> retrato;
     callback clic();
     callback llamar();
@@ -517,7 +520,8 @@ component UltimaNota inherits Rectangle {
         border-radius: 4px;
         // Con el mouse sobre mi estado, habla de mi
         property <bool> llena: conectada || yo.has-hover;
-        background: !self.llena ? transparent : (yo.has-hover ? yo-reunido : reunida) ? TintaMini.error : TintaMini.terciario;
+        background: !self.llena ? transparent : (yo.has-hover ? yo-reunido : reunida) ? TintaMini.error
+            : (yo.has-hover ? yo-ausente : ausente) ? TintaMini.contorno : TintaMini.terciario;
         border-width: self.llena ? 0px : 1.5px;
         border-color: TintaMini.contorno;
     }
@@ -526,8 +530,8 @@ component UltimaNota inherits Rectangle {
         y: 66px;
         width: root.width - self.x - (conectada ? 82px : 49px);
         height: 20px;
-        text: yo.has-hover ? (yo-reunido ? "You: meeting" : "You: free")
-            : conectada ? otro + "  ·  " + (reunida ? "meeting" : "free")
+        text: yo.has-hover ? (yo-reunido ? "You: meeting" : yo-ausente ? "You: away" : "You: free")
+            : conectada ? otro + "  ·  " + (reunida ? "meeting" : ausente ? "away" : "free")
             : hace != "" ? otro + "  ·  " + hace : otro;
         font-size: 12.5px;
         color: yo.has-hover ? TintaMini.texto : TintaMini.texto-suave;
@@ -828,6 +832,8 @@ export component PanelTablero inherits Window {
     in property <bool> nota-conectada;
     in property <bool> nota-reunida;
     in property <bool> yo-reunido;
+    in property <bool> nota-ausente;
+    in property <bool> yo-ausente;
     callback alternar-reunido();
     in property <string> nota-ultima;
     in property <string> nota-hace;
@@ -1210,6 +1216,8 @@ export component PanelTablero inherits Window {
                                     conectada: nota-conectada;
                                     reunida: nota-reunida;
                                     yo-reunido: root.yo-reunido;
+                                    ausente: nota-ausente;
+                                    yo-ausente: root.yo-ausente;
                                     alternar-reunido => { root.alternar-reunido(); }
                                     ultima: nota-ultima;
                                     hace: nota-hace;
