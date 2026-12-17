@@ -162,6 +162,8 @@ impl Default for BarraOrden {
 #[serde(default)]
 pub struct Avisos {
     pub isla: bool,
+    /// Que la isla reemplace al cartel de Windows (CAE-118).
+    pub solo_isla: bool,
     pub confirmaciones: bool,
     /// Avisar los cambios de audio, teclado y cargador.
     pub sistema: bool,
@@ -174,6 +176,7 @@ impl Default for Avisos {
     fn default() -> Self {
         Avisos {
             isla: true,
+            solo_isla: true,
             confirmaciones: true,
             sistema: true,
             bateria: true,

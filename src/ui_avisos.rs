@@ -8,7 +8,7 @@ use crate::avisos::{self, Aviso};
 use crate::config::Config;
 use crate::medios::{self, Cancion, Pedido};
 use crate::monitores::{self, Monitor};
-use crate::{novedades, ui_tablero, PanelAvisos, PanelIsla, Tostada};
+use crate::{carteles, novedades, ui_tablero, PanelAvisos, PanelIsla, Tostada};
 use slint::{ComponentHandle, Image, Model, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -248,14 +248,15 @@ impl Isla {
         }
     }
 
-    fn aviso(self: &Rc<Self>, a: Aviso) {
+    /// true = salio.
+    fn aviso(self: &Rc<Self>, a: Aviso) -> bool {
         let p = &self.panel;
         *self.actual.borrow_mut() = Some(a.clone());
         p.set_app(a.app.nombre.to_uppercase().into());
         p.set_app_icono(crate::apps::para(a.app.icono, 40.0, p.window()));
         p.set_titulo_aviso(a.titulo.into());
         p.set_cuerpo(a.cuerpo.into());
-        self.abrir("aviso", ALTO_AVISO);
+        self.abrir("aviso", ALTO_AVISO).is_some()
     }
 }
 
@@ -378,12 +379,25 @@ pub fn armar(
     isla.panel.on_contestar(crate::ui_notas::contestar);
     let i = isla.clone();
     isla.panel.on_tocar_aviso(move |que| i.tocar(&que));
+    // Si la isla va a mostrar la notificacion, Windows no muestra la suya (CAE-118)
+    let donde = mons.to_vec();
+    carteles::arrancar(move || {
+        si(Opcion::Isla)
+            && si(Opcion::SoloIsla)
+            && !avisos::no_molestar()
+            && monitor_libre(&donde).is_some()
+    });
     LA_ISLA.set(Some(isla));
 
     avisos::arrancar(
         |a| {
             if si(Opcion::Isla) && !avisos::no_molestar() {
-                con_la_isla(move |i| i.aviso(a));
+                con_la_isla(move |i| match i.aviso(a) {
+                    true => carteles::atendido(),
+                    false => carteles::devolver(),
+                });
+            } else {
+                carteles::devolver();
             }
         },
         || {
