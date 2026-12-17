@@ -185,8 +185,9 @@ pub fn ir<P: Panel>(titulo: &str, p: &P, lugar: Lugar, nueva: Caja, y: f32, abie
     if (vieja.y - y).abs() > 0.5 {
         p.entra(false);
     }
-    // Solo se ensancha si hace falta; el borde de arriba no se mueve
-    lugar.aplicar(p.window(), ventana(vieja.caja.ancho.max(nueva.ancho)));
+    // Ya con el ancho nuevo: el ancho del cajon no se anima, y si la ventana es mas ancha que el cajon
+    // las esquinas se ven cuadradas. El borde de arriba no se mueve
+    lugar.aplicar(p.window(), ventana(nueva.ancho));
     let (v, n) = (en_columna(&vieja.caja), en_columna(&nueva));
     recorrido(
         titulo,

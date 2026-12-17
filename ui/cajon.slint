@@ -80,7 +80,9 @@ export component Cajon inherits Rectangle {
             width: caja-ancho < 0 ? root.width : caja-ancho;
             height: caja-alto < 0 ? root.height : caja-alto;
             // Sin rebote ni cola lenta: llega entero, y recien ahi entra el contenido (CAE-121)
-            animate y, width, height {
+            // El ancho cambia de una (con el globo vacio casi no se nota): animado, el software de Slint deja
+            // las esquinas cuadradas mientras se angosta (CAE-121)
+            animate y, height {
                 duration: morfar && animar ? 240ms : 0ms;
                 easing: cubic-bezier(0.4, 0, 0.2, 1);
             }
