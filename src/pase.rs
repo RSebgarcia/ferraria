@@ -17,6 +17,9 @@ use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
 
 /// Lo que dura el pase en ui/cajon.slint, con un poco de aire.
 const DURA: u64 = 260;
+/// El ancho fijo de la ventana, el del globo mas ancho (392) con aire: si cambiara de ancho, Windows la
+/// redibujaria un cuadro con un recuadro de mas. Lo que se ve lo dice el recorte.
+const ANCHO_VENTANA: f32 = 400.0;
 /// Hasta donde es "pegado": el icono de al lado (34 px entre tareas, 30 entre los del estado).
 const VECINO: f32 = 45.0;
 
@@ -155,7 +158,10 @@ pub fn ir<P: Panel>(titulo: &str, p: &P, lugar: Lugar, nueva: Caja, y: f32, abie
     let columna = lugar.columna(sf);
     let tope = (columna.arriba * k).round();
     let en_columna = |c: &Caja| ((c.arriba * k).round() - tope) / sf;
-    let ventana = move |ancho: f32| Caja { ancho, ..columna };
+    let ventana = move |ancho: f32| Caja {
+        ancho: ancho.max(ANCHO_VENTANA),
+        ..columna
+    };
 
     let vieja = antes.filter(|a| abierto && p.animar() && (a.y - y).abs() <= VECINO);
     let Some(vieja) = vieja else {
