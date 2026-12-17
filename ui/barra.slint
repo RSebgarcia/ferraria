@@ -1,6 +1,7 @@
 // La barra lateral de cada monitor (CAE-3), con las medidas y los colores de la de Stellaria (CAE-50).
 // Como alla, las partes van en una columna y "|" las separa en arriba y abajo. Cuales van y en que
 // orden lo elige [barra] de ferraria.toml.
+import { Icono } from "icono.slint";
 import { Toque } from "ayuda.slint";
 
 // Un espacio de trabajo en la barra. estado: 0 vacio, 1 con ventanas,
@@ -416,11 +417,9 @@ export component Barra inherits Window {
                                 background: primario;
                                 animate height { duration: 500ms; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
                             }
-                            Image {
-                                x: (parent.width - 20px) / 2;
-                                y: (parent.height - 20px) / 2 + salto;
-                                width: 20px;
-                                height: 20px;
+                            Icono {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2 + salto;
                                 source: t.icono;
                             }
                             if t.icono.width == 0: Text {
@@ -516,10 +515,8 @@ export component Barra inherits Window {
                     spacing: 8px;
                     Rectangle {
                         height: 20px;
-                        Image {
-                            x: (parent.width - 20px) / 2;
-                            width: 20px;
-                            height: 20px;
+                        Icono {
+                            x: (parent.width - self.width) / 2;
                             source: app-icono;
                             visible: app-icono.width > 0;
                         }
@@ -573,11 +570,9 @@ export component Barra inherits Window {
                                         background: texto.transparentize(toque-ic.pressed ? 0.86 : toque-ic.has-hover ? 0.92 : 1);
                                         animate background { duration: 200ms; }
                                     }
-                                    Image {
-                                        x: (parent.width - 17px) / 2;
-                                        y: (parent.height - 17px) / 2;
-                                        width: 17px;
-                                        height: 17px;
+                                    Icono {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
                                         source: ic.imagen;
                                     }
                                     if ic.nueva: Novedad {

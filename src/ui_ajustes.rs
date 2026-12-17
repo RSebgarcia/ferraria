@@ -902,17 +902,17 @@ impl Ventana {
             "Win key opens the launcher",
             "Off, it opens the Start menu",
         )];
+        v.push(llave(
+            "fijadas",
+            "\u{e6aa}",
+            "Pinned apps at the top",
+            "Up to six. Drag to reorder, right click to unpin. Off, they go first in the list",
+        ));
         let nombres = self.apps.borrow();
         let ocultas = estado::leer().lanzador.ocultas;
         if ocultas.is_empty() {
-            let detalle = "Ctrl+F pins an app and Ctrl+H hides it. Right click or → for its files and actions";
-            v.push(fila(
-                2,
-                "",
-                "\u{f09a}",
-                "Favorites and hidden apps",
-                detalle,
-            ));
+            let detalle = "The star or Ctrl+F pins an app and Ctrl+H hides it. Right click or → for its files and actions";
+            v.push(fila(2, "", "\u{f09a}", "Pin and hide apps", detalle));
         }
         v.extend(ocultas.iter().map(|id| {
             let nombre = nombres.get(id).map_or(id.as_str(), |n| n.as_str());

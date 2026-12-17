@@ -2,6 +2,7 @@
 // el primero queda pegado al cuadro de busqueda. Con los fondos el cajon se achica y la lista es una tira.
 import { Cajon, Curva } from "cajon.slint";
 import { TintaMini } from "panel-mini.slint";
+import { Icono } from "icono.slint";
 import { Toque } from "ayuda.slint";
 import { Destacada, Linea, Simbolo } from "panel-tablero.slint";
 import { Forma, Formas } from "formas.slint";
@@ -25,6 +26,9 @@ export struct FilaLanzador {
 
 // Lo de una app: un archivo reciente (CAE-94) o una accion (CAE-95). `detalle` de una accion es lo que hace, entero
 export struct FilaFicha { titulo: string, detalle: string, icono: string, imagen: image }
+
+// Las de la franja de arriba a la derecha (CAE-114)
+export struct AppFijada { nombre: string, imagen: image }
 
 // `chica` mide 165 x 93 y `grande` 256 x 144: cada una ya viene de su tamano
 export struct FondoLanzador { nombre: string, chica: image, grande: image, actual: bool }
@@ -60,29 +64,58 @@ component PuntosEngranaje inherits Rectangle {
     }
 }
 
-component BotonModo inherits Rectangle {
-    in property <string> icono;
-    in property <string> nombre;
-    in property <bool> actual;
+// Una app fijada (CAE-114): un clic la abre, arrastrarla la cambia de lugar y el clic derecho la saca
+component BotonApp inherits Rectangle {
+    in property <AppFijada> datos;
+    // Cuanto se corre para hacerle lugar a la que se esta arrastrando
+    in property <length> corrido;
+    in property <bool> animar;
+    out property <bool> arrastrando;
+    out property <length> movido: arrastrando ? toque.mouse-x - toque.pressed-x : 0px;
     callback clic();
-    width: 34px;
-    height: 34px;
-    border-radius: actual ? 12px : 17px;
-    background: actual ? TintaMini.primario : TintaMini.primario.transparentize(1);
+    callback soltada();
+    callback sacar();
+    width: 40px;
+    height: 40px;
     accessible-role: button;
-    accessible-label: nombre;
-    animate background, border-radius { duration: 200ms; }
-    Simbolo {
-        text: icono;
-        font-size: 19px;
-        lleno: actual;
-        color: actual ? TintaMini.sobre-primario : toque.has-hover ? TintaMini.texto : TintaMini.texto-suave;
+    accessible-label: datos.nombre;
+    // El toque se queda en su lugar: si se moviera con el icono, el mouse se mediria contra algo que se corre
+    Rectangle {
+        x: arrastrando ? movido : corrido;
+        width: 40px;
+        height: 40px;
+        animate x { duration: animar && !arrastrando ? 180ms : 0ms; easing: ease-out; }
+        border-radius: 14px;
+        background: TintaMini.texto.transparentize(arrastrando ? 0.8 : toque.has-hover ? 0.88 : 1);
+        animate background { duration: 150ms; }
+        if datos.imagen.width > 0: Icono {
+            source: datos.imagen;
+        }
+        if datos.imagen.width == 0: Simbolo {
+            text: "\u{e5c3}";
+            font-size: 22px;
+            color: TintaMini.texto-suave;
+        }
     }
     toque := Toque {
-        ayuda: nombre;
+        ayuda: datos.nombre;
         mouse-cursor: pointer;
-        clicked => {
-            root.clic();
+        moved => {
+            if (self.pressed && Math.abs(self.mouse-x - self.pressed-x) > 8px) {
+                root.arrastrando = true;
+            }
+        }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.sacar();
+            } else if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up && !root.arrastrando && self.has-hover) {
+                root.clic();
+            } else if (e.kind == PointerEventKind.up && root.arrastrando) {
+                root.soltada();
+                root.arrastrando = false;
+            } else if (e.kind == PointerEventKind.cancel) {
+                root.arrastrando = false;
+            }
         }
     }
 }
@@ -200,10 +233,8 @@ component Ficha inherits Rectangle {
                 font-size: 22px;
                 color: TintaMini.texto-suave;
             }
-            if f.imagen.width > 0: Image {
-                x: 12px;
-                width: 28px;
-                height: 28px;
+            if f.imagen.width > 0: Icono {
+                x: 12px + (28px - self.width) / 2;
                 source: f.imagen;
             }
             Linea {
@@ -313,11 +344,9 @@ component Fila inherits Rectangle {
             color: elegida ? TintaMini.sobre-primario : TintaMini.primario;
         }
     }
-    if datos.tipo == 1 || datos.tipo == 2: Image {
+    if datos.tipo == 1 || datos.tipo == 2: Icono {
         x: 14px + (36px - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: datos.tipo == 1 ? 32px : 36px;
-        height: self.width;
         source: datos.imagen;
     }
     if datos.tipo == 3: Rectangle {
@@ -375,7 +404,7 @@ component Fila inherits Rectangle {
         visible: con-botones || (datos.app && datos.favorita);
         x: parent.width - (con-botones ? 80px : 46px);
         icono: "\u{f09a}";  // star
-        nombre: datos.favorita ? "Remove from favorites" : "Add to favorites";
+        nombre: datos.favorita ? "Unpin" : "Pin";
         activo: datos.favorita;
         clic => {
             root.favorita();
@@ -463,7 +492,12 @@ export component PanelLanzador inherits Window {
     in-out property <int> elegido;
     out property <string> consulta: entrada.text;
     callback escrito();
-    callback modo-clic(int);
+    // Las apps fijadas, arriba a la derecha (CAE-114); se puede apagar en los ajustes
+    in property <bool> con-fijadas;
+    in property <[AppFijada]> apps-fijadas;
+    callback abrir-fijada(int);
+    callback mover-fijada(int, int);
+    callback sacar-fijada(int);
     callback ejecutar(int);
     callback favorita(int);
     callback ocultar(int);
@@ -619,7 +653,7 @@ export component PanelLanzador inherits Window {
             Linea {
                 x: 96px;
                 y: 21px;
-                width: modos.x - 108px;
+                width: fijadas.x - 108px;
                 height: 27px;
                 text: a-ajustes.has-hover ? "Launcher settings" : root.titulo;
                 font-size: 20px;
@@ -628,33 +662,53 @@ export component PanelLanzador inherits Window {
             Linea {
                 x: 96px;
                 y: 50px;
-                width: modos.x - 108px;
+                width: fijadas.x - 108px;
                 height: 18px;
-                text: a-ajustes.has-hover ? "Win key, favorites and hidden apps" : root.detalle;
+                text: a-ajustes.has-hover ? "Win key, pinned and hidden apps" : root.detalle;
                 font-size: 12.5px;
                 color: TintaMini.texto-suave;
             }
-            modos := Rectangle {
-                x: parent.width - self.width - 16px;
-                width: 232px;
-                height: 42px;
-                border-radius: 21px;
+            fijadas := Rectangle {
+                property <int> cuantas: root.apps-fijadas.length;
+                // La que se arrastra y a donde iria a parar
+                property <int> llevada: -1;
+                property <int> destino: -1;
+                visible: root.con-fijadas;
+                x: parent.width - self.width - (root.con-fijadas ? 16px : 0px);
+                width: !root.con-fijadas ? 0px : cuantas == 0 ? 186px : cuantas * 42px + 6px;
+                height: 48px;
+                border-radius: 18px;
                 background: TintaMini.superficie.transparentize(0.45);
-                for m[i] in [
-                    { modo: 0, nombre: "Applications" },
-                    { modo: 1, nombre: "Actions" },
-                    { modo: 2, nombre: "Wallpapers" },
-                    { modo: 5, nombre: "Shortcuts" },
-                    { modo: 6, nombre: "Emojis" },
-                    { modo: 7, nombre: "Clipboard" },
-                ]: BotonModo {
-                    x: 4px + i * 38px;
+                if root.con-fijadas && fijadas.cuantas == 0: Linea {
+                    text: "Star an app to pin it here";
+                    font-size: 12px;
+                    color: TintaMini.texto-suave;
+                    horizontal-alignment: center;
+                }
+                for a[i] in root.apps-fijadas: BotonApp {
+                    property <int> lugar: clamp(i + Math.round(self.movido / 42px), 0, fijadas.cuantas - 1);
+                    x: 4px + i * 42px;
                     y: 4px;
-                    icono: m.modo == 0 ? "\u{e5c3}" : root.iconos[m.modo];
-                    nombre: m.nombre;
-                    actual: root.modo == m.modo;
+                    datos: a;
+                    animar: root.animar && fijadas.llevada >= 0;
+                    corrido: fijadas.llevada < 0 ? 0px : i > fijadas.llevada && i <= fijadas.destino ? -42px : i < fijadas.llevada && i >= fijadas.destino ? 42px : 0px;
+                    changed arrastrando => {
+                        fijadas.llevada = self.arrastrando ? i : -1;
+                        fijadas.destino = self.lugar;
+                    }
+                    changed lugar => {
+                        fijadas.destino = self.lugar;
+                    }
                     clic => {
-                        root.modo-clic(m.modo);
+                        root.abrir-fijada(i);
+                    }
+                    soltada => {
+                        // Al cambiar el orden este boton se arma de nuevo y ya no avisa que termino
+                        fijadas.llevada = -1;
+                        root.mover-fijada(i, self.lugar);
+                    }
+                    sacar => {
+                        root.sacar-fijada(i);
                     }
                 }
             }
