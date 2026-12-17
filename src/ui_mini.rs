@@ -12,7 +12,7 @@ use crate::{
     apps, avisos, red, ventanas, AppMini, AvisoMini, Barra, DatoMini, GrupoAvisos, OpcionMini,
     PanelMini,
 };
-use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
@@ -87,10 +87,10 @@ pub fn pintar(p: &PanelMini, d: Detalle) {
                 .map(|a| AppMini {
                     icono: match antes.iter().find(|v| v.id == a.ruta.as_str()) {
                         Some(v) => v.icono.clone(),
-                        None => apps::de_ruta(&a.ruta)
-                            .and_then(|x| x.icono)
-                            .map(Image::from_rgba8)
-                            .unwrap_or_default(),
+                        None => {
+                            let i = apps::de_ruta(&a.ruta).and_then(|x| x.icono);
+                            apps::para(i, 28.0, p.window())
+                        }
                     },
                     id: a.ruta.into(),
                     nombre: a.nombre.into(),
@@ -182,7 +182,7 @@ fn pintar_avisos(p: &PanelMini) {
             },
             app: a.clave.into(),
             nombre: a.nombre.into(),
-            icono: a.icono.map(Image::from_rgba8).unwrap_or_default(),
+            icono: apps::para(a.icono, 18.0, p.window()),
         })
         .collect();
     p.set_avisos(ModelRc::new(VecModel::from(grupos)));
@@ -347,7 +347,7 @@ impl Mini {
         p.set_ventana_maximizada(ventanas::maximizada(hwnd));
         let (nombre, icono) = app.map(|a| (a.nombre, a.icono)).unwrap_or_default();
         p.set_ventana_programa(nombre.into());
-        p.set_ventana_icono(icono.map(Image::from_rgba8).unwrap_or_default());
+        p.set_ventana_icono(apps::para(icono, 32.0, p.window()));
         *self.previa.borrow_mut() =
             Miniatura::nueva(monitores::ventana(&titulo(self.indice)), hwnd);
         self.llego("ventana");

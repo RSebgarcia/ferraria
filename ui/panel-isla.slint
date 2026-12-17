@@ -1,6 +1,7 @@
 // La isla (CAE-55), como la de Stellaria: sale de arriba, al centro, con la cancion que empieza a sonar y
 // sus controles, o con la notificacion que acaba de llegar. Se va sola.
 import { Cajon } from "cajon.slint";
+import { Icono } from "icono.slint";
 import { Toque } from "ayuda.slint";
 import { TintaMini } from "panel-mini.slint";
 
@@ -286,10 +287,8 @@ export component PanelIsla inherits Window {
             }
 
             if modo == "aviso": Rectangle {
-                Image {
-                    x: 16px;
-                    width: 40px;
-                    height: 40px;
+                Icono {
+                    x: 16px + (40px - self.width) / 2;
                     source: app-icono;
                 }
                 if app-icono.width == 0: Text {

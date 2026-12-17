@@ -1,0 +1,6 @@
+// El icono de un programa (CAE-114). Llega de Rust ya con los pixeles justos (`apps::achicar`) y se dibuja uno a uno:
+// con una medida en px logicos, el redondeo puede darle un pixel de menos y Slint saltea una fila entera.
+export component Icono inherits Image {
+    width: self.source.width * 1phx;
+    height: self.source.height * 1phx;
+}

@@ -1,6 +1,7 @@
 //! El lanzador (CAE-58): busca y abre apps, hace cuentas y tiene las acciones, los fondos, los colores, los
 //! atajos, los emojis y el portapapeles. Se abre con la tecla Win, Alt+Espacio o el logo.
 
+use crate::ajustes::Opcion;
 use crate::apps;
 use crate::archivos::{self, Hallado};
 use crate::avisos;
@@ -21,7 +22,8 @@ use crate::ui_color;
 use crate::ui_tablero;
 use crate::ventanas;
 use crate::{
-    ajustes, ui_ajustes, ui_utilidades, FilaFicha, FilaLanzador, FondoLanzador, PanelLanzador,
+    ajustes, ui_ajustes, ui_utilidades, AppFijada, FilaFicha, FilaLanzador, FondoLanzador,
+    PanelLanzador,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -51,6 +53,10 @@ const RECIENTES: usize = 5;
 const MAXIMO: usize = 40;
 /// Cuantos archivos de los discos (CAE-81).
 const ARCHIVOS: usize = 8;
+/// Cuantas apps puede tener la franja de arriba (CAE-114). Se ven seis; las demas, con la ruedita.
+const FIJADAS: usize = 10;
+/// Cuanto mide la que esta abajo del mouse, en px logicos; las demas, 32.
+const CRECIDA: f32 = 39.0;
 /// Cada cuanto se vuelve a leer el menu Inicio y la lista de fondos.
 const FRESCO: Duration = Duration::from_secs(600);
 /// Cuantas miniaturas se preparan a cada lado de la elegida.
@@ -62,18 +68,6 @@ pub const EMOJIS: &str = ":";
 pub const PORTAPAPELES: &str = ">clip ";
 const VARIANTE: &str = ">variant ";
 const ESQUEMA: &str = ">scheme ";
-
-/// Lo que se escribe para ir a cada modo, en el orden de `Modo`.
-const PREFIJOS: [&str; 8] = [
-    "",
-    ">",
-    FONDOS,
-    VARIANTE,
-    ESQUEMA,
-    ATAJOS,
-    EMOJIS,
-    PORTAPAPELES,
-];
 
 pub const VARIANTES: [(&str, &str); 9] = [
     ("tonalspot", "Tonal Spot"),
@@ -208,7 +202,8 @@ struct Lanzador {
     borde: f32,
     radio: f32,
     traer: Traer,
-    escala: f32,
+    /// La del monitor donde se abrio: los iconos se preparan de ese tamano (CAE-114)
+    escala: Cell<f32>,
     /// La ventana que tenia el teclado, para devolverselo
     antes: Cell<isize>,
     tuvo: Cell<bool>,
@@ -227,6 +222,8 @@ struct Lanzador {
     recuerdo: RefCell<estado::Lanzador>,
     apps: RefCell<Vec<(inicio::App, Image)>>,
     apps_leidas: Cell<Option<Instant>>,
+    /// Las de la franja de arriba, en orden (CAE-114)
+    fijadas: RefCell<Vec<String>>,
     /// Lo buscado en los discos y lo encontrado, con su icono (CAE-81)
     archivos: RefCell<(String, Vec<(Hallado, Image)>)>,
     archivos_pedidos: RefCell<String>,
@@ -310,10 +307,17 @@ impl Lanzador {
             m.y + m.alto - ((self.borde + ALTO) * k).round() as i32,
         ));
         self.cierre.stop();
+        p.set_primera_fijada(0);
         self.tuvo.set(false);
         self.intentos.set(0);
         *self.recuerdo.borrow_mut() = estado::leer().lanzador;
         self.abiertas.borrow_mut().clear();
+        if self.escala.replace(k) != k {
+            // En otro monitor los iconos tienen otro tamano
+            self.apps_leidas.set(None);
+            *self.archivos.borrow_mut() = Default::default();
+            self.archivos_pedidos.borrow_mut().clear();
+        }
         // Que el modo cuente como nuevo: vuelve a leer lo que haga falta
         self.modo.set(Modo::Apps);
         self.escribir(escrito);
@@ -420,7 +424,7 @@ impl Lanzador {
             return;
         }
         self.apps_leidas.set(Some(Instant::now()));
-        let lado = (32.0 * self.escala).round() as u32;
+        let lado = (32.0 * self.escala.get()).round() as u32;
         aparte(move || {
             let v: Vec<_> = inicio::lista()
                 .into_iter()
@@ -434,6 +438,8 @@ impl Lanzador {
                     .into_iter()
                     .map(|(a, i)| (a, i.map(Image::from_rgba8).unwrap_or_default()))
                     .collect();
+                // Para que la franja tome los iconos nuevos
+                l.fijadas.borrow_mut().clear();
                 l.repintar(Modo::Apps);
             });
         });
@@ -485,6 +491,7 @@ impl Lanzador {
         let p = &self.panel;
         // Las filas cambian de lugar
         self.soltar_ficha();
+        self.pintar_fijadas();
         let (modo, texto) = entender(&p.get_consulta());
         let cambio = self.modo.replace(modo) != modo;
         let (titulo, detalle) = match modo {
@@ -576,13 +583,13 @@ impl Lanzador {
                 let mut f = simbolo("\u{e6fa}", &a.titulo, &detalle);
                 if let Some(i) = &a.icono {
                     f.tipo = 1;
-                    f.imagen = Image::from_rgba8(i.clone());
+                    f.imagen = apps::para(Some(i.clone()), 32.0, self.panel.window());
                 }
                 v.push((f, Accion::Ventana(a.hwnd)));
             }
         }
         let r = self.recuerdo.borrow();
-        let apps = self.apps.borrow();
+        let (apps, arriba) = (self.apps.borrow(), self.fijadas.borrow());
         let mut a: Vec<_> = apps
             .iter()
             .filter(|(a, _)| !r.ocultas.contains(&a.id))
@@ -590,6 +597,8 @@ impl Lanzador {
                 let p = puntaje(&a.nombre, &t);
                 let favorita = r.favoritas.contains(&a.id);
                 let extra = match (favorita, t.is_empty()) {
+                    // Las de la franja ya estan a mano: en la lista van como las demas (CAE-114)
+                    (true, true) if arriba.contains(&a.id) => 0.0,
                     (true, true) => 100_000.0,
                     (true, false) => 400.0,
                     _ => 0.0,
@@ -679,7 +688,7 @@ impl Lanzador {
             return;
         }
         *self.archivos_pedidos.borrow_mut() = t.to_string();
-        let (t, lado) = (t.to_string(), (32.0 * self.escala).round() as u32);
+        let (t, lado) = (t.to_string(), (32.0 * self.escala.get()).round() as u32);
         aparte(move || {
             let v: Vec<_> = archivos::buscar(&t, ARCHIVOS)
                 .into_iter()
@@ -834,7 +843,7 @@ impl Lanzador {
             .filter(|d| !dibujos.contains_key(d))
             .collect();
         if !faltan.is_empty() {
-            let lado = (36.0 * self.escala).round() as u32;
+            let lado = (36.0 * self.escala.get()).round() as u32;
             if let Ok(b) = emojis::dibujar(&faltan, lado) {
                 dibujos.extend(faltan.into_iter().zip(b.into_iter().map(Image::from_rgba8)));
             }
@@ -952,7 +961,7 @@ impl Lanzador {
             return;
         }
         faltan.sort();
-        let (pedido, k) = (self.pedido.clone(), self.escala);
+        let (pedido, k) = (self.pedido.clone(), self.escala.get());
         std::thread::spawn(move || {
             let px = |v: f32| (v * k).round() as u32;
             let medidas = [(px(165.0), px(93.0)), (px(256.0), px(144.0))];
@@ -1034,10 +1043,7 @@ impl Lanzador {
         match a {
             Accion::Nada => {}
             Accion::App(id) => {
-                inicio::abrir(&id);
-                self.recordar(|r| *r.veces.entry(id).or_default() += 1);
-                // Sin devolver el teclado: lo toma la app que se abre
-                self.cerrar(false);
+                self.abrir_app(id);
             }
             Accion::Archivo(ruta) => {
                 sistema::abrir(&ruta);
@@ -1156,7 +1162,7 @@ impl Lanzador {
         };
         let numero = self.ficha.get().wrapping_add(1);
         self.ficha.set(numero);
-        let lado = (28.0 * self.escala).round() as u32;
+        let lado = (28.0 * self.escala.get()).round() as u32;
         aparte(move || {
             let recientes = recientes::archivos(&id, RECIENTES)
                 .into_iter()
@@ -1259,13 +1265,77 @@ impl Lanzador {
         }
     }
 
+    fn abrir_app(self: &Rc<Self>, id: String) {
+        inicio::abrir(&id);
+        self.recordar(|r| *r.veces.entry(id).or_default() += 1);
+        // Sin devolver el teclado: lo toma la app que se abre
+        self.cerrar(false);
+    }
+
+    /// Las que van en la franja de arriba: las primeras favoritas que estan instaladas (CAE-114).
+    fn pintar_fijadas(&self) {
+        let con = ajustes::si(Opcion::Fijadas);
+        self.panel.set_con_fijadas(con);
+        let (r, apps) = (self.recuerdo.borrow(), self.apps.borrow());
+        let v: Vec<_> = (r.favoritas.iter())
+            .filter(|f| con && !r.ocultas.contains(f))
+            .filter_map(|f| apps.iter().find(|(a, _)| a.id == *f))
+            .take(FIJADAS)
+            .collect();
+        let ids: Vec<String> = v.iter().map(|(a, _)| a.id.clone()).collect();
+        // Al escribir no cambian: volver a ponerlas cortaria la ayuda y lo que se este arrastrando
+        if *self.fijadas.borrow() == ids {
+            return;
+        }
+        let v: Vec<_> = (v.iter())
+            .map(|(a, i)| AppFijada {
+                nombre: a.nombre.as_str().into(),
+                imagenes: ModelRc::new(VecModel::from(vec![i.clone()])),
+            })
+            .collect();
+        self.panel.set_apps_fijadas(ModelRc::new(VecModel::from(v)));
+        *self.fijadas.borrow_mut() = ids.clone();
+        // Las de crecer al pasar el mouse llegan despues: hay que pedirlas en grande
+        let lado = |px: f32| (px * self.escala.get()).round() as u32;
+        let (chica, grande) = (lado(32.0), lado(CRECIDA));
+        aparte(move || {
+            let de_una = |id: &String| -> Vec<Pixeles> {
+                let i = apps::de_identidad(id).icono;
+                i.map(|i| (chica..=grande).map(|l| apps::achicar(&i, l)).collect())
+                    .unwrap_or_default()
+            };
+            let v: Vec<_> = ids.iter().map(de_una).collect();
+            con_el_lanzador(move |l| {
+                if *l.fijadas.borrow() != ids {
+                    return;
+                }
+                let m = l.panel.get_apps_fijadas();
+                for (i, v) in v.into_iter().enumerate().filter(|(_, v)| !v.is_empty()) {
+                    if let Some(mut f) = m.row_data(i) {
+                        let v: Vec<_> = v.into_iter().map(Image::from_rgba8).collect();
+                        f.imagenes = ModelRc::new(VecModel::from(v));
+                        m.set_row_data(i, f);
+                    }
+                }
+            });
+        });
+    }
+
+    fn fijada(&self, i: i32) -> Option<String> {
+        (self.fijadas.borrow().get(usize::try_from(i).ok()?)).cloned()
+    }
+
     /// La pone arriba de todo, o la saca de ahi.
     fn anclar(self: &Rc<Self>, id: String) {
         self.recordar(|r| match r.favoritas.iter().position(|f| *f == id) {
             Some(n) => {
                 r.favoritas.remove(n);
             }
-            None => r.favoritas.push(id),
+            None => {
+                r.favoritas.push(id);
+                // Que se vea la nueva, que va al final
+                self.panel.set_primera_fijada(FIJADAS as i32);
+            }
         });
         self.pintar(false);
     }
@@ -1304,6 +1374,15 @@ impl Lanzador {
             f(&mut e.lanzador);
             *self.recuerdo.borrow_mut() = e.lanzador.clone();
         });
+    }
+}
+
+/// Pone esa en el lugar de la otra y corre las del medio.
+fn mudar(v: &mut Vec<String>, de: &str, a: &str) {
+    let lugar = |id: &str| v.iter().position(|f| f == id);
+    if let (Some(de), Some(a)) = (lugar(de), lugar(a)) {
+        let id = v.remove(de);
+        v.insert(a, id);
     }
 }
 
@@ -1409,8 +1488,7 @@ pub fn armar(
         borde: cfg.medidas.borde,
         radio: cfg.medidas.cajones,
         traer,
-        // ponytail: un solo tamano de imagenes, el del monitor con mas escala
-        escala: mons.iter().map(|m| m.escala).fold(1.0, f32::max),
+        escala: Cell::new(mons.first().map_or(1.0, |m| m.escala)),
         antes: Cell::new(0),
         tuvo: Cell::new(false),
         cerrado: Cell::new(None),
@@ -1426,6 +1504,7 @@ pub fn armar(
         recuerdo: RefCell::default(),
         apps: RefCell::default(),
         apps_leidas: Cell::new(None),
+        fijadas: RefCell::default(),
         archivos: RefCell::default(),
         archivos_pedidos: RefCell::default(),
         abiertas: RefCell::default(),
@@ -1461,9 +1540,23 @@ pub fn armar(
         orden
     });
     let yo = l.clone();
-    p.on_modo_clic(move |m| {
-        yo.escribir(PREFIJOS.get(m as usize).copied().unwrap_or(""));
-        yo.panel.invoke_enfocar();
+    p.on_abrir_fijada(move |i| {
+        if let Some(id) = yo.fijada(i).filter(|_| yo.panel.get_abierto()) {
+            yo.abrir_app(id);
+        }
+    });
+    let yo = l.clone();
+    p.on_mover_fijada(move |de, a| {
+        if let (Some(de), Some(a)) = (yo.fijada(de), yo.fijada(a)) {
+            yo.recordar(|r| mudar(&mut r.favoritas, &de, &a));
+            yo.pintar(false);
+        }
+    });
+    let yo = l.clone();
+    p.on_sacar_fijada(move |i| {
+        if let Some(id) = yo.fijada(i) {
+            yo.anclar(id);
+        }
     });
     let yo = l.clone();
     p.on_ejecutar(move |i| yo.ejecutar(i.max(0) as usize));
@@ -1506,4 +1599,22 @@ pub fn armar(
     slint::Timer::single_shot(Duration::from_secs(4), move || yo.leer_apps());
     EL_LANZADOR.set(Some(l));
     Ok(debil)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn una_fijada_cambia_de_lugar() {
+        let orden = |de, a| {
+            let mut v = ["a", "b", "c", "d"].map(String::from).to_vec();
+            mudar(&mut v, de, a);
+            v.concat()
+        };
+        assert_eq!(orden("a", "c"), "bcad");
+        assert_eq!(orden("d", "b"), "adbc");
+        assert_eq!(orden("b", "b"), "abcd");
+        assert_eq!(orden("x", "b"), "abcd");
+    }
 }

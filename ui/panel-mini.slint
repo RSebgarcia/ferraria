@@ -1,6 +1,7 @@
 // Los minipaneles de la barra (CAE-54), como los "popouts" de Stellaria: sonido, red, teclado y la ventana
 // activa. Uno por monitor: sale de la barra como un cajon (CAE-51), a la altura de su icono, y cambia de
 // contenido segun `tipo`.
+import { Icono } from "icono.slint";
 import { Toque } from "ayuda.slint";
 import { Cajon } from "cajon.slint";
 
@@ -448,10 +449,8 @@ export component PanelMini inherits Window {
                         }
                         for a in apps: Rectangle {
                             height: 56px;
-                            Image {
-                                x: 0px;
-                                width: 28px;
-                                height: 28px;
+                            Icono {
+                                x: (28px - self.width) / 2;
                                 source: a.icono;
                             }
                             if a.icono.width == 0: Simbolo {
@@ -705,9 +704,7 @@ export component PanelMini inherits Window {
                                                 height: 28px;
                                                 border-radius: 14px;
                                                 background: TintaMini.realce;
-                                                Image {
-                                                    width: 18px;
-                                                    height: 18px;
+                                                Icono {
                                                     source: g.icono;
                                                 }
                                                 if g.icono.width == 0: Simbolo {
@@ -847,9 +844,7 @@ export component PanelMini inherits Window {
                             height: 40px;
                             Rectangle {
                                 width: 32px;
-                                Image {
-                                    width: 32px;
-                                    height: 32px;
+                                Icono {
                                     source: ventana-icono;
                                 }
                                 if ventana-icono.width == 0: Simbolo {
