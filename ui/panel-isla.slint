@@ -137,6 +137,8 @@ export component PanelIsla inherits Window {
     in property <image> app-icono;
     in property <string> titulo-aviso;
     in property <string> cuerpo;
+    // "abrir", "descartar" o "callar"
+    callback tocar-aviso(string);
 
     // La llamada de la otra PC (CAE-110): 0 entra, 1 sale, 2 contestaron, 3 no contestaron
     in property <int> llamada-estado;
@@ -287,6 +289,23 @@ export component PanelIsla inherits Window {
             }
 
             if modo == "aviso": Rectangle {
+                // Todo el cajon abre el programa
+                Rectangle {
+                    x: 6px;
+                    y: 4px;
+                    width: parent.width - 12px;
+                    height: parent.height - 12px;
+                    border-radius: 18px;
+                    background: TintaMini.texto.transparentize(abrir.pressed ? 0.88 : abrir.has-hover ? 0.94 : 1);
+                    animate background { duration: 200ms; }
+                }
+                abrir := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.tocar-aviso("abrir"); }
+                    accessible-role: button;
+                    accessible-label: "Open " + app;
+                    accessible-action-default => { root.tocar-aviso("abrir"); }
+                }
                 Icono {
                     x: 16px + (40px - self.width) / 2;
                     source: app-icono;
@@ -303,12 +322,26 @@ export component PanelIsla inherits Window {
                 Textos {
                     x: 70px;
                     y: 6px;
-                    width: parent.width - 86px;
+                    width: parent.width - 158px;
                     height: parent.height - 14px;
                     etiqueta: app;
                     titulo: titulo-aviso;
                     detalle: cuerpo;
                     alto-detalle: 32px;
+                }
+                Boton {
+                    x: parent.width - 84px;
+                    y: (parent.height - self.height) / 2 - 2px;
+                    icono: "\u{e7f8}";  // notifications_paused
+                    nombre: "Do not disturb";
+                    clic => { root.tocar-aviso("callar"); }
+                }
+                Boton {
+                    x: parent.width - 46px;
+                    y: (parent.height - self.height) / 2 - 2px;
+                    icono: "\u{e5cd}";  // close
+                    nombre: "Dismiss";
+                    clic => { root.tocar-aviso("descartar"); }
                 }
             }
         }

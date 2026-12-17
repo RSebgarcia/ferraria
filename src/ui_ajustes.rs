@@ -828,7 +828,7 @@ impl Ventana {
                         "no_molestar",
                         "\u{e7f8}",
                         "Do not disturb",
-                        "Hides the island and the notices; the history stays complete",
+                        "The same switch as in Windows: nothing pops up, the history stays complete",
                     ),
                     llave(
                         "al_cambiar_volumen",

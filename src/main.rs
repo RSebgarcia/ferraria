@@ -40,6 +40,7 @@ mod registro;
 mod reserva;
 mod retrato;
 mod sharex;
+mod silencio;
 mod sistema;
 mod sonido;
 mod steam;

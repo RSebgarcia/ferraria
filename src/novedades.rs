@@ -6,7 +6,7 @@
 
 use crate::apps::{self, App};
 use crate::avisos::{self, Aviso};
-use crate::ventanas;
+use crate::{sistema, ventanas};
 use std::sync::Mutex;
 
 /// Las ventanas que pidieron atencion, y cuando.
@@ -132,6 +132,19 @@ pub fn en_bandeja(ruta: impl FnOnce() -> Option<String>) -> bool {
         && ruta()
             .and_then(|r| apps::de_ruta(&r))
             .is_some_and(|app| s.iter().any(|a| es_de(a, &app)))
+}
+
+/// Va al programa que aviso: a su ventana si tiene una a la vista, y si no lo abre como desde Inicio (el que ya
+/// esta corriendo muestra la suya). A que chat, no se sabe: casi ninguno lo dice en la notificacion.
+pub fn abrir(aviso: &App) {
+    let aviso = aviso.clone();
+    std::thread::spawn(move || {
+        let suya = |h: &isize| apps::de_ventana(*h).is_some_and(|a| es_de(&aviso, &a));
+        match ventanas::tareas().iter().map(|t| t.hwnd).find(suya) {
+            Some(h) => ventanas::activar(h),
+            None => sistema::abrir(&format!(r"shell:AppsFolder\{}", aviso.clave)),
+        }
+    });
 }
 
 /// Si la notificacion de `aviso` (su clave es la identidad con la que avisa) es del programa `app` (su

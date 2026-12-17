@@ -9,8 +9,8 @@ use crate::sistema::{self, Detalle, Mirada, Orden};
 use crate::sonido::{Nivel, Opcion};
 use crate::ui_tareas::Lugar;
 use crate::{
-    apps, avisos, red, ventanas, AppMini, AvisoMini, Barra, DatoMini, GrupoAvisos, OpcionMini,
-    PanelMini,
+    apps, avisos, novedades, red, ventanas, AppMini, AvisoMini, Barra, DatoMini, GrupoAvisos,
+    OpcionMini, PanelMini,
 };
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::cell::{Cell, RefCell};
@@ -492,7 +492,9 @@ pub fn conectar(
         });
         let m = mini.clone();
         p.on_aviso_abrir(move |app| {
-            sistema::abrir(&format!(r"shell:AppsFolder\{app}"));
+            if let Some(a) = avisos::lista().iter().find(|a| a.app.clave == app.as_str()) {
+                novedades::abrir(&a.app);
+            }
             m.cerrar();
         });
         let (m, t) = (mini.clone(), tx.clone());
