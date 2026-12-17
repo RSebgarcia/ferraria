@@ -56,3 +56,23 @@ pub fn poner(callado: bool) -> windows::core::Result<()> {
     }
     unsafe { a.elegir(if callado { CALLADO } else { APAGADO }).ok() }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Cambia el No molestar de Windows de verdad, y lo deja como estaba. A mano:
+    /// `cargo test silencio -- --ignored`
+    #[test]
+    #[ignore]
+    fn prende_y_apaga_el_de_windows() {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).unwrap() };
+        let estaba = leer().unwrap();
+        for v in [true, false, true, estaba] {
+            poner(v).unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            assert_eq!(leer().unwrap(), v);
+        }
+    }
+}
