@@ -39,11 +39,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
     PostMessageW, RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW,
     SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindow, ShowWindowAsync, GA_ROOT,
-    GWL_EXSTYLE, GW_OWNER, HSHELL_HIGHBIT, HSHELL_REDRAW, MSG, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
-    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+    GWL_EXSTYLE, GW_OWNER, HSHELL_HIGHBIT, HSHELL_REDRAW, MSG, SC_MINIMIZE, SM_CXPADDEDBORDER,
+    SM_CXSIZEFRAME, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_RESTORE,
     SW_SHOWMINNOACTIVE, WINDOWPLACEMENT, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE,
-    WNDCLASSW, WPF_ASYNCWINDOWPLACEMENT, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_POPUP,
+    WM_SYSCOMMAND, WNDCLASSW, WPF_ASYNCWINDOWPLACEMENT, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 const CLAVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
@@ -391,9 +391,10 @@ pub fn cerrar(hwnd: isize) {
 }
 
 pub fn minimizar(hwnd: isize) {
-    // "Async": una ventana colgada no nos cuelga
+    // Como su propio boton "_": el programa se entera y deja de dibujar como corresponde. Con
+    // ShowWindow desde afuera, Power BI volvia en blanco (CAE-124). Post: una ventana colgada no nos cuelga
     unsafe {
-        ShowWindowAsync(hwnd as HWND, SW_MINIMIZE);
+        PostMessageW(hwnd as HWND, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0);
     }
 }
 
