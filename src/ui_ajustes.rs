@@ -906,7 +906,7 @@ impl Ventana {
             "fijadas",
             "\u{e6aa}",
             "Pinned apps at the top",
-            "Up to six. Drag to reorder, right click to unpin. Off, they go first in the list",
+            "Up to ten: wheel to see them all, drag to reorder, right click to unpin",
         ));
         let nombres = self.apps.borrow();
         let ocultas = estado::leer().lanzador.ocultas;

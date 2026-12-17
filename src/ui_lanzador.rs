@@ -53,8 +53,10 @@ const RECIENTES: usize = 5;
 const MAXIMO: usize = 40;
 /// Cuantos archivos de los discos (CAE-81).
 const ARCHIVOS: usize = 8;
-/// Cuantas apps entran en la franja de arriba (CAE-114).
-const FIJADAS: usize = 6;
+/// Cuantas apps puede tener la franja de arriba (CAE-114). Se ven seis; las demas, con la ruedita.
+const FIJADAS: usize = 10;
+/// Cuanto mide la que esta abajo del mouse, en px logicos; las demas, 32.
+const CRECIDA: f32 = 39.0;
 /// Cada cuanto se vuelve a leer el menu Inicio y la lista de fondos.
 const FRESCO: Duration = Duration::from_secs(600);
 /// Cuantas miniaturas se preparan a cada lado de la elegida.
@@ -200,7 +202,8 @@ struct Lanzador {
     borde: f32,
     radio: f32,
     traer: Traer,
-    escala: f32,
+    /// La del monitor donde se abrio: los iconos se preparan de ese tamano (CAE-114)
+    escala: Cell<f32>,
     /// La ventana que tenia el teclado, para devolverselo
     antes: Cell<isize>,
     tuvo: Cell<bool>,
@@ -304,10 +307,17 @@ impl Lanzador {
             m.y + m.alto - ((self.borde + ALTO) * k).round() as i32,
         ));
         self.cierre.stop();
+        p.set_primera_fijada(0);
         self.tuvo.set(false);
         self.intentos.set(0);
         *self.recuerdo.borrow_mut() = estado::leer().lanzador;
         self.abiertas.borrow_mut().clear();
+        if self.escala.replace(k) != k {
+            // En otro monitor los iconos tienen otro tamano
+            self.apps_leidas.set(None);
+            *self.archivos.borrow_mut() = Default::default();
+            self.archivos_pedidos.borrow_mut().clear();
+        }
         // Que el modo cuente como nuevo: vuelve a leer lo que haga falta
         self.modo.set(Modo::Apps);
         self.escribir(escrito);
@@ -414,7 +424,7 @@ impl Lanzador {
             return;
         }
         self.apps_leidas.set(Some(Instant::now()));
-        let lado = (32.0 * self.escala).round() as u32;
+        let lado = (32.0 * self.escala.get()).round() as u32;
         aparte(move || {
             let v: Vec<_> = inicio::lista()
                 .into_iter()
@@ -428,6 +438,8 @@ impl Lanzador {
                     .into_iter()
                     .map(|(a, i)| (a, i.map(Image::from_rgba8).unwrap_or_default()))
                     .collect();
+                // Para que la franja tome los iconos nuevos
+                l.fijadas.borrow_mut().clear();
                 l.repintar(Modo::Apps);
             });
         });
@@ -676,7 +688,7 @@ impl Lanzador {
             return;
         }
         *self.archivos_pedidos.borrow_mut() = t.to_string();
-        let (t, lado) = (t.to_string(), (32.0 * self.escala).round() as u32);
+        let (t, lado) = (t.to_string(), (32.0 * self.escala.get()).round() as u32);
         aparte(move || {
             let v: Vec<_> = archivos::buscar(&t, ARCHIVOS)
                 .into_iter()
@@ -831,7 +843,7 @@ impl Lanzador {
             .filter(|d| !dibujos.contains_key(d))
             .collect();
         if !faltan.is_empty() {
-            let lado = (36.0 * self.escala).round() as u32;
+            let lado = (36.0 * self.escala.get()).round() as u32;
             if let Ok(b) = emojis::dibujar(&faltan, lado) {
                 dibujos.extend(faltan.into_iter().zip(b.into_iter().map(Image::from_rgba8)));
             }
@@ -949,7 +961,7 @@ impl Lanzador {
             return;
         }
         faltan.sort();
-        let (pedido, k) = (self.pedido.clone(), self.escala);
+        let (pedido, k) = (self.pedido.clone(), self.escala.get());
         std::thread::spawn(move || {
             let px = |v: f32| (v * k).round() as u32;
             let medidas = [(px(165.0), px(93.0)), (px(256.0), px(144.0))];
@@ -1150,7 +1162,7 @@ impl Lanzador {
         };
         let numero = self.ficha.get().wrapping_add(1);
         self.ficha.set(numero);
-        let lado = (28.0 * self.escala).round() as u32;
+        let lado = (28.0 * self.escala.get()).round() as u32;
         aparte(move || {
             let recientes = recientes::archivos(&id, RECIENTES)
                 .into_iter()
@@ -1278,11 +1290,35 @@ impl Lanzador {
         let v: Vec<_> = (v.iter())
             .map(|(a, i)| AppFijada {
                 nombre: a.nombre.as_str().into(),
-                imagen: i.clone(),
+                imagenes: ModelRc::new(VecModel::from(vec![i.clone()])),
             })
             .collect();
         self.panel.set_apps_fijadas(ModelRc::new(VecModel::from(v)));
-        *self.fijadas.borrow_mut() = ids;
+        *self.fijadas.borrow_mut() = ids.clone();
+        // Las de crecer al pasar el mouse llegan despues: hay que pedirlas en grande
+        let lado = |px: f32| (px * self.escala.get()).round() as u32;
+        let (chica, grande) = (lado(32.0), lado(CRECIDA));
+        aparte(move || {
+            let de_una = |id: &String| -> Vec<Pixeles> {
+                let i = apps::de_identidad(id).icono;
+                i.map(|i| (chica..=grande).map(|l| apps::achicar(&i, l)).collect())
+                    .unwrap_or_default()
+            };
+            let v: Vec<_> = ids.iter().map(de_una).collect();
+            con_el_lanzador(move |l| {
+                if *l.fijadas.borrow() != ids {
+                    return;
+                }
+                let m = l.panel.get_apps_fijadas();
+                for (i, v) in v.into_iter().enumerate().filter(|(_, v)| !v.is_empty()) {
+                    if let Some(mut f) = m.row_data(i) {
+                        let v: Vec<_> = v.into_iter().map(Image::from_rgba8).collect();
+                        f.imagenes = ModelRc::new(VecModel::from(v));
+                        m.set_row_data(i, f);
+                    }
+                }
+            });
+        });
     }
 
     fn fijada(&self, i: i32) -> Option<String> {
@@ -1295,7 +1331,11 @@ impl Lanzador {
             Some(n) => {
                 r.favoritas.remove(n);
             }
-            None => r.favoritas.push(id),
+            None => {
+                r.favoritas.push(id);
+                // Que se vea la nueva, que va al final
+                self.panel.set_primera_fijada(FIJADAS as i32);
+            }
         });
         self.pintar(false);
     }
@@ -1448,8 +1488,7 @@ pub fn armar(
         borde: cfg.medidas.borde,
         radio: cfg.medidas.cajones,
         traer,
-        // ponytail: un solo tamano de imagenes, el del monitor con mas escala
-        escala: mons.iter().map(|m| m.escala).fold(1.0, f32::max),
+        escala: Cell::new(mons.first().map_or(1.0, |m| m.escala)),
         antes: Cell::new(0),
         tuvo: Cell::new(false),
         cerrado: Cell::new(None),

@@ -28,7 +28,8 @@ export struct FilaLanzador {
 export struct FilaFicha { titulo: string, detalle: string, icono: string, imagen: image }
 
 // Las de la franja de arriba a la derecha (CAE-114)
-export struct AppFijada { nombre: string, imagen: image }
+// `imagenes` es el mismo icono de menor a mayor, de a un pixel: al crecer se cambia por otro, siempre nitido
+export struct AppFijada { nombre: string, imagenes: [image] }
 
 // `chica` mide 165 x 93 y `grande` 256 x 144: cada una ya viene de su tamano
 export struct FondoLanzador { nombre: string, chica: image, grande: image, actual: bool }
@@ -70,28 +71,39 @@ component BotonApp inherits Rectangle {
     // Cuanto se corre para hacerle lugar a la que se esta arrastrando
     in property <length> corrido;
     in property <bool> animar;
+    // Cuanto crece por tener cerca el mouse, de 0 a 1
+    in property <float> crece;
+    out property <bool> encima: toque.has-hover;
+    out property <length> raton: toque.mouse-x;
     out property <bool> arrastrando;
     out property <length> movido: arrastrando ? toque.mouse-x - toque.pressed-x : 0px;
     callback clic();
     callback soltada();
     callback sacar();
-    width: 40px;
-    height: 40px;
+    width: 42px;
+    height: 48px;
     accessible-role: button;
     accessible-label: datos.nombre;
+    property <int> tamanos: datos.imagenes.length;
+    property <image> imagen: datos.imagenes[Math.round(crece * (tamanos - 1))];
     // El toque se queda en su lugar: si se moviera con el icono, el mouse se mediria contra algo que se corre
     Rectangle {
         x: arrastrando ? movido : corrido;
-        width: 40px;
-        height: 40px;
+        width: parent.width;
+        height: parent.height;
         animate x { duration: animar && !arrastrando ? 180ms : 0ms; easing: ease-out; }
-        border-radius: 14px;
-        background: TintaMini.texto.transparentize(arrastrando ? 0.8 : toque.has-hover ? 0.88 : 1);
-        animate background { duration: 150ms; }
-        if datos.imagen.width > 0: Icono {
-            source: datos.imagen;
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 14px;
+            background: TintaMini.texto.transparentize(arrastrando ? 0.85 : toque.pressed ? 0.88 : toque.has-hover ? 0.93 : 1);
+            animate background { duration: 150ms; }
         }
-        if datos.imagen.width == 0: Simbolo {
+        if imagen.width > 0: Icono {
+            y: (parent.height - self.height) / 2 - 2px * crece;
+            source: imagen;
+        }
+        if imagen.width == 0: Simbolo {
             text: "\u{e5c3}";
             font-size: 22px;
             color: TintaMini.texto-suave;
@@ -495,6 +507,8 @@ export component PanelLanzador inherits Window {
     // Las apps fijadas, arriba a la derecha (CAE-114); se puede apagar en los ajustes
     in property <bool> con-fijadas;
     in property <[AppFijada]> apps-fijadas;
+    // La primera que se ve
+    in-out property <int> primera-fijada;
     callback abrir-fijada(int);
     callback mover-fijada(int, int);
     callback sacar-fijada(int);
@@ -670,12 +684,29 @@ export component PanelLanzador inherits Window {
             }
             fijadas := Rectangle {
                 property <int> cuantas: root.apps-fijadas.length;
+                property <int> a-la-vista: min(cuantas, 6);
+                property <int> desde: clamp(root.primera-fijada, 0, cuantas - a-la-vista);
+                function correr(d: int) {
+                    if (desde + d >= 0 && desde + d <= cuantas - a-la-vista) {
+                        root.primera-fijada = desde + d;
+                        // El mouse queda quieto y los iconos le pasan por abajo
+                        raton += d * 42px;
+                    }
+                }
                 // La que se arrastra y a donde iria a parar
                 property <int> llevada: -1;
                 property <int> destino: -1;
+                // Como el dock de una Mac, pero apenas: crece la que esta abajo del mouse y un poco las de al lado
+                property <int> sobre: -1;
+                property <length> raton;
+                property <float> cerca: sobre >= 0 && root.animar ? 1 : 0;
+                animate cerca { duration: 180ms; easing: ease-out; }
+                pure function crece(centro: length) -> float {
+                    return cerca * (1 + Math.cos(min(1, Math.abs((centro - raton) / 70px)) * 180deg)) / 2;
+                }
                 visible: root.con-fijadas;
                 x: parent.width - self.width - (root.con-fijadas ? 16px : 0px);
-                width: !root.con-fijadas ? 0px : cuantas == 0 ? 186px : cuantas * 42px + 6px;
+                width: !root.con-fijadas ? 0px : cuantas == 0 ? 186px : a-la-vista * 42px + 6px;
                 height: 48px;
                 border-radius: 18px;
                 background: TintaMini.superficie.transparentize(0.45);
@@ -685,30 +716,77 @@ export component PanelLanzador inherits Window {
                     color: TintaMini.texto-suave;
                     horizontal-alignment: center;
                 }
-                for a[i] in root.apps-fijadas: BotonApp {
-                    property <int> lugar: clamp(i + Math.round(self.movido / 42px), 0, fijadas.cuantas - 1);
-                    x: 4px + i * 42px;
-                    y: 4px;
-                    datos: a;
-                    animar: root.animar && fijadas.llevada >= 0;
-                    corrido: fijadas.llevada < 0 ? 0px : i > fijadas.llevada && i <= fijadas.destino ? -42px : i < fijadas.llevada && i >= fijadas.destino ? 42px : 0px;
-                    changed arrastrando => {
-                        fijadas.llevada = self.arrastrando ? i : -1;
-                        fijadas.destino = self.lugar;
+                // Entran seis; con la ruedita se ven las demas
+                Rectangle {
+                  x: 3px;
+                  width: fijadas.a-la-vista * 42px;
+                  clip: true;
+                  TouchArea {
+                    scroll-event(e) => {
+                        if (fijadas.llevada < 0) {
+                            fijadas.correr(e.delta-y + e.delta-x < 0 ? 1 : -1);
+                        }
+                        return accept;
                     }
-                    changed lugar => {
-                        fijadas.destino = self.lugar;
+                    Rectangle {
+                        x: -fijadas.desde * 42px;
+                        width: fijadas.cuantas * 42px;
+                        animate x { duration: root.animar ? 250ms : 0ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+                        for a[i] in root.apps-fijadas: BotonApp {
+                            property <int> lugar: clamp(i + Math.round(self.movido / 42px), fijadas.desde, fijadas.desde + fijadas.a-la-vista - 1);
+                            x: i * 42px;
+                            y: 0px;
+                            datos: a;
+                            crece: self.arrastrando ? 1 : fijadas.crece(self.x + 21px);
+                            changed encima => {
+                                if (self.encima) {
+                                    fijadas.sobre = i;
+                                } else if (fijadas.sobre == i) {
+                                    fijadas.sobre = -1;
+                                }
+                            }
+                            changed raton => {
+                                fijadas.raton = self.x + self.raton;
+                            }
+                            animar: root.animar && fijadas.llevada >= 0;
+                            corrido: fijadas.llevada < 0 ? 0px : i > fijadas.llevada && i <= fijadas.destino ? -42px : i < fijadas.llevada && i >= fijadas.destino ? 42px : 0px;
+                            changed arrastrando => {
+                                fijadas.llevada = self.arrastrando ? i : -1;
+                                fijadas.destino = self.lugar;
+                            }
+                            changed lugar => {
+                                fijadas.destino = self.lugar;
+                            }
+                            clic => {
+                                root.abrir-fijada(i);
+                            }
+                            soltada => {
+                                // Al cambiar el orden este boton se arma de nuevo y ya no avisa que termino
+                                fijadas.llevada = -1;
+                                root.mover-fijada(i, self.lugar);
+                            }
+                            sacar => {
+                                root.sacar-fijada(i);
+                            }
+                        }
                     }
-                    clic => {
-                        root.abrir-fijada(i);
-                    }
-                    soltada => {
-                        // Al cambiar el orden este boton se arma de nuevo y ya no avisa que termino
-                        fijadas.llevada = -1;
-                        root.mover-fijada(i, self.lugar);
-                    }
-                    sacar => {
-                        root.sacar-fijada(i);
+                }
+                }
+                // Por donde va
+                if fijadas.cuantas > 6: Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - 4px;
+                    width: 36px;
+                    height: 2px;
+                    border-radius: 1px;
+                    background: TintaMini.texto.transparentize(0.85);
+                    Rectangle {
+                        x: 36px * fijadas.desde / fijadas.cuantas;
+                        width: 36px * 6 / fijadas.cuantas;
+                        height: 2px;
+                        border-radius: 1px;
+                        background: TintaMini.primario;
+                        animate x { duration: root.animar ? 250ms : 0ms; easing: cubic-bezier(0.2, 0, 0, 1); }
                     }
                 }
             }

@@ -70,7 +70,7 @@ tarjetas = ["atajos", "pendientes", "copiado", "despierta", "timer", "capturas"]
 # acciones, fondos, colores, atajos, emojis y portapapeles.
 [lanzador]
 tecla_win = true                        # la tecla Win sola abre el lanzador; false = el menu Inicio de siempre
-fijadas   = true                        # arriba a la derecha, hasta seis apps favoritas para abrir con un clic
+fijadas   = true                        # arriba a la derecha, hasta diez apps favoritas para abrir con un clic
 fondos    = '%USERPROFILE%\Pictures'    # las imagenes para elegir si Wallpaper Engine no esta abierto
 
 # La barra de tareas de Windows se esconde mientras Ferraria esta abierta, y vuelve sola si se cierra o se cae
