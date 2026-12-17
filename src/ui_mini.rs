@@ -378,6 +378,10 @@ impl Mini {
         if tipo != "ventana" {
             self.previa.borrow_mut().take();
         }
+        // Si pasa desde otro globo, el contenido viejo se va antes de cambiar (CAE-121)
+        if p.get_abierto() {
+            p.set_entra(false);
+        }
         p.set_tipo(tipo.into());
         // Un cuadro, para que Slint mida el contenido nuevo
         self.despues(16, |yo| {
@@ -391,8 +395,16 @@ impl Mini {
 
     fn acomodar(&self) {
         if let Some(p) = self.panel.upgrade() {
-            self.lugar
-                .poner(p.window(), p.get_ancho(), p.get_alto(), self.y.get());
+            let y = self.y.get();
+            let caja = self.lugar.caja(p.get_ancho(), p.get_alto(), y);
+            crate::pase::ir(
+                &titulo(self.indice),
+                &p,
+                self.lugar,
+                caja,
+                y,
+                p.get_abierto(),
+            );
         }
     }
 
@@ -404,6 +416,7 @@ impl Mini {
         }
         // El cajon tarda 350 ms en esconderse; recien ahi se va la ventana
         self.despues(360, |yo| {
+            crate::pase::olvidar(&titulo(yo.indice));
             yo.previa.borrow_mut().take();
             yo.en_cajon.set(false);
             monitores::mostrar(&titulo(yo.indice), false);
@@ -469,6 +482,12 @@ pub fn conectar(
         });
         let m = mini.clone();
         p.on_previa_movio(move || m.mover_previa());
+        let pw = p.as_weak();
+        p.on_caja_movio(move || {
+            if let Some(p) = pw.upgrade() {
+                crate::pase::recortar(&titulo(i), &p);
+            }
+        });
         let m = mini.clone();
         p.on_ventana_hacer(move |que| m.en_ventana(&que));
         let m = mini.clone();

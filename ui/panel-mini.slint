@@ -288,6 +288,26 @@ export component PanelMini inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
     in property <length> radio: 25px;
+    // El pase de un globo vecino a este (CAE-121)
+    in property <length> caja-y;
+    in property <length> caja-ancho: -1px;
+    in property <length> caja-alto: -1px;
+    in property <bool> morfar;
+    in property <bool> entra: true;
+    // Donde quedo el cajon: el programa recorta la ventana a eso
+    out property <length> region-y: cajon.caja-arriba;
+    out property <length> region-ancho: cajon.caja-ancho-real;
+    out property <length> region-alto: cajon.caja-alto-real;
+    callback caja-movio();
+    changed region-y => {
+        root.caja-movio();
+    }
+    changed region-ancho => {
+        root.caja-movio();
+    }
+    changed region-alto => {
+        root.caja-movio();
+    }
     // "volumen", "red", "teclado", "ventana" o "avisos"
     in property <string> tipo: "volumen";
     out property <length> ancho: tipo == "volumen" ? 364px : tipo == "red" ? 344px : tipo == "teclado" ? 324px : 392px;
@@ -350,10 +370,13 @@ export component PanelMini inherits Window {
     // "izq", "der", "min", "max" o "cerrar"
     callback ventana-hacer(string);
     out property <length> previa-x: cajon.corrido + 16px;
-    out property <length> previa-y: radio + 16px;
-    out property <float> previa-opacidad: tipo == "ventana" ? cajon.aparecido : 0;
+    out property <length> previa-y: cajon.caja-arriba + radio + 16px;
+    out property <float> previa-opacidad: tipo == "ventana" ? cajon.aparecido * cajon.entrado : 0;
     callback previa-movio();
     changed previa-x => {
+        root.previa-movio();
+    }
+    changed previa-y => {
         root.previa-movio();
     }
     changed previa-opacidad => {
@@ -376,6 +399,11 @@ export component PanelMini inherits Window {
             animar: root.animar;
             radio: root.radio;
             superficie: TintaMini.superficie;
+            caja-y: root.caja-y;
+            caja-ancho: root.caja-ancho;
+            caja-alto: root.caja-alto;
+            morfar: root.morfar;
+            entra: root.entra;
 
             // Si no entra en la pantalla, se desplaza con la rueda
             Flickable {

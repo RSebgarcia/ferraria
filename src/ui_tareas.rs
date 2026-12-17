@@ -39,6 +39,14 @@ const VISTAS: usize = 3;
 /// El recuadro donde Windows dibuja la vista previa.
 const PREVIA: (f32, f32) = (288.0, 162.0);
 
+/// Donde queda la ventana de un cajon, en px logicos: su ancho, su borde de arriba y su alto (CAE-121).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Caja {
+    pub ancho: f32,
+    pub arriba: f32,
+    pub alto: f32,
+}
+
 /// Donde va el cajon de un monitor.
 #[derive(Clone, Copy)]
 pub struct Lugar {
@@ -61,22 +69,47 @@ impl Lugar {
         }
     }
 
-    fn ubicar(&self, p: &PanelTareas, vistas: usize, filas: usize, y: f32) {
+    fn medir(&self, vistas: usize, filas: usize, y: f32) -> Caja {
         let alto = CABECERA + vistas as f32 * VISTA + filas as f32 * FILA + PIE;
-        self.poner(p.window(), ANCHO, alto, y);
+        self.caja(ANCHO, alto, y)
     }
 
     /// Al lado de la barra y centrado con el icono (`y`), sin salirse de la pantalla.
     pub fn poner(&self, w: &slint::Window, ancho: f32, alto: f32, y: f32) {
-        let (k, y) = (self.m.escala, y * self.de_barra);
-        let pantalla = self.m.alto as f32 / k;
+        self.aplicar(w, self.caja(ancho, alto, y));
+    }
+
+    /// Donde iria un cajon de ese contenido, con sus curvas de arriba y abajo.
+    pub fn caja(&self, ancho: f32, alto: f32, y: f32) -> Caja {
+        let y = y * self.de_barra;
+        let pantalla = self.m.alto as f32 / self.m.escala;
         let (desde, hasta) = (self.borde + self.radio, pantalla - self.borde - self.radio);
         let alto = alto.min(hasta - desde);
         let arriba = (y - alto / 2.0).min(hasta - alto).max(desde) - self.radio;
-        crate::tamano::medir(w, ancho, alto + 2.0 * self.radio);
+        Caja {
+            ancho,
+            arriba,
+            alto: alto + 2.0 * self.radio,
+        }
+    }
+
+    /// Toda la columna al lado de la barra donde puede ir un cajon, con el alto en px del panel (que
+    /// se dibuja con escala `sf`) (CAE-121).
+    pub fn columna(&self, sf: f32) -> Caja {
+        let pantalla = self.m.alto as f32 / self.m.escala;
+        Caja {
+            ancho: 0.0,
+            arriba: self.borde,
+            alto: (pantalla - 2.0 * self.borde) * self.m.escala / sf,
+        }
+    }
+
+    pub fn aplicar(&self, w: &slint::Window, c: Caja) {
+        let k = self.m.escala;
+        crate::tamano::medir(w, c.ancho, c.alto);
         w.set_position(slint::PhysicalPosition::new(
             self.m.x + ((self.barra + 2.0 * self.de_barra) * k).round() as i32,
-            self.m.y + (arriba * k).round() as i32,
+            self.m.y + (c.arriba * k).round() as i32,
         ));
     }
 }
@@ -154,10 +187,11 @@ impl Lista {
                     p.set_programa(nombre.into());
                     let mas = if nueva { " · new activity" } else { "" };
                     p.set_detalle((detalle(n, navegador) + mas).into());
-                    lugar.ubicar(&p, vistas.len(), f.len(), y);
+                    let caja = lugar.medir(vistas.len(), f.len(), y);
                     p.set_vistas(ModelRc::new(VecModel::from(vistas)));
                     p.set_filas(ModelRc::new(VecModel::from(a_slint(f))));
                     p.set_serie(serie);
+                    crate::pase::ir(&titulo, &p, lugar, caja, y, p.get_abierto());
                     monitores::mostrar(&titulo, true);
                     p.set_abierto(true);
                 }
@@ -177,6 +211,7 @@ impl Lista {
             slint::TimerMode::SingleShot,
             Duration::from_millis(360),
             move || {
+                crate::pase::olvidar(&yo.titulo);
                 monitores::mostrar(&yo.titulo, false);
                 yo.previas.borrow_mut().clear();
                 yo.encima.set((yo.encima.get().0, false));
@@ -361,7 +396,7 @@ pub fn armar(
         p.set_radio(cfg.medidas.cajones);
         p.set_animar(cfg.movimiento.animaciones);
         let lugar = Lugar::nuevo(*m, cfg, b);
-        lugar.ubicar(&p, 0, 1, 0.0);
+        lugar.aplicar(p.window(), lugar.medir(0, 1, 0.0));
         p.show()?;
 
         let lista = Rc::new(Lista {
@@ -489,6 +524,12 @@ pub fn armar(
         // Las vistas previas (CAE-84)
         let l = lista.clone();
         p.on_previa_movio(move || l.mover_previas());
+        let (t, pw) = (lista.titulo.clone(), p.as_weak());
+        p.on_caja_movio(move || {
+            if let Some(p) = pw.upgrade() {
+                crate::pase::recortar(&t, &p);
+            }
+        });
         let (l, t) = (lista.clone(), traer.clone());
         p.on_vista_elegir(move |i| {
             if let Some(h) = l.vista(i) {

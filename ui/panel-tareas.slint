@@ -63,6 +63,26 @@ export component PanelTareas inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
     in property <length> radio: 25px;
+    // El pase de un globo vecino a este (CAE-121)
+    in property <length> caja-y;
+    in property <length> caja-ancho: -1px;
+    in property <length> caja-alto: -1px;
+    in property <bool> morfar;
+    in property <bool> entra: true;
+    // Donde quedo el cajon: el programa recorta la ventana a eso
+    out property <length> region-y: cajon.caja-arriba;
+    out property <length> region-ancho: cajon.caja-ancho-real;
+    out property <length> region-alto: cajon.caja-alto-real;
+    callback caja-movio();
+    changed region-y => {
+        root.caja-movio();
+    }
+    changed region-ancho => {
+        root.caja-movio();
+    }
+    changed region-alto => {
+        root.caja-movio();
+    }
     // El numero de la lista que se ve y el de la que se esta esperando (los usa el programa)
     in-out property <int> serie;
     in-out property <int> pedida;
@@ -76,10 +96,13 @@ export component PanelTareas inherits Window {
     // Donde dibuja Windows la primera vista previa; cada una va `vista` mas abajo. Mide 288 x 162.
     out property <length> vista: 212px;
     out property <length> previa-x: cajon.corrido + 16px;
-    out property <length> previa-y: radio + 44px + 8px;
-    out property <float> previa-opacidad: cajon.aparecido;
+    out property <length> previa-y: cajon.caja-arriba + radio + 44px + 8px;
+    out property <float> previa-opacidad: cajon.aparecido * cajon.entrado;
     callback previa-movio();
     changed previa-x => {
+        root.previa-movio();
+    }
+    changed previa-y => {
         root.previa-movio();
     }
     changed previa-opacidad => {
@@ -103,6 +126,11 @@ export component PanelTareas inherits Window {
             animar: root.animar;
             radio: root.radio;
             superficie: root.superficie;
+            caja-y: root.caja-y;
+            caja-ancho: root.caja-ancho;
+            caja-alto: root.caja-alto;
+            morfar: root.morfar;
+            entra: root.entra;
 
             Text {
                 x: 18px;
