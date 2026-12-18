@@ -620,6 +620,22 @@ pub fn abrir(uri: &str) {
     });
 }
 
+/// Abre un programa con esos parametros (CAE-127).
+pub fn abrir_con(programa: &str, parametros: &str) {
+    let a = |t: &str| -> Vec<u16> { t.encode_utf16().chain([0]).collect() };
+    let (programa, parametros) = (a(programa), a(parametros));
+    std::thread::spawn(move || unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            programa.as_ptr(),
+            parametros.as_ptr(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        );
+    });
+}
+
 /// Abre la carpeta de ese archivo con el archivo elegido (CAE-95).
 pub fn mostrar_en_su_carpeta(ruta: &str) {
     use std::os::windows::process::CommandExt;

@@ -10,7 +10,7 @@
 //! propia de Ferraria no crece, y Windows puede soltar esas paginas cuando le hacen falta. El recorrido tambien
 //! escribe directo al archivo.
 
-use crate::lanzador::normal;
+use crate::lanzador::{normal, Filtro};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::File;
@@ -548,8 +548,9 @@ fn anotar(ruta: &str, accion: u32) {
 // --- Buscar ---
 
 /// Lo que mejor coincide con todas las palabras, en el nombre. Corta si empieza otra busqueda.
-/// Una palabra como "e:" busca solo en ese disco (pedido de Rodrigo).
-pub fn buscar(texto: &str, cuantos: usize) -> Vec<Hallado> {
+/// Una palabra como "e:" busca solo en ese disco (pedido de Rodrigo). `filtro`: solo carpetas o esas extensiones
+/// (CAE-127).
+pub fn buscar(texto: &str, cuantos: usize, filtro: Option<&Filtro>) -> Vec<Hallado> {
     let yo = BUSQUEDA.fetch_add(1, Ordering::Relaxed) + 1;
     let t = normal(texto);
     let (unidades, palabras): (Vec<&str>, Vec<&str>) =
@@ -558,6 +559,17 @@ pub fn buscar(texto: &str, cuantos: usize) -> Vec<Hallado> {
     if palabras.iter().map(|p| p.len()).sum::<usize>() < 2 {
         return Vec::new();
     }
+    let pasa = |nombre: &[u8], carpeta: bool| match filtro {
+        None | Some(Filtro::Apps) | Some(Filtro::Juegos) => true,
+        Some(Filtro::Carpetas) => carpeta,
+        Some(Filtro::Extensiones(e)) => {
+            !carpeta
+                && nombre.iter().rposition(|&c| c == b'.').is_some_and(|i| {
+                    e.iter()
+                        .any(|x| x.as_bytes().eq_ignore_ascii_case(&nombre[i + 1..]))
+                })
+        }
+    };
     let en_el_disco = |ruta: &str| {
         unidades.is_empty() || unidades.iter().any(|u| ruta[..2].eq_ignore_ascii_case(u))
     };
@@ -575,6 +587,9 @@ pub fn buscar(texto: &str, cuantos: usize) -> Vec<Hallado> {
                 return Vec::new();
             }
             let e = d.entrada(i);
+            if !pasa(d.nombre(&e), e.marcas & CARPETA != 0) {
+                continue;
+            }
             let Some(p) = coincide(d.nombre(&e), &palabras) else {
                 continue;
             };
@@ -632,6 +647,9 @@ pub fn buscar(texto: &str, cuantos: usize) -> Vec<Hallado> {
             continue;
         }
         let nombre = ruta.rsplit('\\').next().unwrap_or(&ruta).to_string();
+        if !pasa(nombre.as_bytes(), carpeta) {
+            continue;
+        }
         if let Some(p) = coincide(nombre.as_bytes(), &palabras) {
             let largo = nombre.len().min(u16::MAX as usize) as u16;
             let hondo = ruta.matches('\\').count().min(255) as u8;
@@ -785,7 +803,7 @@ mod tests {
         }
         for t in ["informe", "cargo.toml", "zz", "foto 2024"] {
             let i = Instant::now();
-            let v = buscar(t, 8);
+            let v = buscar(t, 8, None);
             println!("{t}: {} en {:?}", v.len(), i.elapsed());
         }
     }
