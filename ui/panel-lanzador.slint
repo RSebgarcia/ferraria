@@ -22,6 +22,12 @@ export struct FilaLanzador {
     app: bool,
     favorita: bool,
     cuenta: bool,
+    // Las secciones de lo buscado (CAE-127): el titulo va arriba de la fila, y `mas` es "Show N more".
+    // `pos` es cuanto hay debajo de ella (la lista va de abajo hacia arriba) y `alto`, lo que mide con su titulo
+    seccion: string,
+    mas: bool,
+    pos: length,
+    alto: length,
 }
 
 // Lo de una app: un archivo reciente (CAE-94) o una accion (CAE-95). `detalle` de una accion es lo que hace, entero
@@ -324,111 +330,129 @@ component Fila inherits Rectangle {
     callback ocultar();
     callback derecho();
     property <bool> con-botones: datos.app && (elegida || toque.has-hover || b1.encima || b2.encima);
-    height: 56px;
-    border-radius: 25px;
-    border-top-right-radius: con-ficha ? 0px : 25px;
-    border-bottom-right-radius: con-ficha ? 0px : 25px;
-    background: con-ficha ? TintaMini.contenedor : elegida ? TintaMini.realce : TintaMini.texto.transparentize(toque.has-hover ? 0.94 : 1);
-    animate background { duration: con-ficha ? 0ms : 150ms; }
+    // Lo que ocupa el titulo de su seccion, arriba
+    property <length> arriba: datos.seccion != "" ? 26px : 0px;
+    height: datos.alto;
     accessible-role: list-item;
     accessible-label: datos.titulo;
-    toque := TouchArea {
-        mouse-cursor: pointer;
-        pointer-event(e) => {
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                root.derecho();
+    if datos.seccion != "": Text {
+        x: 20px;
+        y: 4px;
+        height: 20px;
+        text: datos.seccion;
+        font-size: 12px;
+        font-weight: 600;
+        color: TintaMini.texto-suave;
+        vertical-alignment: center;
+    }
+    cuerpo := Rectangle {
+        y: root.arriba;
+        width: parent.width;
+        height: parent.height - root.arriba;
+        border-radius: 25px;
+        border-top-right-radius: con-ficha ? 0px : 25px;
+        border-bottom-right-radius: con-ficha ? 0px : 25px;
+        background: con-ficha ? TintaMini.contenedor : elegida ? TintaMini.realce : TintaMini.texto.transparentize(toque.has-hover ? 0.94 : 1);
+        animate background { duration: con-ficha ? 0ms : 150ms; }
+        toque := TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                    root.derecho();
+                }
+            }
+            clicked => {
+                root.clic();
             }
         }
-        clicked => {
-            root.clic();
-        }
-    }
-    if datos.tipo == 0: Rectangle {
-        x: 14px;
-        width: 36px;
-        height: 36px;
-        border-radius: 18px;
-        background: elegida ? TintaMini.primario : TintaMini.contenedor-alto;
-        Simbolo {
-            text: datos.icono;
-            font-size: 21px;
-            lleno: true;
-            color: elegida ? TintaMini.sobre-primario : TintaMini.primario;
-        }
-    }
-    if datos.tipo == 1 || datos.tipo == 2: Icono {
-        x: 14px + (36px - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        source: datos.imagen;
-    }
-    if datos.tipo == 3: Rectangle {
-        x: 14px;
-        width: 36px;
-        height: 36px;
-        // El elegido es un circulo con un anillo
-        if datos.activa: Rectangle {
-            x: -4px;
-            y: -4px;
-            width: 44px;
-            height: 44px;
-            border-radius: 22px;
-            border-width: 2px;
-            border-color: TintaMini.primario;
-        }
-        Rectangle {
+        if datos.tipo == 0: Rectangle {
+            x: 14px;
             width: 36px;
             height: 36px;
-            border-radius: datos.activa ? 18px : 12px;
-            clip: true;
-            Rectangle { x: 0px; y: 0px; width: 18px; height: 18px; background: datos.c1; }
-            Rectangle { x: 18px; y: 0px; width: 18px; height: 18px; background: datos.c2; }
-            Rectangle { x: 0px; y: 18px; width: 18px; height: 18px; background: datos.c3; }
-            Rectangle { x: 18px; y: 18px; width: 18px; height: 18px; background: datos.c4; }
+            border-radius: 18px;
+            background: elegida ? TintaMini.primario : TintaMini.contenedor-alto;
+            Simbolo {
+                text: datos.icono;
+                font-size: 21px;
+                // La flecha de "Show N more" no esta entre los llenos
+                lleno: !datos.mas;
+                color: elegida ? TintaMini.sobre-primario : TintaMini.primario;
+            }
         }
-        // Uno solo es un color copiado: que uno muy oscuro no se pierda
-        if datos.c1 == datos.c2 && datos.c1 == datos.c3 && datos.c1 == datos.c4: Rectangle {
-            border-radius: 12px;
-            border-width: 1px;
-            border-color: TintaMini.contorno;
+        if datos.tipo == 1 || datos.tipo == 2: Icono {
+            x: 14px + (36px - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: datos.imagen;
         }
-    }
-    Linea {
-        x: 64px;
-        y: datos.cuenta ? 6px : 9px;
-        width: parent.width - 78px - (con-botones ? 74px : 0px);
-        height: datos.cuenta ? 24px : 20px;
-        text: datos.titulo;
-        font-family: datos.cuenta ? "Rubik" : "Google Sans Flex";
-        font-size: datos.cuenta ? 18px : 14.5px;
-        font-weight: datos.cuenta ? 600 : 500;
-        color: elegida ? TintaMini.sobre-realce : TintaMini.texto;
-    }
-    Linea {
-        x: 64px;
-        y: 30px;
-        width: parent.width - 78px - (con-botones ? 74px : 0px);
-        height: 17px;
-        text: datos.detalle;
-        font-size: 12px;
-        color: TintaMini.texto-suave;
-    }
-    b1 := BotonFila {
-        visible: con-botones || (datos.app && datos.favorita);
-        x: parent.width - (con-botones ? 80px : 46px);
-        icono: "\u{f09a}";  // star
-        nombre: datos.favorita ? "Unpin" : "Pin";
-        activo: datos.favorita;
-        clic => {
-            root.favorita();
+        if datos.tipo == 3: Rectangle {
+            x: 14px;
+            width: 36px;
+            height: 36px;
+            // El elegido es un circulo con un anillo
+            if datos.activa: Rectangle {
+                x: -4px;
+                y: -4px;
+                width: 44px;
+                height: 44px;
+                border-radius: 22px;
+                border-width: 2px;
+                border-color: TintaMini.primario;
+            }
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: datos.activa ? 18px : 12px;
+                clip: true;
+                Rectangle { x: 0px; y: 0px; width: 18px; height: 18px; background: datos.c1; }
+                Rectangle { x: 18px; y: 0px; width: 18px; height: 18px; background: datos.c2; }
+                Rectangle { x: 0px; y: 18px; width: 18px; height: 18px; background: datos.c3; }
+                Rectangle { x: 18px; y: 18px; width: 18px; height: 18px; background: datos.c4; }
+            }
+            // Uno solo es un color copiado: que uno muy oscuro no se pierda
+            if datos.c1 == datos.c2 && datos.c1 == datos.c3 && datos.c1 == datos.c4: Rectangle {
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: TintaMini.contorno;
+            }
         }
-    }
-    b2 := BotonFila {
-        visible: con-botones;
-        x: parent.width - 46px;
-        icono: "\u{e8f5}";  // visibility_off
-        nombre: "Hide from the launcher";
-        clic => {
-            root.ocultar();
+        Linea {
+            x: 64px;
+            y: datos.cuenta ? 6px : datos.mas ? 11px : 9px;
+            width: parent.width - 78px - (con-botones ? 74px : 0px);
+            height: datos.cuenta ? 24px : 20px;
+            text: datos.titulo;
+            font-family: datos.cuenta ? "Rubik" : "Google Sans Flex";
+            font-size: datos.cuenta ? 18px : 14.5px;
+            font-weight: datos.cuenta ? 600 : 500;
+            color: elegida ? TintaMini.sobre-realce : TintaMini.texto;
+        }
+        Linea {
+            x: 64px;
+            y: 30px;
+            width: parent.width - 78px - (con-botones ? 74px : 0px);
+            height: 17px;
+            text: datos.detalle;
+            font-size: 12px;
+            color: TintaMini.texto-suave;
+        }
+        b1 := BotonFila {
+            visible: con-botones || (datos.app && datos.favorita);
+            x: parent.width - (con-botones ? 80px : 46px);
+            icono: "\u{f09a}";  // star
+            nombre: datos.favorita ? "Unpin" : "Pin";
+            activo: datos.favorita;
+            clic => {
+                root.favorita();
+            }
+        }
+        b2 := BotonFila {
+            visible: con-botones;
+            x: parent.width - 46px;
+            icono: "\u{e8f5}";  // visibility_off
+            nombre: "Hide from the launcher";
+            clic => {
+                root.ocultar();
+            }
         }
     }
 }
@@ -500,6 +524,8 @@ export component PanelLanzador inherits Window {
     // Lo que dice cuando no hay nada para mostrar
     in property <string> vacio;
     in property <[FilaLanzador]> filas;
+    // Lo que miden todas las filas juntas, con sus titulos (CAE-127)
+    in property <length> largo;
     in property <[FondoLanzador]> fondos;
     in-out property <int> elegido;
     out property <string> consulta: entrada.text;
@@ -541,7 +567,7 @@ export component PanelLanzador inherits Window {
     public function abrir-ficha(i: int, con-teclado: bool) {
         ficha-de = i;
         ficha-elegida = con-teclado ? 0 : -1;
-        ficha-y = lista.alto-fila(i) + lista.content-y;
+        ficha-y = lista.alto-fila(i) + lista.content-y + (filas[i].seccion != "" ? 26px : 0px);
         ficha = true;
     }
 
@@ -572,8 +598,8 @@ export component PanelLanzador inherits Window {
     public function ver-elegido() {
         if (lista.alto-fila(elegido) + lista.content-y < 0px) {
             lista.content-y = -lista.alto-fila(elegido);
-        } else if (lista.alto-fila(elegido) + 56px + lista.content-y > lista.height) {
-            lista.content-y = lista.height - 56px - lista.alto-fila(elegido);
+        } else if (lista.alto-fila(elegido) + filas[elegido].alto + lista.content-y > lista.height) {
+            lista.content-y = lista.height - filas[elegido].alto - lista.alto-fila(elegido);
         }
     }
     function mover(d: int) {
@@ -794,7 +820,7 @@ export component PanelLanzador inherits Window {
 
         lista := Flickable {
             pure function alto-fila(i: int) -> length {
-                return self.content-height - (i + 1) * 58px + 2px;
+                return self.content-height - root.filas[i].pos - root.filas[i].alto;
             }
             // Al correrse la lista, la hoja quedaria unida a otra app
             changed content-y => {
@@ -807,7 +833,7 @@ export component PanelLanzador inherits Window {
             width: 612px;
             height: 380px;
             content-width: self.width;
-            content-height: max(self.height, root.filas.length * 58px - 2px);
+            content-height: max(self.height, root.largo);
             for f[i] in root.filas: Fila {
                 x: 0px;
                 y: lista.alto-fila(i);
