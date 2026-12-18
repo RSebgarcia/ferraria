@@ -224,6 +224,8 @@ pub fn numero(v: f64) -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Filtro {
     Apps,
+    /// Los juegos de Steam
+    Juegos,
     Carpetas,
     Extensiones(Vec<String>),
 }
@@ -262,6 +264,7 @@ pub fn filtro(t: &str) -> (Option<Filtro>, String) {
             {
                 filtro = Some(match w.as_str() {
                     "app" | "apps" | "programa" => Filtro::Apps,
+                    "game" | "games" | "juego" | "juegos" | "steam" => Filtro::Juegos,
                     "folder" | "folders" | "dir" | "carpeta" | "carpetas" => Filtro::Carpetas,
                     _ => Filtro::Extensiones(
                         (GRUPOS.iter().find(|(n, _)| n.contains(&w.as_str()))).map_or_else(
@@ -332,6 +335,7 @@ mod tests {
         let f = |t| filtro(t);
         assert_eq!(f("ventas"), (None, "ventas".into()));
         assert_eq!(f("/app reap"), (Some(Filtro::Apps), "reap".into()));
+        assert_eq!(f("/games"), (Some(Filtro::Juegos), "".into()));
         assert_eq!(f("reap /folder"), (Some(Filtro::Carpetas), "reap".into()));
         assert_eq!(
             f("/PDF ventas e:"),

@@ -22,6 +22,7 @@ mod estado;
 mod fondos;
 mod glazewm;
 mod inicio;
+mod juegos;
 mod lanzador;
 mod letras;
 mod medios;

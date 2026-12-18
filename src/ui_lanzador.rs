@@ -10,6 +10,7 @@ use crate::emojis;
 use crate::estado;
 use crate::fondos::{self, Fondo};
 use crate::inicio;
+use crate::juegos::{self, Juego};
 use crate::lanzador::{self, entender, normal, puntaje, Modo};
 use crate::monitores::{self, Monitor};
 use crate::portapapeles::{self, Copiado};
@@ -66,6 +67,7 @@ const TAL_CUAL: f32 = 400.0;
 enum Seccion {
     Ventanas,
     Apps,
+    Juegos,
     Archivos,
     Carpetas,
 }
@@ -75,6 +77,7 @@ impl Seccion {
         match self {
             Seccion::Ventanas => "Open windows",
             Seccion::Apps => "Apps",
+            Seccion::Juegos => "Games",
             Seccion::Archivos => "Files",
             Seccion::Carpetas => "Folders",
         }
@@ -84,7 +87,7 @@ impl Seccion {
     fn tope(self) -> usize {
         match self {
             Seccion::Apps | Seccion::Archivos => 4,
-            Seccion::Ventanas | Seccion::Carpetas => 3,
+            Seccion::Ventanas | Seccion::Juegos | Seccion::Carpetas => 3,
         }
     }
 }
@@ -161,6 +164,8 @@ enum Accion {
     App(String),
     /// "Show N more": muestra toda la seccion (CAE-127)
     Mas(Seccion),
+    /// Un juego: lo que se abre y sus parametros (CAE-127)
+    AbrirJuego(String, String),
     /// Un archivo o una carpeta de los discos (CAE-81)
     Archivo(String),
     Ventana(isize),
@@ -262,6 +267,8 @@ struct Lanzador {
     acciones: RefCell<Vec<Accion>>,
     recuerdo: RefCell<estado::Lanzador>,
     apps: RefCell<Vec<(inicio::App, Image)>>,
+    /// Los juegos instalados de Steam (CAE-127)
+    juegos: RefCell<Vec<(Juego, Image)>>,
     apps_leidas: Cell<Option<Instant>>,
     /// Las de la franja de arriba, en orden (CAE-114)
     fijadas: RefCell<Vec<String>>,
@@ -486,7 +493,22 @@ impl Lanzador {
                     (a, i)
                 })
                 .collect();
+            let juegos: Vec<_> = juegos::instalados()
+                .into_iter()
+                .map(|j| {
+                    let i = match (&j.foto, &j.icono_de) {
+                        (Some(f), _) => imagen_de(f, lado),
+                        (None, Some(p)) => icono_de(&p.to_string_lossy(), lado),
+                        _ => None,
+                    };
+                    (j, i)
+                })
+                .collect();
             con_el_lanzador(move |l| {
+                *l.juegos.borrow_mut() = juegos
+                    .into_iter()
+                    .map(|(j, i)| (j, i.map(Image::from_rgba8).unwrap_or_default()))
+                    .collect();
                 *l.apps.borrow_mut() = v
                     .into_iter()
                     .map(|(a, i)| (a, i.map(Image::from_rgba8).unwrap_or_default()))
@@ -646,6 +668,7 @@ impl Lanzador {
             }
         }
         let solo_apps = filtro == Some(lanzador::Filtro::Apps);
+        let solo_juegos = filtro == Some(lanzador::Filtro::Juegos);
         let mut ventanas = if filtro.is_none() && !t.is_empty() {
             self.ventanas_para(&t)
         } else {
@@ -656,22 +679,43 @@ impl Lanzador {
         } else {
             Vec::new()
         };
-        let (archivos, carpetas, aviso) = if solo_apps {
+        let mut juegos = if filtro.is_none() || solo_juegos {
+            self.juegos_para(&t, &apps)
+        } else {
+            Vec::new()
+        };
+        let (archivos, carpetas, aviso) = if solo_apps || solo_juegos {
             Default::default()
         } else {
             self.de_archivos(&normal(texto), filtro.is_some())
         };
         // Si algo tiene lo escrito tal cual (los archivos siempre), lo que solo tiene sus letras sueltas sobra
         let tal_cual = |v: &[(f32, FilaLanzador, Accion)]| v.iter().any(|(p, _, _)| *p >= TAL_CUAL);
-        if tal_cual(&apps) || tal_cual(&ventanas) || !archivos.is_empty() || !carpetas.is_empty() {
+        if tal_cual(&apps)
+            || tal_cual(&ventanas)
+            || tal_cual(&juegos)
+            || !archivos.is_empty()
+            || !carpetas.is_empty()
+        {
             apps.retain(|(p, _, _)| *p >= TAL_CUAL);
             ventanas.retain(|(p, _, _)| *p >= TAL_CUAL);
+            juegos.retain(|(p, _, _)| *p >= TAL_CUAL);
         }
         let ventanas: Filas = ventanas.into_iter().map(|(_, f, a)| (f, a)).collect();
         // Lo mejor va primero, solo: una app que tiene lo escrito; si no, una ventana; si no, lo que haya
-        let fuerte = apps.first().is_some_and(|(p, _, _)| *p >= 600.0);
-        let mejor = if fuerte || (ventanas.is_empty() && !apps.is_empty()) {
-            Some(Seccion::Apps)
+        let punta = |v: &[(f32, FilaLanzador, Accion)]| v.first().map_or(0.0, |(p, _, _)| *p);
+        let fuerte = punta(&apps).max(punta(&juegos)) >= 600.0;
+        // Entre una app y un juego, el que mejor coincide
+        let app_o_juego = if punta(&juegos) > punta(&apps) {
+            Seccion::Juegos
+        } else {
+            Seccion::Apps
+        };
+        // Con un filtro todo es de un tipo: va entero, sin uno destacado
+        let mejor = if filtro.is_some() {
+            None
+        } else if fuerte || (ventanas.is_empty() && !(apps.is_empty() && juegos.is_empty())) {
+            Some(app_o_juego)
         } else if !ventanas.is_empty() {
             Some(Seccion::Ventanas)
         } else if !archivos.is_empty() {
@@ -682,9 +726,11 @@ impl Lanzador {
             None
         };
         let apps: Filas = apps.into_iter().map(|(_, f, a)| (f, a)).collect();
+        let juegos: Filas = juegos.into_iter().map(|(_, f, a)| (f, a)).collect();
         let mut secciones = [
             (Seccion::Ventanas, ventanas),
             (Seccion::Apps, apps),
+            (Seccion::Juegos, juegos),
             (Seccion::Archivos, archivos),
             (Seccion::Carpetas, carpetas),
         ];
@@ -698,7 +744,7 @@ impl Lanzador {
             if filas.is_empty() {
                 continue;
             }
-            let todas = desplegadas.contains(&s) || filas.len() <= s.tope() + 1;
+            let todas = filtro.is_some() || desplegadas.contains(&s) || filas.len() <= s.tope() + 1;
             let quedan = filas.len().saturating_sub(s.tope());
             let desde = v.len();
             v.extend(
@@ -717,6 +763,29 @@ impl Lanzador {
             }
         }
         v.extend(aviso);
+        v
+    }
+
+    /// Los juegos de Steam que tienen lo escrito, del que mejor coincide; los que ya estan como app, no (CAE-127).
+    fn juegos_para(
+        &self,
+        t: &str,
+        apps: &[(f32, FilaLanzador, Accion)],
+    ) -> Vec<(f32, FilaLanzador, Accion)> {
+        let ya: Vec<String> = apps.iter().map(|(_, f, _)| normal(&f.titulo)).collect();
+        let mut v: Vec<_> = (self.juegos.borrow().iter())
+            .map(|(j, i)| (puntaje(&j.nombre, t), j, i))
+            .filter(|(p, j, _)| *p > 0.0 && !ya.contains(&normal(&j.nombre)))
+            .map(|(p, j, i)| {
+                let mut f = simbolo("\u{e5c3}", &j.nombre, &format!("{} game", j.de));
+                if i.size().width > 0 {
+                    f.tipo = 1;
+                    f.imagen = i.clone();
+                }
+                (p, f, Accion::AbrirJuego(j.abre.clone(), j.args.clone()))
+            })
+            .collect();
+        v.sort_by(|a, b| b.0.total_cmp(&a.0));
         v
     }
 
@@ -1226,6 +1295,10 @@ impl Lanzador {
             Accion::App(id) => {
                 self.abrir_app(id);
             }
+            Accion::AbrirJuego(abre, args) => {
+                sistema::abrir_con(&abre, &args);
+                self.cerrar(false);
+            }
             Accion::Archivo(ruta) => {
                 sistema::abrir(&ruta);
                 self.cerrar(false);
@@ -1568,6 +1641,15 @@ fn mudar(v: &mut Vec<String>, de: &str, a: &str) {
 }
 
 /// El icono que el Explorador le pone a ese archivo.
+/// Una foto del disco, de `lado` px.
+fn imagen_de(ruta: &std::path::Path, lado: u32) -> Option<Pixeles> {
+    let i = image::open(ruta).ok()?;
+    let i = i
+        .resize_exact(lado, lado, image::imageops::FilterType::Triangle)
+        .into_rgba8();
+    Some(Pixeles::clone_from_slice(i.as_raw(), lado, lado))
+}
+
 fn icono_de(ruta: &str, lado: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     let i: IShellItem = unsafe { SHCreateItemFromParsingName(&HSTRING::from(ruta), None) }.ok()?;
     apps::imagen(&i, lado)
@@ -1692,6 +1774,7 @@ pub fn armar(
         acciones: RefCell::default(),
         recuerdo: RefCell::default(),
         apps: RefCell::default(),
+        juegos: RefCell::default(),
         apps_leidas: Cell::new(None),
         fijadas: RefCell::default(),
         archivos: RefCell::default(),
