@@ -18,17 +18,21 @@ pub struct App {
 
 /// Todas, por orden alfabetico. Tarda: va en un hilo aparte, con COM iniciado.
 pub fn lista() -> Vec<App> {
-    let mut v = leer().unwrap_or_default();
+    let mut v: Vec<App> = (de_carpeta("shell:AppsFolder").unwrap_or_default())
+        .into_iter()
+        .filter(|(nombre, id)| !sobra(nombre, id))
+        .map(|(nombre, id)| App { id, nombre })
+        .collect();
     v.sort_by_cached_key(|a| crate::lanzador::normal(&a.nombre));
     v.dedup_by(|a, b| a.id == b.id);
     v
 }
 
-fn leer() -> windows::core::Result<Vec<App>> {
+/// Lo que hay en una carpeta de Windows: (nombre, como la conoce la carpeta).
+pub fn de_carpeta(ruta: &str) -> windows::core::Result<Vec<(String, String)>> {
     let mut v = Vec::new();
     unsafe {
-        let carpeta: IShellItem =
-            SHCreateItemFromParsingName(&HSTRING::from("shell:AppsFolder"), None)?;
+        let carpeta: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(ruta), None)?;
         let todos: IEnumShellItems = carpeta.BindToHandler(None, &BHID_EnumItems)?;
         loop {
             let mut i = [None];
@@ -43,9 +47,7 @@ fn leer() -> windows::core::Result<Vec<App>> {
             ) else {
                 continue;
             };
-            if !sobra(&nombre, &id) {
-                v.push(App { id, nombre });
-            }
+            v.push((nombre, id));
         }
     }
     Ok(v)

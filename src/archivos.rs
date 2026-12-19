@@ -560,7 +560,7 @@ pub fn buscar(texto: &str, cuantos: usize, filtro: Option<&Filtro>) -> Vec<Halla
         return Vec::new();
     }
     let pasa = |nombre: &[u8], carpeta: bool| match filtro {
-        None | Some(Filtro::Apps) | Some(Filtro::Juegos) => true,
+        None | Some(Filtro::Apps | Filtro::Juegos | Filtro::Ajustes) => true,
         Some(Filtro::Carpetas) => carpeta,
         Some(Filtro::Extensiones(e)) => {
             !carpeta
