@@ -69,6 +69,7 @@ pub fn juegos() -> Vec<Juego> {
         .flat_map(|d| d.flatten())
         .filter(|f| f.file_name().to_string_lossy().starts_with("appmanifest_"))
         .filter_map(|f| {
+            let comun = f.path().parent()?.join("common");
             let ficha = std::fs::read_to_string(f.path()).ok()?;
             let id = valores(&ficha, "appid").next()?;
             let nombre = valores(&ficha, "name").next()?;
@@ -77,6 +78,8 @@ pub fn juegos() -> Vec<Juego> {
                 foto: icono(&cache.join(&id)),
                 abre: format!("steam://rungameid/{id}"),
                 args: String::new(),
+                carpeta: comun.join(valores(&ficha, "installdir").next().unwrap_or_default()),
+                estado: valores(&ficha, "StateFlags").next().unwrap_or_default(),
                 de: "Steam",
                 icono_de: None,
                 nombre,

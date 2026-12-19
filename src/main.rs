@@ -182,6 +182,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         if let Err(e) = glaze.preparar().and_then(|_| glaze.abrir()) {
             aviso = Some(aviso.map_or(e.clone(), |a| format!("{a}; {e}")));
         }
+        let glaze = glaze.clone();
+        std::thread::spawn(move || glaze.soltar_juegos());
     }
     let modo = glaze.modo();
     // Si GlazeWM contesta (CAE-52): el logo abre el panel del modo y los espacios son los suyos
@@ -690,7 +692,12 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     let lanzador = ui_lanzador::armar(&mons_p, &cfg_p, traer)?;
     // Los archivos de los discos, para el lanzador (CAE-81)
     archivos::arrancar();
-    atajos::arrancar();
+    let (de_atajos, con_glaze) = (glaze.clone(), cfg.glazewm.abrir);
+    atajos::arrancar(move |jugando| {
+        if con_glaze {
+            de_atajos.jugando(jugando);
+        }
+    });
     if cfg.lanzador.tecla_win {
         tecla_win::arrancar(mons.clone());
     }

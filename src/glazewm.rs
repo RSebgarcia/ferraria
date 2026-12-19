@@ -4,7 +4,7 @@
 //! El modo de las ventanas nuevas es `initial_state` en la configuracion de GlazeWM; las que ya
 //! estan abiertas se convierten una por una con su linea de comandos.
 
-use crate::ventanas;
+use crate::{juegos, ventanas};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::os::windows::process::CommandExt;
@@ -19,6 +19,8 @@ const SIN_CONSOLA: u32 = 0x0800_0000;
 
 /// La configuracion de GlazeWM que trae Ferraria.
 const CONFIG: &str = include_str!("../glazewm.yaml");
+/// El modo de GlazeWM sin ningun atajo, para que jugando las teclas sean del juego.
+const MODO_JUEGO: &str = "ferraria-juego";
 
 pub struct GlazeWm {
     pub cli: String,
@@ -76,6 +78,42 @@ impl GlazeWm {
             Ok(())
         } else {
             Err(format!("no pude abrir GlazeWM (error {})", r as isize))
+        }
+    }
+
+    /// Con un juego adelante, GlazeWM no se queda con ninguna tecla (CAE-128).
+    pub fn jugando(&self, si: bool) {
+        let orden = if si {
+            "wm-enable-binding-mode"
+        } else {
+            "wm-disable-binding-mode"
+        };
+        self.ordenar(&[orden, "--name", MODO_JUEGO]);
+    }
+
+    /// Le dice a GlazeWM que no toque las ventanas de los juegos (CAE-128): en pantalla completa exclusiva, si las
+    /// acomoda, el juego se minimiza y no se deja abrir. Se fija cada tanto por si hay uno nuevo. Bloquea: va en su
+    /// propio hilo.
+    pub fn soltar_juegos(&self) {
+        let mut antes = Vec::new();
+        loop {
+            let juegos = juegos::instalados();
+            let ahora: Vec<_> = (juegos.iter())
+                .map(|j| (j.carpeta.clone(), j.estado.clone()))
+                .collect();
+            // Recorrer las carpetas cuesta: solo si cambio algo
+            if ahora != antes {
+                antes = ahora;
+                let nuevo = std::fs::read_to_string(&self.config)
+                    .ok()
+                    .and_then(|t| con_juegos(&t, &juegos::programas(&juegos)));
+                if nuevo.is_some_and(|n| std::fs::write(&self.config, n).is_ok()) && abierto() {
+                    self.ordenar(&["wm-reload-config"]);
+                    // Si ya se estaba jugando, recien ahora existe el modo
+                    self.jugando(juegos::adelante());
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_secs(300));
         }
     }
 
@@ -243,6 +281,49 @@ fn sin_margenes_viejos(texto: &str) -> Option<String> {
         .then(|| texto.replace(&viejos, &nuevos))
 }
 
+/// La configuracion con la regla de los juegos al dia, en la lista de lo que GlazeWM ignora. None = ya estaba igual,
+/// no hay juegos o no esta esa lista.
+fn con_juegos(texto: &str, programas: &[String]) -> Option<String> {
+    const MARCA: &str = "# Juegos: lo escribe Ferraria (CAE-128)";
+    if programas.is_empty() {
+        return None;
+    }
+    let fin = if texto.contains("\r\n") { "\r\n" } else { "\n" };
+    let nombres: Vec<String> = programas.iter().map(|p| literal(p)).collect();
+    let regla = format!(
+        "      - window_process: {{ regex: '^({})$' }} {MARCA}{fin}",
+        nombres.join("|")
+    );
+    let sin: String = texto
+        .split_inclusive('\n')
+        .filter(|l| !l.contains(MARCA))
+        .collect();
+    let lista = format!("  - commands: ['ignore']{fin}    match:{fin}");
+    let en = sin.find(&lista)? + lista.len();
+    let mut nuevo = format!("{}{regla}{}", &sin[..en], &sin[en..]);
+    // Y el modo sin atajos que se prende jugando
+    let modos = format!("{fin}binding_modes:{fin}");
+    if let Some(en) = nuevo.find(&modos).map(|p| p + modos.len()) {
+        let modo = format!("  - name: '{MODO_JUEGO}' {MARCA}{fin}    keybindings: [] {MARCA}{fin}");
+        nuevo.insert_str(en, &modo);
+    }
+    (nuevo != texto).then_some(nuevo)
+}
+
+/// El texto tal cual para una expresion regular, adentro de comillas simples de YAML.
+fn literal(t: &str) -> String {
+    let mut s = String::new();
+    for c in t.chars() {
+        if c == '\'' {
+            s.push('\'');
+        } else if r"\.+*?()|[]{}^$".contains(c) {
+            s.push('\\');
+        }
+        s.push(c);
+    }
+    s
+}
+
 /// Donde esta el valor de `initial_state: 'tiling'` (sin las comillas) y cual es.
 fn buscar_modo(texto: &str) -> Option<(std::ops::Range<usize>, &str)> {
     let clave = "initial_state:";
@@ -358,6 +439,25 @@ mod pruebas {
         assert!(nuevo.contains("    left: '10px'\r\n") && !nuevo.contains("20px"));
         assert!(super::sin_margenes_viejos(&viejo.replace("60px", "70px")).is_none());
         assert!(super::sin_margenes_viejos(super::CONFIG).is_none());
+    }
+
+    #[test]
+    fn la_regla_de_los_juegos_no_se_repite() {
+        let p = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let uno = con_juegos(CONFIG, &p(&["bg3", "Don't (x64)"])).unwrap();
+        assert!(uno.contains(r"regex: '^(bg3|Don''t \(x64\))$' }"));
+        assert!(con_juegos(&uno, &p(&["bg3", "Don't (x64)"])).is_none());
+        let dos = con_juegos(&uno, &p(&["PEAK"])).unwrap();
+        assert!(dos.contains("'^(PEAK)$'") && !dos.contains("bg3"));
+        assert_eq!(dos.lines().count(), CONFIG.lines().count() + 3);
+        assert!(con_juegos(CONFIG, &[]).is_none());
+        assert!(con_juegos("gaps:", &p(&["PEAK"])).is_none());
+    }
+
+    #[test]
+    #[ignore = "mira los juegos de esta PC"]
+    fn los_de_esta_pc() {
+        println!("{}", juegos::programas(&juegos::instalados()).join("\n"));
     }
 
     #[test]

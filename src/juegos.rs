@@ -1,7 +1,7 @@
 //! Los juegos instalados, para el lanzador (CAE-127): los de Steam y los del Riot Client, que no dejan acceso
 //! directo en el menu Inicio.
 
-use crate::steam;
+use crate::{apps, steam, ventanas};
 use std::path::{Path, PathBuf};
 
 pub struct Juego {
@@ -11,6 +11,9 @@ pub struct Juego {
     /// Lo que se abre, y con que parametros
     pub abre: String,
     pub args: String,
+    /// Donde esta instalado, y como va la instalacion segun Steam: cambia al terminar de bajarse
+    pub carpeta: PathBuf,
+    pub estado: String,
     /// Una foto para el icono, o el programa del que sacarlo
     pub foto: Option<PathBuf>,
     pub icono_de: Option<PathBuf>,
@@ -48,11 +51,80 @@ fn riot() -> Vec<Juego> {
                 de: "Riot",
                 abre: cliente.to_string_lossy().into_owned(),
                 args: format!("--launch-product={producto} --launch-patchline=live"),
+                carpeta: c.path(),
+                estado: String::new(),
                 foto: None,
             });
         }
     }
     v
+}
+
+/// Si la ventana de adelante es de un juego, por la carpeta de su programa (CAE-128).
+pub fn adelante() -> bool {
+    apps::ruta_del_exe(ventanas::activa() as _).is_some_and(|r| es_de_juego(&r))
+}
+
+fn es_de_juego(exe: &str) -> bool {
+    let r = exe.to_lowercase().replace('/', "\\");
+    let nombre = r.rsplit('\\').next().unwrap_or_default();
+    (r.contains(r"\steamapps\common\") || r.contains(r"\riot games\"))
+        && !r.contains(r"\wallpaper_engine\")
+        && !nombre.contains("launcher")
+}
+
+/// Lo que viene con los juegos y no es el juego. dotnet (con el que corre tModLoader) lo usan otros programas.
+const NO_SON: [&str; 14] = [
+    "crash",
+    "launcher",
+    "redist",
+    "setup",
+    "install",
+    "helper",
+    "handler",
+    "subprocess",
+    "clientux",
+    "runtime",
+    "dotnet",
+    "ffmpeg",
+    "createdump",
+    "busybox",
+];
+
+/// Los nombres de los programas de esos juegos, sin el .exe (CAE-128). Recorre sus carpetas: va en un hilo aparte.
+pub fn programas(juegos: &[Juego]) -> Vec<String> {
+    let mut v = Vec::new();
+    for j in juegos {
+        // Sin carpeta propia seria la de todos
+        if j.carpeta.file_name().is_some_and(|n| n != "common") {
+            juntar(&j.carpeta, 0, &mut v);
+        }
+    }
+    v.sort();
+    v.dedup();
+    v
+}
+
+fn juntar(carpeta: &Path, hondo: u32, v: &mut Vec<String>) {
+    for f in std::fs::read_dir(carpeta).into_iter().flatten().flatten() {
+        let Ok(tipo) = f.file_type() else { continue };
+        let ruta = f.path();
+        if tipo.is_dir() {
+            // El mas hondo es el de Unreal: Juego/Juego/Binaries/Win64
+            if hondo < 4 {
+                juntar(&ruta, hondo + 1, v);
+            }
+        } else if ruta
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+        {
+            let nombre = ruta.file_stem().unwrap_or_default().to_string_lossy();
+            let chico = nombre.to_lowercase();
+            if !NO_SON.iter().any(|n| chico.contains(n)) {
+                v.push(nombre.into_owned());
+            }
+        }
+    }
 }
 
 /// El programa principal de esa carpeta, para su icono: no el que reporta errores ni el de la interfaz.
@@ -75,4 +147,25 @@ fn programa(carpeta: &Path) -> Option<PathBuf> {
         .collect();
     v.sort();
     v.into_iter().next()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reconoce_un_juego_por_su_carpeta() {
+        let s = r"E:\SteamLibrary\steamapps\common\";
+        assert!(es_de_juego(&format!(r"{s}Baldurs Gate 3\bin\bg3.exe")));
+        assert!(es_de_juego(
+            r"E:\Riot Games\League of Legends\Game\League of Legends.exe"
+        ));
+        assert!(!es_de_juego(&format!(
+            r"{s}Baldurs Gate 3\Launcher\LariLauncher.exe"
+        )));
+        assert!(!es_de_juego(&format!(
+            r"{s}wallpaper_engine\wallpaper64.exe"
+        )));
+        assert!(!es_de_juego(r"C:\Windows\explorer.exe"));
+    }
 }
