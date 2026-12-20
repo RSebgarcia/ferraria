@@ -21,6 +21,8 @@ El instalador, `Ferraria-Setup.exe`, está en [Releases](https://github.com/RSeb
 carpeta del usuario, sin permisos de administrador. No está firmado: la primera vez Windows avisa, y se sigue por
 "Más información", "Ejecutar de todas formas".
 
+Si ya había una Ferraria compilada abierta desde otra carpeta, ofrece pasar sus ajustes, notas y pendientes.
+
 Cada unas horas Ferraria mira si hay una versión nueva, la baja y comprueba su huella. Empieza a usarse la próxima vez
 que se abre (o desde Win+Alt+S, About). Los ajustes no se tocan, y si la nueva no arranca vuelve la anterior.
 

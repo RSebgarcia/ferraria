@@ -50,6 +50,9 @@ es.BorrarAjustes=¿Querés borrar también tus ajustes, notas y pendientes de Fe
 en.SigueAbierta=Ferraria is still open and could not be closed. Close it and try again.
 es.SigueAbierta=Ferraria sigue abierta y no se pudo cerrar. Cerrala y probá de nuevo.
 
+en.Mudar=Ferraria is already running from another folder.%n%nSwitch to this version, keeping your settings, notes and to-do list? The other folder is not deleted.
+es.Mudar=Ferraria ya está abierta desde otra carpeta.%n%n¿Pasar a esta versión, con tus ajustes, notas y pendientes? La otra carpeta no se borra.
+
 [Tasks]
 Name: "iniciar"; Description: "{cm:AlIniciar}"
 
@@ -93,6 +96,18 @@ begin
   Result := '';
   if not Cerrar then
     Result := CustomMessage('SigueAbierta');
+end;
+
+procedure CurStepChanged(Paso: TSetupStep);
+var
+  Codigo: Integer;
+  Exe: String;
+begin
+  Exe := ExpandConstant('{app}\ferraria.exe');
+  if (Paso = ssPostInstall) and not WizardSilent then
+    if Exec(Exe, '--hay-otra', '', SW_HIDE, ewWaitUntilTerminated, Codigo) and (Codigo = 1) then
+      if MsgBox(CustomMessage('Mudar'), mbConfirmation, MB_YESNO) = IDYES then
+        Exec(Exe, '--mudar', '', SW_HIDE, ewWaitUntilTerminated, Codigo);
 end;
 
 procedure CurUninstallStepChanged(Paso: TUninstallStep);

@@ -12,7 +12,7 @@
 
 use crate::ajustes::{self, si, Opcion};
 use crate::reserva::al_explorador;
-use crate::{actualizar, estado, monitores, registro};
+use crate::{actualizar, estado, monitores, mudanza, registro};
 use std::mem::{size_of, zeroed};
 use std::ptr::null;
 use std::time::{Duration, Instant};
@@ -103,7 +103,7 @@ fn mostrar(v: &[HWND], si: bool) {
 }
 
 /// La deja como estaba antes de Ferraria, si fue Ferraria la que la escondio.
-fn devolver() {
+pub fn devolver() {
     if let Some(antes) = estado::leer().barra_de_windows {
         mostrar(&barras(), true);
         poner_modo(antes);
@@ -132,6 +132,12 @@ pub fn recado() -> bool {
         }
         Some(CERRAR) => {
             cerrar();
+            true
+        }
+        // Las dos del instalador: si hay una Ferraria de otra carpeta, y traer lo suyo (CAE-131)
+        Some("--hay-otra") => std::process::exit(mudanza::hay().into()),
+        Some("--mudar") => {
+            mudanza::mudar();
             true
         }
         Some(RESTAURAR) => {
