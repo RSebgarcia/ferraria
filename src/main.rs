@@ -1,6 +1,7 @@
 // Sin consola: es un programa residente.
 #![windows_subsystem = "windows"]
 
+mod actualizar;
 mod ajustes;
 mod apps;
 mod archivos;
@@ -100,6 +101,10 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     };
     registro::anotar_panicos();
+    // La version recien puesta no anduvo: se abre la de antes (CAE-131)
+    if actualizar::al_arrancar() {
+        return Ok(());
+    }
     let r = correr(pedido);
     registro::anotar(&match &r {
         Ok(()) => "cierre normal".to_string(),
@@ -686,6 +691,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     bordes::arrancar(mons_p.clone(), cfg_p.medidas);
     completa::arrancar(mons.clone());
     barra_windows::arrancar(pedido);
+    actualizar::arrancar();
     // El tablero (CAE-57)
     let tablero = ui_tablero::armar(&mons_p, &cfg_p)?;
     // El lanzador (CAE-58)

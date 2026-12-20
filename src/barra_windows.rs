@@ -12,7 +12,7 @@
 
 use crate::ajustes::{self, si, Opcion};
 use crate::reserva::al_explorador;
-use crate::{estado, monitores, registro};
+use crate::{actualizar, estado, monitores, registro};
 use std::mem::{size_of, zeroed};
 use std::ptr::null;
 use std::time::{Duration, Instant};
@@ -37,6 +37,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 const CUIDAR: &str = "--cuidar-barra";
+/// Lo usa el instalador: la cierra como corresponde y espera a que suelte el programa (CAE-131).
+const CERRAR: &str = "--cerrar";
 const RESTAURAR: &str = "--restaurar-barra";
 /// Cuanto tiene que llevar a la vista para tomarla: otro programa puede estar cerrandose.
 const A_LA_VISTA: Duration = Duration::from_secs(2);
@@ -128,6 +130,10 @@ pub fn recado() -> bool {
             }
             true
         }
+        Some(CERRAR) => {
+            cerrar();
+            true
+        }
         Some(RESTAURAR) => {
             restaurar();
             true
@@ -144,6 +150,8 @@ fn abrir(args: &[&str]) {
 
 /// Espera a que esa Ferraria termine. Si nadie lo pidio, la vuelve a abrir; si no, devuelve la barra.
 fn cuidar(pid: u32) {
+    // Mientras este tambien lo tenga, el instalador sabe que el programa sigue en uso
+    let _en_uso = unsafe { CreateEventW(null(), 0, 0, cierre().as_ptr()) };
     let desde = Instant::now();
     let mut codigo = 0;
     unsafe {
@@ -164,7 +172,9 @@ fn cuidar(pid: u32) {
     }
     let duro = desde.elapsed();
     let apagando = unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 };
-    if hay_que_reabrir(codigo, duro, apagando) {
+    // Recien actualizada se abre siempre: si vuelve a fallar, sola vuelve la version de antes (CAE-131)
+    let a_prueba = codigo != 0 && !apagando && actualizar::a_prueba();
+    if a_prueba || hay_que_reabrir(codigo, duro, apagando) {
         std::thread::sleep(RESPIRO);
         if !hay_otra() {
             registro::anotar(&format!(
@@ -181,6 +191,34 @@ fn cuidar(pid: u32) {
         ));
     }
     devolver();
+}
+
+/// El aviso con que se le pide a esta Ferraria, y no a otra de otra carpeta, que se cierre.
+fn cierre() -> Vec<u16> {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let exe = exe.to_string_lossy().to_lowercase();
+    let n = (exe.bytes()).fold(0xcbf29ce484222325u64, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x100000001b3)
+    });
+    let nombre = format!("Local\\FerrariaCerrar-{n:x}");
+    nombre.encode_utf16().chain([0]).collect()
+}
+
+fn cerrar() {
+    let nombre = cierre();
+    for _ in 0..100 {
+        unsafe {
+            let h = OpenEventW(EVENT_MODIFY_STATE, 0, nombre.as_ptr());
+            if h.is_null() {
+                return;
+            }
+            SetEvent(h);
+            CloseHandle(h);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // No se cerro: el instalador lo avisa
+    std::process::exit(1);
 }
 
 /// Con codigo 0 la cerro Ferraria misma.
@@ -236,6 +274,12 @@ fn ensayo() -> bool {
 }
 
 pub fn arrancar(pedido: isize) {
+    std::thread::spawn(|| unsafe {
+        let h = CreateEventW(null(), 0, 0, cierre().as_ptr());
+        if !h.is_null() && WaitForSingleObject(h, INFINITE) == WAIT_OBJECT_0 {
+            let _ = slint::invoke_from_event_loop(|| drop(slint::quit_event_loop()));
+        }
+    });
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         // Anotado de antes: se reinicio Ferraria, o se corto todo junto

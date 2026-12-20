@@ -1,6 +1,6 @@
 [package]
 name = "ferraria"
-version = "0.1.0"
+version = "0.2.0"
 license = "GPL-3.0-only"
 edition = "2021"
 
@@ -103,6 +103,8 @@ vivo = ["slint/live-preview"]
 
 [build-dependencies]
 slint-build = "1"
+# El icono y la version del programa (CAE-131)
+winresource = "0.1"
 
 [profile.release]
 lto = true

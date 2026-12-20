@@ -78,6 +78,7 @@ fondos    = '%USERPROFILE%\Pictures'    # las imagenes para elegir si Wallpaper 
 # (CAE-61). En el menu Inicio queda "Ferraria - Restore the taskbar", por las dudas.
 [windows]
 esconder_barra = true
+actualizar     = true   # bajar sola las versiones nuevas, si se instalo con el instalador (CAE-131)
 
 # Los paneles salen como cajones de Stellaria (CAE-51). false = aparecen de una, sin animarse.
 [movimiento]

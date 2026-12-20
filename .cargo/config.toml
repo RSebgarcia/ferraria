@@ -1,0 +1,3 @@
+# Sin esto el programa pide VCRUNTIME140.dll, que una PC recien instalada no tiene (CAE-131)
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
