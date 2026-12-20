@@ -148,7 +148,7 @@ fn mirar() {
         return;
     };
     poner(Paso::Mirando);
-    poner(match intentar(&exe) {
+    poner(match intentar(&exe, VERSION) {
         Ok(None) => Paso::AlDia,
         Ok(Some(v)) => {
             registro::anotar(&format!("la version {v} quedo lista"));
@@ -167,14 +167,14 @@ fn mirar() {
     });
 }
 
-fn intentar(exe: &Path) -> Result<Option<String>, &'static str> {
+fn intentar(exe: &Path, actual: &str) -> Result<Option<String>, &'static str> {
     let texto = web::pedir(w!("api.github.com"), ULTIMA)
         .ok_or("Could not reach GitHub. Try again later")?;
     let Some(nueva) = entender(&texto)? else {
         return Ok(None);
     };
     let mala = estado::leer().actualizacion.mala;
-    if !mas_nueva(&nueva.version, VERSION) || mala.as_ref() == Some(&nueva.version) {
+    if !mas_nueva(&nueva.version, actual) || mala.as_ref() == Some(&nueva.version) {
         return Ok(None);
     }
     poner(Paso::Bajando(nueva.version.clone()));
@@ -336,6 +336,25 @@ mod tests {
     fn huella() {
         let h = sha256(b"abc").unwrap();
         assert!(h.starts_with("ba7816bf") && h.ends_with("f20015ad"));
+    }
+
+    /// Contra GitHub de verdad, con la ultima version publicada. FERRARIA_ENSAYO tiene que ser una carpeta con su
+    /// ferraria.toml, para no tocar el estado de nadie: `cargo test se_baja_la_ultima -- --ignored`
+    #[test]
+    #[ignore]
+    fn se_baja_la_ultima() {
+        let d = PathBuf::from(std::env::var_os("FERRARIA_ENSAYO").expect("falta FERRARIA_ENSAYO"));
+        assert!(d.join("ferraria.toml").is_file());
+        let exe = d.join("ferraria.exe");
+        std::fs::write(&exe, "vieja").unwrap();
+        let v = intentar(&exe, "0.1.0").unwrap().expect("hay una nueva");
+        println!(
+            "bajo la {v}: {} bytes",
+            std::fs::metadata(&exe).unwrap().len()
+        );
+        assert_eq!(std::fs::read(anterior(&exe)).unwrap(), b"vieja");
+        assert_eq!(estado::leer().actualizacion.a_prueba, Some((v.clone(), 0)));
+        assert_eq!(intentar(&exe, &v), Ok(None), "ya es la ultima");
     }
 
     #[test]
