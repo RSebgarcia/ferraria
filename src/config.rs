@@ -106,17 +106,19 @@ fn radio_cajones() -> f32 {
     25.0
 }
 
-/// La barra de tareas de Windows (CAE-61).
+/// La barra de tareas de Windows (CAE-61) y las versiones nuevas (CAE-131).
 #[derive(Deserialize, Clone)]
 #[serde(default)]
 pub struct DeWindows {
     pub esconder_barra: bool,
+    pub actualizar: bool,
 }
 
 impl Default for DeWindows {
     fn default() -> Self {
         DeWindows {
             esconder_barra: true,
+            actualizar: true,
         }
     }
 }
@@ -361,6 +363,15 @@ pub fn carpeta() -> PathBuf {
                 .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         })
         .unwrap_or_default()
+}
+
+/// El ferraria.toml que se usa. El instalador no lo pone: si no hay, se crea con los valores de fabrica.
+pub fn archivo() -> PathBuf {
+    let ruta = carpeta().join("ferraria.toml");
+    if !ruta.exists() {
+        let _ = std::fs::write(&ruta, POR_DEFECTO);
+    }
+    ruta
 }
 
 fn buscar() -> Option<PathBuf> {

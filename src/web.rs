@@ -1,4 +1,5 @@
-//! Pedidos a internet (el clima, CAE-53, y las letras de las canciones, CAE-57) con lo que trae Windows.
+//! Pedidos a internet (el clima, CAE-53, y las letras de las canciones, CAE-57, y las versiones nuevas,
+//! CAE-131) con lo que trae Windows.
 
 use windows_sys::core::w;
 use windows_sys::Win32::Networking::WinHttp::{
@@ -7,8 +8,13 @@ use windows_sys::Win32::Networking::WinHttp::{
     WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
 };
 
-/// GET por HTTPS. Como mucho 1 MB.
+/// GET por HTTPS de un texto. Como mucho 1 MB.
 pub fn pedir(servidor: *const u16, ruta: &str) -> Option<String> {
+    String::from_utf8(bajar(servidor, ruta, 1024 * 1024)?).ok()
+}
+
+/// GET por HTTPS. None tambien si pasa de `tope` bytes.
+pub fn bajar(servidor: *const u16, ruta: &str, tope: usize) -> Option<Vec<u8>> {
     struct Manija(*mut std::ffi::c_void);
     impl Drop for Manija {
         fn drop(&mut self) {
@@ -43,18 +49,26 @@ pub fn pedir(servidor: *const u16, ruta: &str) -> Option<String> {
             return None;
         }
         let mut todo = Vec::new();
-        let mut parte = [0u8; 4096];
+        let mut parte = vec![0u8; 64 * 1024];
         loop {
             let mut n = 0;
-            if WinHttpReadData(pedido.0, parte.as_mut_ptr().cast(), 4096, &mut n) == 0 {
+            if WinHttpReadData(
+                pedido.0,
+                parte.as_mut_ptr().cast(),
+                parte.len() as u32,
+                &mut n,
+            ) == 0
+            {
                 return None;
             }
-            if n == 0 || todo.len() > 1024 * 1024 {
-                break;
+            if n == 0 {
+                return Some(todo);
             }
             todo.extend_from_slice(&parte[..n as usize]);
+            if todo.len() > tope {
+                return None;
+            }
         }
-        String::from_utf8(todo).ok()
     }
 }
 

@@ -14,9 +14,9 @@ use crate::ui_lanzador::{self, LISTA_ATAJOS, VARIANTES};
 use crate::ui_notas::Pareja;
 use crate::widgets::{self, Widget, DEL_TABLERO, UTILES};
 use crate::{
-    avisos, campanita, clima, estado, fondos, inicio, tecla_win, tema, ui_bandeja, ui_notas,
-    ui_reloj, ui_tablero, ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes,
-    SeccionAjuste,
+    actualizar, avisos, campanita, clima, estado, fondos, inicio, tecla_win, tema, ui_bandeja,
+    ui_notas, ui_reloj, ui_tablero, ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste,
+    PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -1030,9 +1030,49 @@ impl Ventana {
                 "Made in Rust and Slint, without a browser inside.",
             ),
         ];
+        use actualizar::Paso;
+        let paso = actualizar::paso();
+        let detalle = match &paso {
+            _ if !actualizar::se_actualiza() => {
+                "This copy was built from its source folder and updates from there".into()
+            }
+            Paso::Nada => format!("Version {}", actualizar::VERSION),
+            Paso::Mirando => "Checking…".into(),
+            Paso::Bajando(v) => format!("Downloading version {v}…"),
+            Paso::AlDia => format!("Version {} is the latest", actualizar::VERSION),
+            Paso::Lista(v) => {
+                format!("Version {v} is ready: it starts the next time Ferraria opens")
+            }
+            Paso::Fallo(e) => (*e).into(),
+        };
+        let icono = "\u{e923}";
+        let mut versiones = vec![match paso {
+            _ if !actualizar::se_actualiza() => fila(2, "", icono, "Updates", &detalle),
+            Paso::Mirando | Paso::Bajando(_) => fila(2, "", icono, "Updates", &detalle),
+            Paso::Lista(_) => {
+                let b = ("\u{f053}", "Restart");
+                boton("reiniciar", icono, "Updates", &detalle, b)
+            }
+            _ => boton(
+                "buscar_version",
+                icono,
+                "Updates",
+                &detalle,
+                ("\u{e5d5}", "Check now"),
+            ),
+        }];
+        if actualizar::se_actualiza() {
+            versiones.push(llave(
+                "actualizar",
+                "\u{e8b5}",
+                "Download new versions",
+                "Checks GitHub every few hours. Your settings are kept",
+            ));
+        }
         let credito = |icono, titulo, detalle| fila(2, "", icono, titulo, detalle);
         let v = vec![
             seccion("", vec![con_opciones(fila(11, "", "", "", ""), tarjetas)]),
+            seccion("Updates", versiones),
             seccion(
                 "Credits",
                 vec![
@@ -1241,6 +1281,7 @@ impl Ventana {
     fn hacer(self: &Rc<Self>, que: &str) {
         match que {
             "reiniciar" => reiniciar(self.pagina.get()),
+            "buscar_version" => actualizar::buscar(),
             "empezar" => self.abrir(Some(APARIENCIA)),
             "ver_bienvenida" => self.abrir(Some(BIENVENIDA)),
             "elegir_fondo" => {
@@ -1257,7 +1298,7 @@ impl Ventana {
             "llamada_de_siempre" => ui_notas::sonido_de_siempre(),
             "carpeta" => sistema::abrir(&config::expandir(&ajustes::otros().fondos)),
             "archivo" => {
-                sistema::abrir(&config::carpeta().join("ferraria.toml").to_string_lossy());
+                sistema::abrir(&config::archivo().to_string_lossy());
             }
             _ => {
                 if let Some(clave) = que.strip_prefix("mostrar_icono:") {
