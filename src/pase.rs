@@ -105,6 +105,10 @@ fn serie_de(titulo: &str) -> Option<u32> {
     PUESTOS.with(|p| p.borrow().get(titulo).map(|p| p.serie))
 }
 
+fn hondo_de(titulo: &str) -> f32 {
+    PUESTOS.with(|p| p.borrow().get(titulo).map_or(HONDO, |p| p.hondo))
+}
+
 /// El globo se cerro: el proximo se abre de una.
 pub fn olvidar(titulo: &str) {
     PUESTOS.with(|p| p.borrow_mut().remove(titulo));
@@ -140,7 +144,8 @@ fn recortar_a<P: Panel>(titulo: &str, p: &P, (desde, hasta): (f32, f32), grueso:
     unsafe {
         // Windows se queda con la region: no hay que borrarla
         let r = if p.abajo() {
-            let pie = w.size().height as i32;
+            // No w.size(): recien cambiada, la ventana todavia contesta el alto de antes
+            let pie = px(hondo_de(titulo));
             CreateRectRgn(a, pie - g, b, pie)
         } else {
             CreateRectRgn(0, a, g, b)

@@ -7,7 +7,7 @@ export component PanelBandeja inherits Window {
     in property <color> texto: #ecdfe0;
     in property <string> ayuda: "Tray icon";
     // El programa ajusta la ventana a esto cada vez que cambia el texto
-    out property <length> ancho: min(etiqueta.preferred-width + 22px, 320px);
+    out property <length> ancho: min(ceil(etiqueta.preferred-width / 1px) * 1px + 24px, 320px);
     out property <length> alto: caja.preferred-height;
 
     title: nombre;
@@ -30,6 +30,8 @@ export component PanelBandeja inherits Window {
                 text: ayuda;
                 font-size: 12px;
                 color: texto;
+                horizontal-alignment: center;
+                vertical-alignment: center;
                 wrap: word-wrap;
             }
         }

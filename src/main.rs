@@ -1056,6 +1056,14 @@ mod pruebas {
                 ..Default::default()
             };
             b.set_tareas(ModelRc::new(VecModel::from_iter((0..4).map(tarea))));
+            b.set_orden(ModelRc::new(VecModel::from(
+                [
+                    "logo", "espacios", "reloj", "tareas", "|", "bandeja", "clima", "estado",
+                    "apagado",
+                ]
+                .map(slint::SharedString::from)
+                .to_vec(),
+            )));
             let titulo = vertical::dibujar("Ferraria - Editor", 13, 400, [255; 4], abajo).unwrap();
             b.set_app_nombre_img(slint::Image::from_rgba8(titulo));
             let icono = |i: i32| IconoBandeja {

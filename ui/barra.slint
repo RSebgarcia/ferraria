@@ -249,19 +249,21 @@ export component Barra inherits Window {
         background: vidrio ? transparent : superficie;
         animate background { duration: 400ms; }
 
-        fila := FlexboxLayout {
-            flex-direction: acostada ? FlexboxLayoutDirection.row : FlexboxLayoutDirection.column;
-            flex-wrap: FlexboxLayoutWrap.no-wrap;
-            alignment: stretch;
+        // Una sola columna o, acostada, una sola fila
+        fila := GridLayout {
             padding-top: acostada ? 0px : borde + 8px;
             padding-bottom: acostada ? 0px : borde + 10px;
             padding-left: acostada ? borde + 8px : 0px;
             padding-right: acostada ? borde + 10px : 0px;
             spacing: 10px;
-            for e in orden: VerticalLayout {
+            for e[n] in orden: VerticalLayout {
+                row: acostada ? 0 : n;
+                col: acostada ? n : 0;
                 // El separador "|" ocupa lo que sobra
                 horizontal-stretch: e == "|" ? 1 : 0;
                 vertical-stretch: e == "|" ? 1 : 0;
+                // Sin nada adentro, a lo alto mediria 0 como mucho
+                if e == "|": Rectangle { }
 
                 // El logo de Windows, el mismo dibujo que usa Stellaria (CAE-18). Al pasar el mouse abre
                 // el panel del modo; el circulo es la "capa de estado" de Material (8 % / 14 %).

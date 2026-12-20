@@ -122,58 +122,61 @@ export component PanelMenu inherits Window {
         radio: root.radio;
         superficie: TintaMini.superficie;
 
+        // Adentro del cajon, parent es la ventana: con esto, es el panel (CAE-130)
         Rectangle {
-            x: 8px;
-            y: 8px;
-            width: parent.width - 16px;
-            height: 34px;
-            border-radius: 12px;
-            background: TintaMini.texto.transparentize(!adentro ? 1 : atras.pressed ? 0.84 : atras.has-hover ? 0.91 : 1);
-            animate background { duration: 150ms; }
-            if !adentro && root.icono.width > 0: Icono {
-                x: 9px + (20px - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                source: root.icono;
-            }
-            if adentro: Simbolo {
+            Rectangle {
                 x: 8px;
-                width: 22px;
-                text: "\u{e5cb}";  // chevron_left
-                font-size: 20px;
-                color: TintaMini.primario;
-            }
-            Text {
-                x: 38px;
-                width: parent.width - 50px;
-                height: parent.height;
-                text: titulo;
-                font-size: 14px;
-                font-weight: 700;
-                color: TintaMini.texto;
-                overflow: elide;
-                vertical-alignment: center;
-            }
-            atras := TouchArea {
-                enabled: adentro;
-                mouse-cursor: adentro ? pointer : default;
-                clicked => {
-                    root.volver();
+                y: 8px;
+                width: parent.width - 16px;
+                height: 34px;
+                border-radius: 12px;
+                background: TintaMini.texto.transparentize(!adentro ? 1 : atras.pressed ? 0.84 : atras.has-hover ? 0.91 : 1);
+                animate background { duration: 150ms; }
+                if !adentro && root.icono.width > 0: Icono {
+                    x: 9px + (20px - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: root.icono;
+                }
+                if adentro: Simbolo {
+                    x: 8px;
+                    width: 22px;
+                    text: "\u{e5cb}";  // chevron_left
+                    font-size: 20px;
+                    color: TintaMini.primario;
+                }
+                Text {
+                    x: 38px;
+                    width: parent.width - 50px;
+                    height: parent.height;
+                    text: titulo;
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: TintaMini.texto;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                atras := TouchArea {
+                    enabled: adentro;
+                    mouse-cursor: adentro ? pointer : default;
+                    clicked => {
+                        root.volver();
+                    }
                 }
             }
-        }
-        lista := Flickable {
-            x: 8px;
-            y: 46px;
-            width: parent.width - 16px;
-            height: max(0px, parent.height - 56px);
-            content-width: self.width;
-            content-height: largo * 1px;
-            VerticalLayout {
-                alignment: start;
-                for f[i] in filas: Renglon {
-                    f: f;
-                    clic => {
-                        root.elegir(i);
+            lista := Flickable {
+                x: 8px;
+                y: 46px;
+                width: parent.width - 16px;
+                height: max(0px, parent.height - 56px);
+                content-width: self.width;
+                content-height: largo * 1px;
+                VerticalLayout {
+                    alignment: start;
+                    for f[i] in filas: Renglon {
+                        f: f;
+                        clic => {
+                            root.elegir(i);
+                        }
                     }
                 }
             }
