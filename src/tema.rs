@@ -448,42 +448,37 @@ fn fondo_de_windows() -> Option<PathBuf> {
 
 /// La ruta completa del primer proceso que se llame como alguno de `nombres`.
 pub fn ruta_de_proceso(nombres: &[&str]) -> Option<PathBuf> {
+    procesos(nombres).into_iter().next().map(|p| p.1)
+}
+
+/// Los procesos que se llaman como alguno de `nombres`, con su ruta completa.
+pub fn procesos(nombres: &[&str]) -> Vec<(u32, PathBuf)> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
         TH32CS_SNAPPROCESS,
     };
-    use windows_sys::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
     unsafe {
         let foto = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if foto == INVALID_HANDLE_VALUE {
-            return None;
+            return Vec::new();
         }
         let mut e: PROCESSENTRY32W = std::mem::zeroed();
         e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-        let mut pid = None;
+        let mut pids = Vec::new();
         let mut hay = Process32FirstW(foto, &mut e) != 0;
         while hay {
             let largo = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(0);
             let nombre = String::from_utf16_lossy(&e.szExeFile[..largo]).to_ascii_lowercase();
             if nombres.contains(&nombre.as_str()) {
-                pid = Some(e.th32ProcessID);
-                break;
+                pids.push(e.th32ProcessID);
             }
             hay = Process32NextW(foto, &mut e) != 0;
         }
         CloseHandle(foto);
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid?);
-        if h.is_null() {
-            return None;
-        }
-        let mut buf = [0u16; 1024];
-        let mut largo = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut largo);
-        CloseHandle(h);
-        (ok != 0).then(|| PathBuf::from(String::from_utf16_lossy(&buf[..largo as usize])))
+        (pids.into_iter())
+            .filter_map(|pid| Some((pid, crate::apps::ruta_del_proceso(pid)?.into())))
+            .collect()
     }
 }
 

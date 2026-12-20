@@ -31,6 +31,7 @@ mod medios;
 mod menu_nativo;
 mod miniatura;
 mod monitores;
+mod mudanza;
 mod notas;
 mod notas_red;
 mod novedades;

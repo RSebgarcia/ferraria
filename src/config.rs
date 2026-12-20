@@ -381,7 +381,16 @@ fn buscar() -> Option<PathBuf> {
     if let Some(t) = ensayo.filter(|t| t.is_file()) {
         return Some(t);
     }
-    let exe = std::env::current_exe().ok()?;
+    del_programa(&std::env::current_exe().ok()?)
+}
+
+/// La carpeta donde guarda lo suyo la Ferraria de ese programa.
+pub fn carpeta_de(exe: &std::path::Path) -> PathBuf {
+    let toml = del_programa(exe);
+    (toml.as_deref().unwrap_or(exe).parent()).map_or_else(PathBuf::new, |d| d.to_path_buf())
+}
+
+fn del_programa(exe: &std::path::Path) -> Option<PathBuf> {
     exe.ancestors()
         .skip(1)
         .take(4)
