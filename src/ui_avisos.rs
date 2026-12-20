@@ -88,6 +88,7 @@ struct Pila {
     modelo: Rc<VecModel<Tostada>>,
     mons: Vec<Monitor>,
     borde: f32,
+    pie: f32,
     numero: Cell<i32>,
 }
 
@@ -111,7 +112,7 @@ impl Pila {
             let b = (self.borde * m.escala) as i32;
             w.set_position(slint::PhysicalPosition::new(
                 m.x + m.ancho - b - t.width as i32,
-                m.y + m.alto - b - t.height as i32,
+                m.y + m.alto - (self.pie * m.escala) as i32 - t.height as i32,
             ));
             monitores::mostrar(AVISOS, true);
         }
@@ -349,6 +350,7 @@ pub fn armar(
         modelo,
         mons: mons.to_vec(),
         borde: cfg.medidas.borde,
+        pie: cfg.medidas.pie(),
         numero: Cell::new(0),
     })));
 
@@ -369,7 +371,7 @@ pub fn armar(
         panel,
         mons: mons.to_vec(),
         borde: cfg.medidas.borde,
-        barra: cfg.medidas.barra,
+        barra: cfg.medidas.izquierda(),
         radio: cfg.medidas.cajones,
         espera: slint::Timer::default(),
         actual: RefCell::default(),

@@ -48,10 +48,15 @@ fn zona(m: &Monitor, (x, y): (i32, i32), med: &Medidas) -> Option<Zona> {
         Some(Zona::Tareas)
     } else if al_borde && (de_arriba - m.alto as f32 / k / 2.0).abs() <= MEDIO_ALTO + radio {
         Some(Zona::Osd)
-    } else if de_abajo < borde && de_derecha < borde + ui_utilidades::ANCHO + radio {
+    } else if if med.abajo {
+        // El resto del borde es la barra (CAE-130)
+        de_abajo < ESQUINA && de_derecha < ESQUINA
+    } else {
+        de_abajo < borde && de_derecha < borde + ui_utilidades::ANCHO + radio
+    } {
         Some(Zona::Utilidades)
     } else if de_arriba < borde
-        && (x as f32 - ui_tablero::centro(m, med.barra, borde)).abs()
+        && (x as f32 - ui_tablero::centro(m, med.izquierda(), borde)).abs()
             <= (ui_tablero::medio_ancho() + radio) * k
     {
         Some(Zona::Tablero)
@@ -117,6 +122,7 @@ mod tests {
             borde: 8.0,
             radio: 8.0,
             cajones: 25.0,
+            abajo: false,
         };
         let z = |x, y| zona(&m, (x, y), &med);
         // El centro del hueco queda 20 px a la derecha del centro del monitor
@@ -136,5 +142,12 @@ mod tests {
         assert_eq!(z(-14, 3), Some(Zona::Tareas));
         // La X de una ventana maximizada queda afuera: el marco mide 8
         assert_eq!(z(-12, 12), None);
+
+        // Con la barra abajo (CAE-130), las utilidades salen solo de la esquina, y el hueco queda centrado
+        let med = Medidas { abajo: true, ..med };
+        let z = |x, y| zona(&m, (x, y), &med);
+        assert_eq!(z(-1, 1079), Some(Zona::Utilidades));
+        assert_eq!(z(-100, 1079), None);
+        assert_eq!(z(-960 - 454, 0), Some(Zona::Tablero));
     }
 }

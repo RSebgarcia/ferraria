@@ -728,7 +728,7 @@ pub fn armar(
     let t = Rc::new(Tablero {
         panel,
         mons: mons.to_vec(),
-        barra: cfg.medidas.barra,
+        barra: cfg.medidas.izquierda(),
         borde: cfg.medidas.borde,
         radio: cfg.medidas.cajones,
         inicio: Cell::new((PAGINAS[0].0, PAGINAS[0].1)),

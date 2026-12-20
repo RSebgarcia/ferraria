@@ -40,6 +40,7 @@ struct Utilidades {
     panel: PanelUtilidades,
     mons: Vec<Monitor>,
     borde: f32,
+    pie: f32,
     radio: f32,
     /// Lo que mide el panel
     ancho: Cell<f32>,
@@ -193,7 +194,7 @@ impl Utilidades {
     /// Lo mas alto que puede ser el panel en ese monitor.
     fn tope(&self, i: usize) -> f32 {
         let m = self.mons[i];
-        m.alto as f32 / m.escala - 2.0 * self.borde - self.radio
+        m.alto as f32 / m.escala - self.borde - self.pie - self.radio
     }
 
     fn acomodar(&self, i: usize) {
@@ -220,7 +221,7 @@ impl Utilidades {
         crate::tamano::medir(w, ancho, alto);
         w.set_position(slint::PhysicalPosition::new(
             m.x + m.ancho - ((self.borde + ancho) * k).round() as i32,
-            m.y + m.alto - ((self.borde + alto) * k).round() as i32,
+            m.y + m.alto - ((self.pie + alto) * k).round() as i32,
         ));
         p.set_fecha(ui_tablero::fecha().into());
         p.set_no_molestar(avisos::no_molestar());
@@ -287,9 +288,10 @@ impl Utilidades {
         }
         if self.con_mouse.get() {
             let (x, y) = monitores::mouse();
-            let lejos = |cuanto: f32| ((cuanto + self.borde + self.radio) * m.escala) as i32;
-            let encima = (m.x + m.ancho - lejos(self.ancho.get())..m.x + m.ancho).contains(&x)
-                && (m.y + m.alto - lejos(self.alto.get())..m.y + m.alto).contains(&y);
+            let lejos = |cuanto: f32, marco: f32| ((cuanto + marco + self.radio) * m.escala) as i32;
+            let encima = (m.x + m.ancho - lejos(self.ancho.get(), self.borde)..m.x + m.ancho)
+                .contains(&x)
+                && (m.y + m.alto - lejos(self.alto.get(), self.pie)..m.y + m.alto).contains(&y);
             if encima {
                 self.adentro.set(Instant::now());
             } else if self.adentro.get().elapsed() > Duration::from_millis(150) {
@@ -463,6 +465,7 @@ pub fn armar(
         panel,
         mons: mons.to_vec(),
         borde: cfg.medidas.borde,
+        pie: cfg.medidas.pie(),
         radio: cfg.medidas.cajones,
         ancho: Cell::new(ANCHO),
         alto: Cell::new(0.0),

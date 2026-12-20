@@ -186,10 +186,10 @@ pub fn arrancar(mons: &[Monitor], med: Medidas) {
             .map(|(m, lado)| Borde {
                 m,
                 lado,
-                falta: (if lado == ABE_LEFT {
-                    med.barra
-                } else {
-                    med.borde
+                falta: (match lado {
+                    ABE_LEFT => med.izquierda(),
+                    ABE_BOTTOM => med.pie(),
+                    _ => med.borde,
                 } * m.escala)
                     .round() as i32,
                 hwnd: null_mut(),

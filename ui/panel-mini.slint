@@ -289,17 +289,19 @@ export component PanelMini inherits Window {
     in property <bool> animar: true;
     in property <length> radio: 25px;
     // El pase de un globo vecino a este (CAE-121)
-    in property <length> caja-y;
+    in property <length> caja-desde;
     in property <length> caja-ancho: -1px;
     in property <length> caja-alto: -1px;
     in property <bool> morfar;
     in property <bool> entra: true;
+    // De donde sale: 0 = barra a la izquierda, 3 = barra abajo (CAE-130)
+    in property <int> lado: 0;
     // Donde quedo el cajon: el programa recorta la ventana a eso
-    out property <length> region-y: cajon.caja-arriba;
+    out property <length> region-desde: lado == 3 ? cajon.caja-izquierda : cajon.caja-arriba;
     out property <length> region-ancho: cajon.caja-ancho-real;
     out property <length> region-alto: cajon.caja-alto-real;
     callback caja-movio();
-    changed region-y => {
+    changed region-desde => {
         root.caja-movio();
     }
     changed region-ancho => {
@@ -369,8 +371,8 @@ export component PanelMini inherits Window {
     in property <bool> ventana-maximizada;
     // "izq", "der", "min", "max" o "cerrar"
     callback ventana-hacer(string);
-    out property <length> previa-x: cajon.corrido + 16px;
-    out property <length> previa-y: cajon.caja-arriba + radio + 16px;
+    out property <length> previa-x: cajon.corrido + cajon.caja-izquierda + cajon.panel-x + 16px;
+    out property <length> previa-y: cajon.corrido-y + cajon.caja-arriba + cajon.panel-y + 16px;
     out property <float> previa-opacidad: tipo == "ventana" ? cajon.aparecido * cajon.entrado : 0;
     callback previa-movio();
     changed previa-x => {
@@ -394,12 +396,12 @@ export component PanelMini inherits Window {
         }
 
         cajon := Cajon {
-            lado: 0;
+            lado: root.lado;
             abierto: root.abierto;
             animar: root.animar;
             radio: root.radio;
             superficie: TintaMini.superficie;
-            caja-y: root.caja-y;
+            caja-desde: root.caja-desde;
             caja-ancho: root.caja-ancho;
             caja-alto: root.caja-alto;
             morfar: root.morfar;

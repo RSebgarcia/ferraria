@@ -136,7 +136,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         let f = Marco::new()?;
         f.set_nombre(format!("ferraria-marco-{i}").into());
         f.set_superficie(config::color(&cfg.colores.superficie));
-        f.set_barra(cfg.medidas.barra);
+        f.set_izquierda(cfg.medidas.izquierda());
+        f.set_pie(cfg.medidas.pie());
         f.set_borde(cfg.medidas.borde);
         f.set_radio(cfg.medidas.radio);
         let w = f.window();
@@ -146,10 +147,11 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         marcos.push(f);
     }
     // El reloj de escritorio (CAE-62), tambien detras de las ventanas
-    let relojes = ui_reloj::armar(&mons, cfg.medidas.borde)?;
+    let relojes = ui_reloj::armar(&mons, &cfg.medidas)?;
 
     // Una barra por monitor (CAE-9). Se guardan para que vivan mientras corre el programa.
     let mut barras = Vec::new();
+    let abajo = cfg.medidas.abajo;
     for (i, m) in mons.iter().enumerate() {
         let b = Barra::new()?;
         b.set_nombre(format!("ferraria-barra-{i}").into());
@@ -157,16 +159,21 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         b.set_primario(config::color(&cfg.colores.primario));
         b.set_texto(config::color(&cfg.colores.texto));
         b.set_escala(m.escala);
-        b.set_alto(m.alto as f32 / m.escala);
+        b.set_acostada(abajo);
+        b.set_largo(if abajo { m.ancho } else { m.alto } as f32 / m.escala);
+        b.set_grosor(cfg.medidas.barra);
         b.set_borde(cfg.medidas.borde);
         let orden: Vec<slint::SharedString> = cfg.barra.orden.iter().map(|s| s.into()).collect();
         b.set_orden(slint::ModelRc::new(slint::VecModel::from(orden)));
         let w = b.window();
-        w.set_position(slint::PhysicalPosition::new(m.x, m.y));
-        w.set_size(slint::PhysicalSize::new(
-            (cfg.medidas.barra * m.escala).round() as u32,
-            m.alto as u32,
-        ));
+        let grosor = (cfg.medidas.barra * m.escala).round() as i32;
+        if abajo {
+            w.set_position(slint::PhysicalPosition::new(m.x, m.y + m.alto - grosor));
+            w.set_size(slint::PhysicalSize::new(m.ancho as u32, grosor as u32));
+        } else {
+            w.set_position(slint::PhysicalPosition::new(m.x, m.y));
+            w.set_size(slint::PhysicalSize::new(grosor as u32, m.alto as u32));
+        }
         b.show()?;
         barras.push(b);
     }
@@ -201,11 +208,18 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         p.set_animar(cfg.movimiento.animaciones);
         let (b, r) = (cfg_p.medidas.borde, cfg_p.medidas.cajones);
         let centro_logo = b + (8.0 + 18.0) * interfaz.k / popups.k;
-        let arriba = (b + r).max(centro_logo - 176.0 / 2.0) - r;
-        p.window().set_position(slint::PhysicalPosition::new(
-            m.x + (cfg_p.medidas.barra * m.escala + 2.0 * mons[i].escala).round() as i32,
-            m.y + (arriba * m.escala).round() as i32,
-        ));
+        let (ancho, alto) = (300.0, 176.0); // como en ui/panel-modo.slint
+        let largo = if abajo { ancho } else { alto };
+        let desde = (b + r).max(centro_logo - largo / 2.0) - r;
+        let desde = (desde * m.escala).round() as i32;
+        let separa = (cfg_p.medidas.barra * m.escala + 2.0 * mons[i].escala).round() as i32;
+        p.set_lado(if abajo { 3 } else { 0 });
+        p.window().set_position(if abajo {
+            let alto = (alto * m.escala).round() as i32;
+            slint::PhysicalPosition::new(m.x + desde, m.y + m.alto - separa - alto)
+        } else {
+            slint::PhysicalPosition::new(m.x + separa, m.y + desde)
+        });
         p.show()?;
         paneles.push(p);
     }
@@ -300,7 +314,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     // GlazeWM y Windows avisan cada cambio; un hilo junta los avisos de 100 ms y recalcula todo.
     let esquinas: Vec<(i32, i32)> = mons.iter().map(|m| (m.x, m.y)).collect();
     let escalas: Vec<f32> = mons.iter().map(|m| m.escala).collect();
-    // Cuanto alto queda en cada barra para las tareas y el titulo vertical (px logicos, en bits de f32).
+    // Cuanto lugar queda en cada barra para las tareas y el titulo vertical (px logicos, en bits de f32).
     // Lo mide la barra (CAE-53): depende de que partes e iconos se ven
     let libres: Arc<Vec<AtomicU32>> = Arc::new(mons.iter().map(|_| AtomicU32::new(0)).collect());
     // El color del titulo vertical cambia con la paleta (CAE-49): se lee en cada redibujo
@@ -458,6 +472,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                         });
                         // El titulo va en lo que sobra, con su icono arriba; si es muy poco, no va
                         let libre = libre - tareas.len() as f32 * 34.0 - 6.0 - 28.0;
+                        // Acostada sobra lugar: un titulo larguisimo quedaria de lado a lado
+                        let libre = if abajo { libre.min(420.0) } else { libre };
                         let (icono, titulo) =
                             match arriba.filter(|_| libre >= 60.0 && ajustes::en_barra("app")) {
                                 Some(t) => (
@@ -469,6 +485,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                                         (12.5 * k).round() as i32,
                                         (libre * k) as i32,
                                         color_nombre.load(Ordering::Relaxed).to_be_bytes(),
+                                        abajo,
                                     ),
                                 ),
                                 None => (None, None),
@@ -666,7 +683,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
             config::color(&cfg.colores.primario),
             config::color(&cfg.colores.texto),
         ),
-        cfg.medidas.barra,
+        cfg.medidas,
     )?;
 
     // Reloj, clima, estado y apagado (CAE-53), con sus minipaneles (CAE-54)
@@ -1000,4 +1017,93 @@ fn traje<T: slint::ComponentHandle + 'static>(
 /// Color de Slint -> RGBA en un u32 (el texto vertical va al 80 % de opacidad).
 fn empacar(c: slint::Color) -> u32 {
     u32::from_be_bytes([c.red(), c.green(), c.blue(), 204])
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use slint::{ModelRc, VecModel};
+
+    /// Dibuja la barra en las dos posiciones, afuera de la pantalla, y la guarda en la carpeta FERRARIA_VOLCAR
+    /// (CAE-130): `cargo test dibuja_la_barra -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_la_barra() {
+        use slint::winit_030::winit::platform::windows::EventLoopBuilderExtWindows;
+        let mut motor = slint::winit_030::winit::event_loop::EventLoop::with_user_event();
+        motor.with_any_thread(true);
+        slint::BackendSelector::new()
+            .with_winit_event_loop_builder(motor)
+            .with_winit_window_attributes_hook(|a| a.with_active(false))
+            .select()
+            .unwrap();
+        let mut barras = Vec::new();
+        for abajo in [false, true] {
+            let b = Barra::new().unwrap();
+            let largo = if abajo { 1920 } else { 1080 };
+            b.set_acostada(abajo);
+            b.set_largo(largo as f32);
+            b.set_escala(1.0);
+            b.set_horas("09".into());
+            b.set_minutos("41".into());
+            b.set_clima_icono("\u{e81a}".into());
+            b.set_clima_grados("24\u{b0}".into());
+            let tarea = |i: i32| Tarea {
+                clave: i.to_string().into(),
+                cuantas: i + 1,
+                activa: i == 1,
+                nueva: i == 2,
+                ..Default::default()
+            };
+            b.set_tareas(ModelRc::new(VecModel::from_iter((0..4).map(tarea))));
+            let titulo = vertical::dibujar("Ferraria - Editor", 13, 400, [255; 4], abajo).unwrap();
+            b.set_app_nombre_img(slint::Image::from_rgba8(titulo));
+            let icono = |i: i32| IconoBandeja {
+                id: i.to_string().into(),
+                nueva: i == 1,
+                ..Default::default()
+            };
+            b.set_bandeja(ModelRc::new(VecModel::from_iter((0..4).map(icono))));
+            b.set_plegable(true);
+            let estado = |icono: &str, texto: &str, contador| IconoEstado {
+                visible: true,
+                icono: icono.into(),
+                texto: texto.into(),
+                contador,
+                ..Default::default()
+            };
+            b.set_estado(ModelRc::new(VecModel::from(vec![
+                estado("", "ESP", 0),
+                IconoEstado::default(),
+                estado("\u{e050}", "", 0),
+                estado("\u{e1a4}", "87", 0),
+                estado("\u{e7f4}", "", 3),
+            ])));
+            let w = b.window();
+            w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+            let t = if abajo { (largo, 48) } else { (48, largo) };
+            w.set_size(slint::PhysicalSize::new(t.0, t.1));
+            b.show().unwrap();
+            barras.push(b);
+        }
+        slint::Timer::single_shot(Duration::from_millis(900), move || {
+            for (i, b) in barras.iter().enumerate() {
+                let f = b.window().take_snapshot().unwrap();
+                println!(
+                    "barra {i}: {}x{}, libre {}",
+                    f.width(),
+                    f.height(),
+                    b.get_libre()
+                );
+                if let Ok(c) = std::env::var("FERRARIA_VOLCAR") {
+                    let (an, al) = (f.width(), f.height());
+                    let color = image::ColorType::Rgba8;
+                    image::save_buffer(format!("{c}/barra-{i}.png"), f.as_bytes(), an, al, color)
+                        .unwrap();
+                }
+            }
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop().unwrap();
+    }
 }

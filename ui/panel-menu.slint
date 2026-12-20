@@ -89,6 +89,8 @@ export component PanelMenu inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
     in property <length> radio: 25px;
+    // De donde sale: 0 = barra a la izquierda, 3 = barra abajo (CAE-130)
+    in property <int> lado: 0;
     in property <string> titulo: "Wallpaper Engine";
     in property <image> icono;
     // Se esta viendo un submenu
@@ -114,7 +116,7 @@ export component PanelMenu inherits Window {
     default-font-family: "Google Sans Flex";
 
     Cajon {
-        lado: 0;
+        lado: root.lado;
         abierto: root.abierto;
         animar: root.animar;
         radio: root.radio;

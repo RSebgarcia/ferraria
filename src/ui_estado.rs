@@ -98,10 +98,10 @@ pub fn armar(
     });
 
     for (i, (b, p)) in barras.iter().zip(globos).enumerate() {
-        let (p, m, barra) = (p.as_weak(), mons[i], cfg.medidas.barra);
+        let (p, m, med) = (p.as_weak(), mons[i], cfg.medidas);
         b.on_ayuda(move |texto, y| {
             if let Some(p) = p.upgrade() {
-                ui_bandeja::ayuda(&p, i, &m, barra, &texto, y);
+                ui_bandeja::ayuda(&p, i, &m, &med, &texto, y);
             }
         });
 

@@ -1,6 +1,7 @@
-// La barra lateral de cada monitor (CAE-3), con las medidas y los colores de la de Stellaria (CAE-50).
+// La barra de cada monitor (CAE-3), con las medidas y los colores de la de Stellaria (CAE-50).
 // Como alla, las partes van en una columna y "|" las separa en arriba y abajo. Cuales van y en que
 // orden lo elige [barra] de ferraria.toml.
+// Con `acostada` va en el borde de abajo, de izquierda a derecha (CAE-130): lo mismo, con los ejes cambiados.
 import { Icono } from "icono.slint";
 import { Toque } from "ayuda.slint";
 
@@ -121,17 +122,22 @@ export component Barra inherits Window {
     callback estado-clic(string, bool);
     // Rueda sobre el volumen: true = sube
     callback volumen-rueda(bool);
-    // Mostrar ese texto al lado de la barra, centrado a esa altura; "" = esconderlo
+    // Mostrar ese texto al lado de la barra, centrado ahi (todos los lugares se miden a lo
+    // largo de la barra); "" = esconderlo
     callback ayuda(string, length);
     // El mouse entro o salio de algo con minipanel (CAE-54): "volumen", "red", "teclado" o "ventana",
     // centrado a esa altura
     callback mini-encima(string, bool, length);
-    // El alto de la pantalla
-    in property <length> alto: 600px;
-    // El alto que queda para las tareas y el titulo, sin contar lo que ocupan ahora
-    out property <length> libre: alto - columna.preferred-height
+    // En el borde de abajo y no a la izquierda (CAE-130)
+    in property <bool> acostada;
+    // Lo que mide la pantalla a lo largo de la barra, y lo que mide la barra para el otro lado
+    in property <length> largo: 600px;
+    in property <length> grosor: 48px;
+    // Lo que queda para las tareas y el titulo, sin contar lo que ocupan ahora
+    out property <length> libre: largo - (acostada ? fila.preferred-width : fila.preferred-height)
         + (tareas.length > 0 ? 6px + tareas.length * 34px : 0px)
-        + (app-nombre-img.width > 0 ? 28px + app-nombre-img.height * 1px / escala : 0px);
+        + (app-nombre-img.width > 0 ? 28px + app-largo : 0px);
+    property <length> app-largo: (acostada ? app-nombre-img.width : app-nombre-img.height) * 1px / escala;
     callback libre-cambio(length);
     changed libre => {
         root.libre-cambio(self.libre);
@@ -236,27 +242,35 @@ export component Barra inherits Window {
     preferred-height: 600px;
     // Aunque no entre todo, la ventana no crece mas que la pantalla
     min-height: 0px;
+    min-width: 0px;
 
     Rectangle {
         // En el tema vidrio (CAE-87) la franja de la barra la pinta el marco: dos capas se verian mas oscuras
         background: vidrio ? transparent : superficie;
         animate background { duration: 400ms; }
 
-        columna := VerticalLayout {
-            padding-top: borde + 8px;
-            padding-bottom: borde + 10px;
+        fila := FlexboxLayout {
+            flex-direction: acostada ? FlexboxLayoutDirection.row : FlexboxLayoutDirection.column;
+            flex-wrap: FlexboxLayoutWrap.no-wrap;
+            alignment: stretch;
+            padding-top: acostada ? 0px : borde + 8px;
+            padding-bottom: acostada ? 0px : borde + 10px;
+            padding-left: acostada ? borde + 8px : 0px;
+            padding-right: acostada ? borde + 10px : 0px;
             spacing: 10px;
             for e in orden: VerticalLayout {
+                // El separador "|" ocupa lo que sobra
+                horizontal-stretch: e == "|" ? 1 : 0;
                 vertical-stretch: e == "|" ? 1 : 0;
-                // El separador: ocupa lo que sobra
-                if e == "|": Rectangle { }
 
                 // El logo de Windows, el mismo dibujo que usa Stellaria (CAE-18). Al pasar el mouse abre
                 // el panel del modo; el circulo es la "capa de estado" de Material (8 % / 14 %).
                 if e == "logo": Rectangle {
-                    height: 36px;
+                    width: acostada ? 36px : grosor;
+                    height: acostada ? grosor : 36px;
                     Rectangle {
                         x: (parent.width - 36px) / 2;
+                        y: (parent.height - 36px) / 2;
                         width: 36px;
                         height: 36px;
                         border-radius: 18px;
@@ -287,17 +301,22 @@ export component Barra inherits Window {
 
                 // Espacios de trabajo de GlazeWM (CAE-19), con puntos de 8 px como los de Stellaria
                 if e == "espacios" && espacios.length > 0: Rectangle {
-                    height: 16px + espacios.length * 22px + (espacios.length - 1) * 6px;
-                    property <length> lugar: self.absolute-position.y;
+                    property <length> mide: 16px + espacios.length * 22px + (espacios.length - 1) * 6px;
+                    width: acostada ? self.mide : grosor;
+                    height: acostada ? grosor : self.mide;
+                    property <length> lugar: acostada ? self.absolute-position.x : self.absolute-position.y;
                     init => {
                         espacios-y = self.lugar;
                     }
                     changed lugar => {
                         espacios-y = self.lugar;
                     }
+                    // El fondo del grupo: 36 px de ancho o, acostada, de alto
                     Rectangle {
-                        x: (parent.width - 36px) / 2;
-                        width: 36px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: acostada ? parent.width : 36px;
+                        height: acostada ? 36px : parent.height;
                         border-radius: 18px;
                         background: contenedor;
                         animate background { duration: 400ms; }
@@ -313,10 +332,10 @@ export component Barra inherits Window {
                             }
                         }
                         Rectangle {
-                            x: (parent.width - 12px) / 2;
-                            y: ind-arriba;
-                            width: 12px;
-                            height: ind-abajo - ind-arriba;
+                            x: acostada ? ind-arriba : (parent.width - 12px) / 2;
+                            y: acostada ? (parent.height - 12px) / 2 : ind-arriba;
+                            width: acostada ? ind-abajo - ind-arriba : 12px;
+                            height: acostada ? 12px : ind-abajo - ind-arriba;
                             border-radius: 6px;
                             background: primario;
                             visible: foco >= 0;
@@ -324,10 +343,10 @@ export component Barra inherits Window {
                             animate opacity { duration: 200ms; }
                         }
                         for p[i] in espacios: Rectangle {
-                            x: (parent.width - 26px) / 2;
-                            y: 8px + i * 28px;
-                            width: 26px;
-                            height: 22px;
+                            x: acostada ? 8px + i * 28px : (parent.width - 26px) / 2;
+                            y: acostada ? (parent.height - 26px) / 2 : 8px + i * 28px;
+                            width: acostada ? 22px : 26px;
+                            height: acostada ? 26px : 22px;
                             border-radius: 11px;
                             background: i == destino ? primario.transparentize(0.6)
                                 : texto.transparentize(toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
@@ -359,7 +378,7 @@ export component Barra inherits Window {
                             }
                             toque := Toque {
                                 ayuda: "Workspace " + p.nombre + (p.nueva ? " · new activity" : "");
-                                costado: true;
+                                costado: !acostada;
                                 mouse-cursor: pointer;
                                 clicked => {
                                     root.ir(p.nombre);
@@ -372,10 +391,15 @@ export component Barra inherits Window {
                 // Los programas abiertos de este monitor (CAE-52, CAE-71): botones de 30 px con el icono; la
                 // activa, resaltada y con una rayita de primary al costado; las minimizadas, tenues.
                 if e == "tareas" && tareas.length > 0: Rectangle {
-                    height: 10px + tareas.length * 30px + (tareas.length - 1) * 4px;
+                    property <length> mide: 10px + tareas.length * 30px + (tareas.length - 1) * 4px;
+                    width: acostada ? self.mide : grosor;
+                    height: acostada ? grosor : self.mide;
+                    // El fondo del grupo: 36 px de ancho o, acostada, de alto
                     Rectangle {
-                        x: (parent.width - 36px) / 2;
-                        width: 36px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: acostada ? parent.width : 36px;
+                        height: acostada ? 36px : parent.height;
                         border-radius: 18px;
                         background: contenedor;
                         animate background { duration: 400ms; }
@@ -384,8 +408,10 @@ export component Barra inherits Window {
                             property <bool> en-mano: arrastrada != "" && arrastrada == t.clave;
                             // El saltito de cada latido: el icono, la onda y el punto suben y bajan juntos
                             property <length> salto: t.nueva && late == t.clave ? -3px * sin(180deg * fase) : 0px;
-                            x: 3px + (self.en-mano ? max(-9px, min(9px, corrida-x)) : 0px);
-                            y: 5px + i * 34px + (self.en-mano ? corrida-y : 0px);
+                            property <length> dx: !self.en-mano ? 0px : acostada ? corrida-x : max(-9px, min(9px, corrida-x));
+                            property <length> dy: !self.en-mano ? 0px : acostada ? max(-9px, min(9px, corrida-y)) : corrida-y;
+                            x: (acostada ? 5px + i * 34px : 3px) + self.dx;
+                            y: (acostada ? 3px : 5px + i * 34px) + self.dy;
                             z: self.en-mano ? 1 : 0;
                             width: 30px;
                             height: 30px;
@@ -409,13 +435,15 @@ export component Barra inherits Window {
                                 animate background { duration: 200ms; }
                             }
                             Rectangle {
-                                x: -3px;
-                                y: (parent.height - self.height) / 2;
-                                width: 3px;
-                                height: t.activa ? 16px : 0px;
+                                // Del lado del borde de la pantalla
+                                property <length> raya: t.activa ? 16px : 0px;
+                                x: acostada ? (parent.width - self.width) / 2 : -3px;
+                                y: acostada ? parent.height : (parent.height - self.height) / 2;
+                                width: acostada ? self.raya : 3px;
+                                height: acostada ? 3px : self.raya;
                                 border-radius: 1.5px;
                                 background: primario;
-                                animate height { duration: 500ms; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
+                                animate raya { duration: 500ms; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
                             }
                             Icono {
                                 x: (parent.width - self.width) / 2;
@@ -461,10 +489,10 @@ export component Barra inherits Window {
                             // La tarea apretada, y si ese apreton termino en arrastre (entonces no es un clic)
                             property <string> tomada;
                             property <bool> fue-arrastre;
-                            property <int> sobre: self.has-hover && arrastrada == "" ? max(0, min(tareas.length - 1, floor((self.mouse-y - 3px) / 34px))) : -1;
+                            property <int> sobre: self.has-hover && arrastrada == "" ? max(0, min(tareas.length - 1, floor(((acostada ? self.mouse-x : self.mouse-y) - 3px) / 34px))) : -1;
                             mouse-cursor: pointer;
                             changed sobre => {
-                                root.tarea-encima(self.sobre >= 0 ? tareas[self.sobre].clave : "", self.absolute-position.y + 20px + self.sobre * 34px);
+                                root.tarea-encima(self.sobre >= 0 ? tareas[self.sobre].clave : "", (acostada ? self.absolute-position.x : self.absolute-position.y) + 20px + self.sobre * 34px);
                             }
                             moved => {
                                 if self.pressed && tareas-movibles && self.tomada != "" && (arrastrada != "" || abs(self.mouse-y - self.pressed-y) > 6px || abs(self.mouse-x - self.pressed-x) > 6px) {
@@ -502,21 +530,25 @@ export component Barra inherits Window {
                 }
 
                 // La ventana activa (CAE-20, CAE-52): su icono (o el simbolo de ventana) y su titulo, que se
-                // lee de arriba hacia abajo. El titulo llega como imagen ya girada (ver src/vertical.rs).
+                // lee de arriba hacia abajo o, acostada, derecho. Llega como imagen (ver src/vertical.rs).
                 // Sin ventanas en el monitor no se muestra, como en Stellaria.
                 if e == "app" && app-nombre-img.width > 0: Rectangle {
-                  height: 28px + app-nombre-img.height * 1px / escala;
-                  TouchArea {
-                      changed has-hover => {
-                          root.mini-encima("ventana", self.has-hover, self.absolute-position.y + self.height / 2);
-                      }
-                  }
-                  VerticalLayout {
-                    spacing: 8px;
+                    property <length> mide: 28px + app-largo;
+                    width: acostada ? self.mide : grosor;
+                    height: acostada ? grosor : self.mide;
+                    TouchArea {
+                        changed has-hover => {
+                            root.mini-encima("ventana", self.has-hover, acostada ? self.absolute-position.x + self.width / 2 : self.absolute-position.y + self.height / 2);
+                        }
+                    }
                     Rectangle {
-                        height: 20px;
+                        x: 0px;
+                        y: 0px;
+                        width: acostada ? 20px : parent.width;
+                        height: acostada ? parent.height : 20px;
                         Icono {
                             x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
                             source: app-icono;
                             visible: app-icono.width > 0;
                         }
@@ -530,43 +562,48 @@ export component Barra inherits Window {
                             vertical-alignment: center;
                         }
                     }
-                    Rectangle {
+                    Image {
+                        width: app-nombre-img.width * 1px / escala;
                         height: app-nombre-img.height * 1px / escala;
-                        Image {
-                            x: (parent.width - self.width) / 2;
-                            width: app-nombre-img.width * 1px / escala;
-                            height: parent.height;
-                            source: app-nombre-img;
-                        }
+                        x: acostada ? 28px : (parent.width - self.width) / 2;
+                        y: acostada ? (parent.height - self.height) / 2 : 28px;
+                        source: app-nombre-img;
                     }
-                  }
                 }
 
                 // Bandeja del sistema (CAE-21, CAE-65: igual que la de Stellaria)
                 if e == "bandeja" && bandeja.length > 0: Rectangle {
-                    height: iconos.preferred-height;
+                    property <int> cuantos: bandeja.length + (plegable ? 1 : 0);
+                    property <length> mide: 8px + self.cuantos * 30px;
+                    width: acostada ? self.mide : grosor;
+                    height: acostada ? grosor : self.mide;
+                    // El fondo del grupo: 36 px de ancho o, acostada, de alto
                     Rectangle {
-                        x: (parent.width - 36px) / 2;
-                        width: 36px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: acostada ? parent.width : 36px;
+                        height: acostada ? 36px : parent.height;
                         border-radius: 18px;
                         background: contenedor;
                         animate background { duration: 400ms; }
 
-                        iconos := VerticalLayout {
-                            padding-top: 8px;
-                            padding-bottom: 8px;
-                            spacing: 8px;
+                            // Un lugar cada 30 px (22 + 8 de separacion)
                             for ic[i] in bandeja: Rectangle {
-                                height: 22px;
+                                x: acostada ? 8px + i * 30px : 0px;
+                                y: acostada ? 0px : 8px + i * 30px;
+                                width: acostada ? 22px : parent.width;
+                                height: acostada ? parent.height : 22px;
                                 // Mientras se lo arrastra, el icono sigue al mouse
                                 Rectangle {
-                                    y: arrastrado == i ? corrido : 0px;
+                                    x: acostada && arrastrado == i ? corrido : 0px;
+                                    y: !acostada && arrastrado == i ? corrido : 0px;
                                     opacity: arrastrado == i ? 0.75 : 1;
                                     Rectangle {
-                                        x: (parent.width - 26px) / 2;
-                                        width: 26px;
-                                        height: 22px;
-                                        border-radius: 12px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        width: acostada ? 22px : 26px;
+                                        height: acostada ? 26px : 22px;
+                                        border-radius: acostada ? 11px : 12px;
                                         background: texto.transparentize(toque-ic.pressed ? 0.86 : toque-ic.has-hover ? 0.92 : 1);
                                         animate background { duration: 200ms; }
                                     }
@@ -577,16 +614,17 @@ export component Barra inherits Window {
                                     }
                                     if ic.nueva: Novedad {
                                         x: parent.width / 2 + 2px;
-                                        y: -1px;
+                                        y: acostada ? 6px : -1px;
                                         tinta: primario;
                                         fondo: contenedor;
                                     }
                                 }
                                 toque-ic := TouchArea {
                                     moved => {
-                                        if self.pressed && (arrastrado == i || abs(self.mouse-y - self.pressed-y) > 6px) {
+                                        let cuanto = acostada ? self.mouse-x - self.pressed-x : self.mouse-y - self.pressed-y;
+                                        if self.pressed && (arrastrado == i || abs(cuanto) > 6px) {
                                             arrastrado = i;
-                                            corrido = self.mouse-y - self.pressed-y;
+                                            corrido = cuanto;
                                         }
                                     }
                                     clicked => {
@@ -618,23 +656,28 @@ export component Barra inherits Window {
                                         }
                                     }
                                     changed has-hover => {
-                                        root.bandeja-encima(i, self.has-hover, self.absolute-position.y);
+                                        root.bandeja-encima(i, self.has-hover, acostada ? self.absolute-position.x : self.absolute-position.y);
                                     }
                                 }
                             }
                             // La flecha que despliega o pliega los que no entran en los primeros 4
                             if plegable: Rectangle {
-                                height: 22px;
+                                x: acostada ? 8px + bandeja.length * 30px : 0px;
+                                y: acostada ? 0px : 8px + bandeja.length * 30px;
+                                width: acostada ? 22px : parent.width;
+                                height: acostada ? parent.height : 22px;
                                 Rectangle {
-                                    x: (parent.width - 26px) / 2;
-                                    width: 26px;
-                                    height: 22px;
-                                    border-radius: 12px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    width: acostada ? 22px : 26px;
+                                    height: acostada ? 26px : 22px;
+                                    border-radius: acostada ? 11px : 12px;
                                     background: texto.transparentize(toque-flecha.pressed ? 0.86 : toque-flecha.has-hover ? 0.92 : 1);
                                     animate background { duration: 200ms; }
                                 }
                                 Text {
-                                    text: expandida ? "\u{e5ce}" : "\u{e5cf}";  // expand_less / expand_more
+                                    // chevron_left y right, o expand_less y more
+                                    text: acostada ? (expandida ? "\u{e5cb}" : "\u{e5cc}") : expandida ? "\u{e5ce}" : "\u{e5cf}";
                                     font-family: "Material Symbols Rounded";
                                     font-size: 18px;
                                     color: texto-suave;
@@ -643,7 +686,7 @@ export component Barra inherits Window {
                                 }
                                 if plegada-nueva: Novedad {
                                     x: parent.width / 2 + 2px;
-                                    y: -1px;
+                                    y: acostada ? 6px : -1px;
                                     tinta: primario;
                                     fondo: contenedor;
                                 }
@@ -653,20 +696,24 @@ export component Barra inherits Window {
                                         root.bandeja-plegar();
                                     }
                                     changed has-hover => {
-                                        root.bandeja-encima(-1, self.has-hover, self.absolute-position.y);
+                                        root.bandeja-encima(-1, self.has-hover, acostada ? self.absolute-position.x : self.absolute-position.y);
                                     }
                                 }
                             }
-                        }
                     }
                 }
 
                 // El clima (CAE-53): icono y temperatura. En Stellaria el clic abre el dashboard (CAE-57)
                 if e == "clima" && clima-grados != "": Rectangle {
-                    height: 51px;
+                    property <length> mide: !acostada ? 51px : 42px + grados.preferred-width;
+                    width: acostada ? self.mide : grosor;
+                    height: acostada ? grosor : self.mide;
+                    // El fondo del grupo: 36 px de ancho o, acostada, de alto
                     Rectangle {
-                        x: (parent.width - 36px) / 2;
-                        width: 36px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: acostada ? parent.width : 36px;
+                        height: acostada ? 36px : parent.height;
                         border-radius: 18px;
                         background: contenedor;
                         animate background { duration: 400ms; }
@@ -676,18 +723,20 @@ export component Barra inherits Window {
                             animate background { duration: 200ms; }
                         }
                         Simbolo {
-                            y: 8px;
-                            height: 19px;
+                            x: acostada ? 10px : 0px;
+                            y: acostada ? 0px : 8px;
+                            width: acostada ? 19px : parent.width;
+                            height: acostada ? parent.height : 19px;
                             text: clima-icono;
                             font-size: 19px;
                             color: secundario;
                         }
-                        Text {
+                        grados := Text {
                             // Corrida un poco: el signo de grado no cuenta para centrar el numero
-                            x: 2px;
-                            width: parent.width;
-                            y: 29px;
-                            height: 15px;
+                            x: acostada ? 34px : 2px;
+                            width: acostada ? self.preferred-width : parent.width;
+                            y: acostada ? 0px : 29px;
+                            height: acostada ? parent.height : 15px;
                             text: clima-grados;
                             font-family: "Rubik";
                             font-size: 12.5px;
@@ -697,12 +746,13 @@ export component Barra inherits Window {
                             vertical-alignment: center;
                         }
                         toque-clima := TouchArea {
+                            property <length> centro: acostada ? self.absolute-position.x + self.width / 2 : self.absolute-position.y + self.height / 2;
                             mouse-cursor: pointer;
                             clicked => {
                                 root.clima-clic();
                             }
                             changed has-hover => {
-                                root.ayuda(self.has-hover ? clima-ayuda : "", self.absolute-position.y + self.height / 2);
+                                root.ayuda(self.has-hover ? clima-ayuda : "", self.centro);
                             }
                         }
                     }
@@ -710,10 +760,16 @@ export component Barra inherits Window {
 
                 // El reloj (CAE-53): calendario, horas y minutos apilados
                 if e == "reloj": Rectangle {
-                    height: segundos != "" ? 94px : 77px;
+                    // Las cifras cambian: se mide siempre igual para que la barra no baile
+                    property <length> mide: acostada ? (segundos != "" ? 112px : 88px) : segundos != "" ? 94px : 77px;
+                    width: acostada ? self.mide : grosor;
+                    height: acostada ? grosor : self.mide;
+                    // El fondo del grupo: 36 px de ancho o, acostada, de alto
                     Rectangle {
-                        x: (parent.width - 36px) / 2;
-                        width: 36px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: acostada ? parent.width : 36px;
+                        height: acostada ? 36px : parent.height;
                         border-radius: 18px;
                         background: contenedor;
                         animate background { duration: 400ms; }
@@ -723,15 +779,19 @@ export component Barra inherits Window {
                             animate background { duration: 200ms; }
                         }
                         Simbolo {
-                            y: 10px;
-                            height: 18px;
+                            x: acostada ? 10px : 0px;
+                            y: acostada ? 0px : 10px;
+                            width: acostada ? 18px : parent.width;
+                            height: acostada ? parent.height : 18px;
                             text: "\u{ebcc}";  // calendar_month
                             font-size: 18px;
                             color: terciario;
                         }
                         for d[i] in [horas, minutos, segundos]: Text {
-                            y: 34px + i * 19px;
-                            height: 15px;
+                            x: acostada ? 33px + i * 23px : 0px;
+                            y: acostada ? (i == 2 ? 1px : 0px) : 34px + i * 19px;
+                            width: acostada ? 20px : parent.width;
+                            height: acostada ? parent.height : 15px;
                             text: d;
                             font-family: "Rubik";
                             font-size: i == 2 ? 12px : 14.5px;
@@ -740,8 +800,21 @@ export component Barra inherits Window {
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
+                        if acostada: Text {
+                            x: 51px;
+                            width: 7px;
+                            y: -1px;
+                            height: parent.height;
+                            text: ":";
+                            font-family: "Rubik";
+                            font-size: 14.5px;
+                            font-weight: 600;
+                            color: texto-suave;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
                         if nota-nueva: Rectangle {
-                            x: parent.width / 2 + 7px;
+                            x: acostada ? 22px : parent.width / 2 + 7px;
                             y: 7px;
                             width: 9px;
                             height: 9px;
@@ -749,12 +822,13 @@ export component Barra inherits Window {
                             background: primario;
                         }
                         toque-reloj := TouchArea {
+                            property <length> centro: acostada ? self.absolute-position.x + self.width / 2 : self.absolute-position.y + self.height / 2;
                             mouse-cursor: pointer;
                             clicked => {
                                 root.reloj-clic();
                             }
                             changed has-hover => {
-                                root.ayuda(!self.has-hover ? "" : nota-nueva ? "You have a new note" : fecha, self.absolute-position.y + self.height / 2);
+                                root.ayuda(!self.has-hover ? "" : nota-nueva ? "You have a new note" : fecha, self.centro);
                             }
                         }
                     }
@@ -762,39 +836,55 @@ export component Barra inherits Window {
 
                 // Los iconos de estado (CAE-53), de 30 px. Los que no corresponden ahora miden 0
                 if e == "estado" && estado.length > 0: Rectangle {
-                    height: items.preferred-height;
+                    property <length> mide: acostada ? items.preferred-width : items.preferred-height;
+                    width: acostada ? self.mide : grosor;
+                    height: acostada ? grosor : self.mide;
+                    // El fondo del grupo: 36 px de ancho o, acostada, de alto
                     Rectangle {
-                        x: (parent.width - 36px) / 2;
-                        width: 36px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: acostada ? parent.width : 36px;
+                        height: acostada ? 36px : parent.height;
                         border-radius: 18px;
                         background: contenedor;
                         animate background { duration: 400ms; }
-                        items := VerticalLayout {
-                            padding-top: 6px;
-                            padding-bottom: 4px;
+                        items := FlexboxLayout {
+                            flex-direction: acostada ? FlexboxLayoutDirection.row : FlexboxLayoutDirection.column;
+                            flex-wrap: FlexboxLayoutWrap.no-wrap;
+                            padding-top: acostada ? 0px : 6px;
+                            padding-bottom: acostada ? 0px : 4px;
+                            padding-left: acostada ? 6px : 0px;
+                            padding-right: acostada ? 4px : 0px;
                             for s in estado: Rectangle {
-                                // 2 px de separacion; la bateria lleva su numero debajo
-                                height: !s.visible ? 0px : s.icono != "" && s.texto != "" ? 40px : 32px;
+                                // 2 px de separacion; la bateria lleva su numero debajo o, acostada, al lado
+                                property <bool> doble: s.icono != "" && s.texto != "";
+                                property <length> mide: !s.visible ? 0px : !self.doble ? 32px : acostada ? 54px : 40px;
+                                width: acostada ? self.mide : 36px;
+                                height: acostada ? 36px : self.mide;
                                 visible: s.visible;
                                 property <color> tinta: s.tono == 1 ? alerta : s.tono == 2 ? primario : s.tono == 3 ? texto-suave : texto;
                                 Rectangle {
-                                    x: 3px;
-                                    y: 0px;
-                                    width: 30px;
-                                    height: parent.height - 2px;
+                                    x: acostada ? 0px : 3px;
+                                    y: acostada ? 3px : 0px;
+                                    width: acostada ? max(0px, parent.width - 2px) : 30px;
+                                    height: acostada ? 30px : max(0px, parent.height - 2px);
                                     border-radius: 15px;
                                     background: tinta.transparentize(toque-e.pressed ? 0.86 : toque-e.has-hover ? 0.92 : 1);
                                     animate background { duration: 200ms; }
                                     if s.icono != "": Simbolo {
-                                        y: s.texto != "" ? 4px : (parent.height - self.height) / 2;
+                                        x: acostada && s.texto != "" ? 6px : 0px;
+                                        y: !acostada && s.texto != "" ? 4px : (parent.height - self.height) / 2;
+                                        width: acostada && s.texto != "" ? 19px : parent.width;
                                         height: 19px;
                                         text: s.icono;
                                         font-size: 19px;
                                         color: tinta;
                                     }
                                     if s.texto != "": Text {
-                                        y: s.icono != "" ? 24px : 0px;
-                                        height: s.icono != "" ? 11px : parent.height;
+                                        x: acostada && s.icono != "" ? 25px : 0px;
+                                        y: !acostada && s.icono != "" ? 24px : 0px;
+                                        width: acostada && s.icono != "" ? parent.width - 29px : parent.width;
+                                        height: !acostada && s.icono != "" ? 11px : parent.height;
                                         text: s.texto;
                                         font-family: "Google Sans Flex";
                                         font-size: s.icono != "" ? 9.5px : 10.5px;
@@ -823,19 +913,20 @@ export component Barra inherits Window {
                                     }
                                 }
                                 toque-e := TouchArea {
+                                    property <length> lugar: (acostada ? self.absolute-position.x : self.absolute-position.y) + 15px;
                                     // Si cambia mientras el mouse esta encima (la rueda), el texto acompaña
                                     property <string> dice: self.has-hover && s.visible && !self.con-mini ? s.ayuda : "";
                                     // Estos abren su minipanel en vez del texto
                                     property <bool> con-mini: s.clave == "volumen" || s.clave == "red" || s.clave == "teclado" || s.clave == "avisos";
                                     changed has-hover => {
                                         if self.con-mini {
-                                            root.mini-encima(s.clave, self.has-hover, self.absolute-position.y + 15px);
+                                            root.mini-encima(s.clave, self.has-hover, self.lugar);
                                         }
                                     }
                                     enabled: s.visible;
                                     mouse-cursor: pointer;
                                     changed dice => {
-                                        root.ayuda(self.dice, self.absolute-position.y + 15px);
+                                        root.ayuda(self.dice, self.lugar);
                                     }
                                     clicked => {
                                         root.estado-clic(s.clave, false);
@@ -860,10 +951,13 @@ export component Barra inherits Window {
 
                 // El boton de apagado (CAE-53)
                 if e == "apagado": Rectangle {
-                    height: 36px;
+                    width: acostada ? 36px : grosor;
+                    height: acostada ? grosor : 36px;
                     Rectangle {
                         x: (parent.width - 36px) / 2;
+                        y: (parent.height - 36px) / 2;
                         width: 36px;
+                        height: 36px;
                         border-radius: 18px;
                         background: alerta.transparentize(toque-a.pressed ? 0.86 : toque-a.has-hover ? 0.92 : 1);
                         animate background { duration: 200ms; }
@@ -873,12 +967,13 @@ export component Barra inherits Window {
                             color: alerta;
                         }
                         toque-a := TouchArea {
+                            property <length> centro: acostada ? self.absolute-position.x + self.width / 2 : self.absolute-position.y + self.height / 2;
                             mouse-cursor: pointer;
                             clicked => {
                                 root.apagar();
                             }
                             changed has-hover => {
-                                root.ayuda(self.has-hover ? "Session" : "", self.absolute-position.y + self.height / 2);
+                                root.ayuda(self.has-hover ? "Session" : "", self.centro);
                             }
                         }
                     }
