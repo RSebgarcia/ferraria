@@ -30,6 +30,7 @@ pub fn crear(mons: &[Monitor], cfg: &Config) -> Result<Vec<PanelMini>, slint::Pl
             p.set_nombre(titulo(i).into());
             p.set_radio(cfg.medidas.cajones);
             p.set_animar(cfg.movimiento.animaciones);
+            p.set_lado(if cfg.medidas.abajo { 3 } else { 0 });
             p.window()
                 .set_position(slint::PhysicalPosition::new(m.x, m.y));
             p.show()?;
@@ -241,7 +242,7 @@ struct Mini {
     /// El icono que tiene el mouse encima ("" ninguno), y si esta sobre el cajon.
     icono: RefCell<String>,
     en_cajon: Cell<bool>,
-    /// Lo que se pidio ("" = cerrado) y la altura de su icono.
+    /// Lo que se pidio ("" = cerrado) y donde esta su icono, a lo largo de la barra.
     tipo: RefCell<String>,
     y: Cell<f32>,
     /// La ventana que se mira y su vista previa.

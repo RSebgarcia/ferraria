@@ -73,7 +73,7 @@ fn si_sigue(serie: u32, f: impl FnOnce(&Rc<MenuBandeja>) + Send + 'static) {
     });
 }
 
-/// Abre el menu de ese icono al lado de la barra `i`, a la altura `y` (en px de la barra).
+/// Abre el menu de ese icono al lado de la barra `i`; `y`: donde esta, a lo largo (en px de la barra).
 pub fn abrir(i: usize, y: f32, icono: Icono, tx: &UnboundedSender<Accion>) {
     let Some(m) = el_menu() else { return };
     m.cerrar();
@@ -286,6 +286,7 @@ pub fn armar(
     let panel = PanelMenu::new()?;
     panel.set_radio(cfg.medidas.cajones);
     panel.set_animar(cfg.movimiento.animaciones);
+    panel.set_lado(if cfg.medidas.abajo { 3 } else { 0 });
     panel.show()?;
     let debil = panel.as_weak();
     let m = Rc::new(MenuBandeja {

@@ -40,7 +40,8 @@ export component Cajon inherits Rectangle {
     in property <color> superficie: #1b1416;
     // Donde va el cajon dentro de la ventana (CAE-121): la ventana ocupa la columna al lado de la barra y
     // el cajon va donde toca, y de un globo a otro se desliza. Sin medidas (negativas) llena la ventana.
-    in property <length> caja-y: 0px;
+    // `caja-desde`: donde empieza, a lo largo de la barra (desde arriba o, con la barra abajo, la izquierda)
+    in property <length> caja-desde: 0px;
     in property <length> caja-ancho: -1px;
     in property <length> caja-alto: -1px;
     // Si los cambios de caja se animan
@@ -48,6 +49,7 @@ export component Cajon inherits Rectangle {
     // false un instante al cambiar el contenido: el nuevo aparece fundiendose
     in property <bool> entra: true;
     out property <length> caja-arriba: caja.y;
+    out property <length> caja-izquierda: caja.x;
     out property <length> caja-ancho-real: caja.width;
     out property <length> caja-alto-real: caja.height;
     // Donde quedo el panel dentro de la ventana, para que el contenido sepa su lugar
@@ -58,13 +60,14 @@ export component Cajon inherits Rectangle {
 
     // Cuanto esta corrido ahora y cuanto se ve el contenido, para lo que se dibuja por afuera (CAE-54)
     out property <length> corrido: mover.x;
+    out property <length> corrido-y: mover.y;
     out property <float> aparecido: contenido.opacity;
     // Cuanto se ve el contenido nuevo en un pase (CAE-121)
     out property <float> entrado: entra ? dentro.opacity : 0;
 
     // Cuanto se corre todo para quedar escondido detras del borde (5 px de mas, como en Stellaria)
     property <length> escondido-x: lado == 0 ? -(self.width + 5px) : lado == 2 ? self.width + 5px : 0px;
-    property <length> escondido-y: lado == 1 ? -(self.height + 5px) : lado == 3 ? self.height + 5px : 0px;
+    property <length> escondido-y: lado == 1 ? -(self.height + 5px) : lado == 3 ? (caja-alto < 0 ? self.height : caja-alto) + 5px : 0px;
 
     clip: true;
 
@@ -76,14 +79,20 @@ export component Cajon inherits Rectangle {
         opacity: 0;
 
         caja := Rectangle {
-            y: caja-y;
+            x: lado == 3 ? caja-desde : 0px;
+            // Abajo queda pegado a la barra y crece para arriba
+            y: lado != 3 ? caja-desde : caja-alto < 0 ? 0px : root.height - caja-alto;
             width: caja-ancho < 0 ? root.width : caja-ancho;
             height: caja-alto < 0 ? root.height : caja-alto;
             // Sin rebote ni cola lenta: llega entero, y recien ahi entra el contenido (CAE-121)
             // El ancho cambia de una (con el globo vacio casi no se nota): animado, el software de Slint deja
-            // las esquinas cuadradas mientras se angosta (CAE-121)
+            // las esquinas cuadradas mientras se angosta (CAE-121). Con la barra abajo, el que cambia de una es el alto
+            animate x, width {
+                duration: lado == 3 && morfar && animar ? 240ms : 0ms;
+                easing: cubic-bezier(0.4, 0, 0.2, 1);
+            }
             animate y, height {
-                duration: morfar && animar ? 240ms : 0ms;
+                duration: lado != 3 && morfar && animar ? 240ms : 0ms;
                 easing: cubic-bezier(0.4, 0, 0.2, 1);
             }
 

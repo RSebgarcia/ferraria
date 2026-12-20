@@ -729,10 +729,23 @@ impl Ventana {
             seccion(
                 "Frame",
                 vec![
+                    con_opciones(
+                        fila(
+                            5,
+                            "lugar_barra",
+                            "\u{e8d4}",
+                            "Bar position",
+                            "On the left edge or along the bottom",
+                        ),
+                        vec![
+                            opcion("izquierda", "\u{f7e5}", "Left", !m.abajo),
+                            opcion("abajo", "\u{f7e6}", "Bottom", m.abajo),
+                        ],
+                    ),
                     regla(
                         "barra",
                         "\u{f7e5}",
-                        "Bar width",
+                        "Bar thickness",
                         "Stellaria uses 48",
                         m.barra,
                         (44.0, 72.0),
@@ -1140,6 +1153,12 @@ impl Ventana {
                 a.variante = id.into();
                 a.esquema.clear();
             }),
+            "lugar_barra" => {
+                let mut m = self.medidas.1.get();
+                m.abajo = id == "abajo";
+                self.medidas.1.set(m);
+                ajustes::poner_medidas(m);
+            }
             "estado" => {
                 let v = con_icono(ajustes::otros().estado, id);
                 let _ = self.tx.send(Orden::Partes(v.clone()));

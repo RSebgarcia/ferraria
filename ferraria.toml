@@ -3,7 +3,8 @@
 
 # Medidas en px a 96 ppp (CAE-11)
 [medidas]
-barra = 48     # ancho de la barra izquierda (el de Stellaria)
+barra = 48     # grosor de la barra (el de Stellaria)
+abajo = false  # true = la barra va acostada en el borde de abajo, y no a la izquierda (CAE-130)
 borde = 8      # grosor del marco en los otros bordes (el de Stellaria)
 radio = 8      # esquinas interiores del marco: igual que las ventanas de Windows 11
 cajones = 25   # curvas y esquinas de los paneles que salen del marco (las de Stellaria)
@@ -19,7 +20,7 @@ superficie = "#1b1416"
 primario   = "#f28c8c"
 texto      = "#ecdfe0"
 
-# Las partes de la barra, de arriba hacia abajo (CAE-50). "|" empuja lo que sigue al pie.
+# Las partes de la barra, de arriba hacia abajo (CAE-50) o, acostada, de izquierda a derecha. "|" empuja lo que sigue al pie.
 # Se puede mover cada parte, cambiar el orden o sacarla de la lista para ocultarla.
 # Partes: logo, espacios, tareas (las ventanas abiertas), app (la ventana activa), bandeja, clima, reloj,
 # estado, apagado

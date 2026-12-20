@@ -249,6 +249,7 @@ struct Lanzador {
     mons: Vec<Monitor>,
     barra: f32,
     borde: f32,
+    pie: f32,
     radio: f32,
     traer: Traer,
     /// La del monitor donde se abrio: los iconos se preparan de ese tamano (CAE-114)
@@ -369,7 +370,7 @@ impl Lanzador {
         crate::tamano::medir(w, ancho, ALTO);
         w.set_position(slint::PhysicalPosition::new(
             (ui_tablero::centro(&m, self.barra, self.borde) - ancho * k / 2.0) as i32,
-            m.y + m.alto - ((self.borde + ALTO) * k).round() as i32,
+            m.y + m.alto - ((self.pie + ALTO) * k).round() as i32,
         ));
         self.cierre.stop();
         p.set_primera_fijada(0);
@@ -1807,8 +1808,9 @@ pub fn armar(
     let l = Rc::new(Lanzador {
         panel,
         mons: mons.to_vec(),
-        barra: cfg.medidas.barra,
+        barra: cfg.medidas.izquierda(),
         borde: cfg.medidas.borde,
+        pie: cfg.medidas.pie(),
         radio: cfg.medidas.cajones,
         traer,
         escala: Cell::new(mons.first().map_or(1.0, |m| m.escala)),

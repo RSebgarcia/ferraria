@@ -51,7 +51,7 @@ pub struct Config {
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 pub struct Medidas {
-    /// Ancho de la barra izquierda, en px a 96 ppp.
+    /// Grosor de la barra, en px a 96 ppp.
     pub barra: f32,
     /// Grosor del marco en los otros tres bordes.
     pub borde: f32,
@@ -60,6 +60,29 @@ pub struct Medidas {
     /// Radio de las curvas y esquinas de los cajones (CAE-51); el de Stellaria.
     #[serde(default = "radio_cajones")]
     pub cajones: f32,
+    /// La barra va acostada en el borde de abajo, y no a la izquierda (CAE-130).
+    #[serde(default)]
+    pub abajo: bool,
+}
+
+impl Medidas {
+    /// Lo que ocupa Ferraria a la izquierda: la barra o el marco.
+    pub fn izquierda(&self) -> f32 {
+        if self.abajo {
+            self.borde
+        } else {
+            self.barra
+        }
+    }
+
+    /// Lo que ocupa abajo.
+    pub fn pie(&self) -> f32 {
+        if self.abajo {
+            self.barra
+        } else {
+            self.borde
+        }
+    }
 }
 
 /// El de la interfaz y el de lo que se despliega, cada uno por su lado.
