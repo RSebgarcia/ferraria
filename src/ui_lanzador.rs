@@ -6,6 +6,7 @@ use crate::apps;
 use crate::archivos::{self, Hallado};
 use crate::avisos;
 use crate::config::Config;
+use crate::de_windows::{self, Ajuste};
 use crate::emojis;
 use crate::estado;
 use crate::fondos::{self, Fondo};
@@ -68,6 +69,7 @@ enum Seccion {
     Ventanas,
     Apps,
     Juegos,
+    Ajustes,
     Archivos,
     Carpetas,
 }
@@ -78,6 +80,7 @@ impl Seccion {
             Seccion::Ventanas => "Open windows",
             Seccion::Apps => "Apps",
             Seccion::Juegos => "Games",
+            Seccion::Ajustes => "Settings",
             Seccion::Archivos => "Files",
             Seccion::Carpetas => "Folders",
         }
@@ -87,7 +90,7 @@ impl Seccion {
     fn tope(self) -> usize {
         match self {
             Seccion::Apps | Seccion::Archivos => 4,
-            Seccion::Ventanas | Seccion::Juegos | Seccion::Carpetas => 3,
+            Seccion::Ventanas | Seccion::Juegos | Seccion::Ajustes | Seccion::Carpetas => 3,
         }
     }
 }
@@ -149,8 +152,8 @@ pub const LISTA_ATAJOS: [(&str, &str); 26] = [
     ),
     (": in the launcher", "Find an emoji"),
     (
-        "/pdf, /xls, /img, /app… in the launcher",
-        "Only that kind: also /doc /ppt /pbi /video /music /folder or any extension",
+        "/pdf, /xls, /app, /settings… in the launcher",
+        "Only that kind: also /games /img /doc /ppt /pbi /video /music /folder or any extension",
     ),
 ];
 
@@ -164,8 +167,8 @@ enum Accion {
     App(String),
     /// "Show N more": muestra toda la seccion (CAE-127)
     Mas(Seccion),
-    /// Un juego: lo que se abre y sus parametros (CAE-127)
-    AbrirJuego(String, String),
+    /// Un juego (CAE-127) o algo de Windows (CAE-129): lo que se abre y sus parametros
+    AbrirCon(String, String),
     /// Un archivo o una carpeta de los discos (CAE-81)
     Archivo(String),
     Ventana(isize),
@@ -269,6 +272,8 @@ struct Lanzador {
     apps: RefCell<Vec<(inicio::App, Image)>>,
     /// Los juegos instalados de Steam (CAE-127)
     juegos: RefCell<Vec<(Juego, Image)>>,
+    /// La configuracion y las herramientas de Windows (CAE-129)
+    de_windows: RefCell<Vec<(Ajuste, Image)>>,
     apps_leidas: Cell<Option<Instant>>,
     /// Las de la franja de arriba, en orden (CAE-114)
     fijadas: RefCell<Vec<String>>,
@@ -504,7 +509,18 @@ impl Lanzador {
                     (j, i)
                 })
                 .collect();
+            let de_windows: Vec<_> = de_windows::lista()
+                .into_iter()
+                .map(|a| {
+                    let i = a.icono_de.as_ref().and_then(|r| icono_de(r, lado));
+                    (a, i)
+                })
+                .collect();
             con_el_lanzador(move |l| {
+                *l.de_windows.borrow_mut() = de_windows
+                    .into_iter()
+                    .map(|(a, i)| (a, i.map(Image::from_rgba8).unwrap_or_default()))
+                    .collect();
                 *l.juegos.borrow_mut() = juegos
                     .into_iter()
                     .map(|(j, i)| (j, i.map(Image::from_rgba8).unwrap_or_default()))
@@ -684,7 +700,13 @@ impl Lanzador {
         } else {
             Vec::new()
         };
-        let (archivos, carpetas, aviso) = if solo_apps || solo_juegos {
+        let solo_ajustes = filtro == Some(lanzador::Filtro::Ajustes);
+        let de_windows = if filtro.is_none() || solo_ajustes {
+            self.ajustes_para(&t)
+        } else {
+            Vec::new()
+        };
+        let (archivos, carpetas, aviso) = if solo_apps || solo_juegos || solo_ajustes {
             Default::default()
         } else {
             self.de_archivos(&normal(texto), filtro.is_some())
@@ -694,6 +716,7 @@ impl Lanzador {
         if tal_cual(&apps)
             || tal_cual(&ventanas)
             || tal_cual(&juegos)
+            || !de_windows.is_empty()
             || !archivos.is_empty()
             || !carpetas.is_empty()
         {
@@ -704,9 +727,14 @@ impl Lanzador {
         let ventanas: Filas = ventanas.into_iter().map(|(_, f, a)| (f, a)).collect();
         // Lo mejor va primero, solo: una app que tiene lo escrito; si no, una ventana; si no, lo que haya
         let punta = |v: &[(f32, FilaLanzador, Accion)]| v.first().map_or(0.0, |(p, _, _)| *p);
-        let fuerte = punta(&apps).max(punta(&juegos)) >= 600.0;
+        let app_o_juego = punta(&apps).max(punta(&juegos));
+        // Una pagina de Windows les gana solo si coincide bastante mejor: "pantalla" no es "Teclado en pantalla"
+        let gana_ajuste = punta(&de_windows) > app_o_juego + 100.0;
+        let fuerte = app_o_juego.max(punta(&de_windows)) >= 600.0;
         // Entre una app y un juego, el que mejor coincide
-        let app_o_juego = if punta(&juegos) > punta(&apps) {
+        let cual = if gana_ajuste {
+            Seccion::Ajustes
+        } else if punta(&juegos) > punta(&apps) {
             Seccion::Juegos
         } else {
             Seccion::Apps
@@ -714,8 +742,8 @@ impl Lanzador {
         // Con un filtro todo es de un tipo: va entero, sin uno destacado
         let mejor = if filtro.is_some() {
             None
-        } else if fuerte || (ventanas.is_empty() && !(apps.is_empty() && juegos.is_empty())) {
-            Some(app_o_juego)
+        } else if fuerte || (ventanas.is_empty() && (app_o_juego > 0.0 || gana_ajuste)) {
+            Some(cual)
         } else if !ventanas.is_empty() {
             Some(Seccion::Ventanas)
         } else if !archivos.is_empty() {
@@ -727,10 +755,12 @@ impl Lanzador {
         };
         let apps: Filas = apps.into_iter().map(|(_, f, a)| (f, a)).collect();
         let juegos: Filas = juegos.into_iter().map(|(_, f, a)| (f, a)).collect();
+        let de_windows: Filas = de_windows.into_iter().map(|(_, f, a)| (f, a)).collect();
         let mut secciones = [
             (Seccion::Ventanas, ventanas),
             (Seccion::Apps, apps),
             (Seccion::Juegos, juegos),
+            (Seccion::Ajustes, de_windows),
             (Seccion::Archivos, archivos),
             (Seccion::Carpetas, carpetas),
         ];
@@ -782,7 +812,29 @@ impl Lanzador {
                     f.tipo = 1;
                     f.imagen = i.clone();
                 }
-                (p, f, Accion::AbrirJuego(j.abre.clone(), j.args.clone()))
+                (p, f, Accion::AbrirCon(j.abre.clone(), j.args.clone()))
+            })
+            .collect();
+        v.sort_by(|a, b| b.0.total_cmp(&a.0));
+        v
+    }
+
+    /// La configuracion y las herramientas de Windows para lo escrito, de la que mejor coincide (CAE-129). Lo que el
+    /// menu Inicio ya trae sale como app.
+    fn ajustes_para(&self, t: &str) -> Vec<(f32, FilaLanzador, Accion)> {
+        let apps: Vec<String> = (self.apps.borrow().iter())
+            .map(|(a, _)| normal(&a.nombre))
+            .collect();
+        let mut v: Vec<_> = (self.de_windows.borrow().iter())
+            .map(|(a, i)| (a.puntaje(t), a, i))
+            .filter(|(p, a, _)| *p > 0.0 && !apps.contains(&normal(&a.nombre)))
+            .map(|(p, a, i)| {
+                let mut f = simbolo(a.icono, &a.nombre, a.detalle);
+                if i.size().width > 0 {
+                    f.tipo = 1;
+                    f.imagen = i.clone();
+                }
+                (p, f, Accion::AbrirCon(a.abre.clone(), a.args.into()))
             })
             .collect();
         v.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -1295,7 +1347,7 @@ impl Lanzador {
             Accion::App(id) => {
                 self.abrir_app(id);
             }
-            Accion::AbrirJuego(abre, args) => {
+            Accion::AbrirCon(abre, args) => {
                 sistema::abrir_con(&abre, &args);
                 self.cerrar(false);
             }
@@ -1775,6 +1827,7 @@ pub fn armar(
         recuerdo: RefCell::default(),
         apps: RefCell::default(),
         juegos: RefCell::default(),
+        de_windows: RefCell::default(),
         apps_leidas: Cell::new(None),
         fijadas: RefCell::default(),
         archivos: RefCell::default(),
