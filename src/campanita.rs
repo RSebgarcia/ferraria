@@ -170,6 +170,10 @@ pub fn nombre_propio() -> Option<String> {
 
 /// Listo para sonar; falla si Windows no lo sabe leer.
 fn abrir(ruta: &Path) -> windows::core::Result<MediaPlayer> {
+    // Que Windows no descargue las librerias del sonido a mitad de uso: lo hace cuando termina el ultimo hilo que
+    // usaba COM, aunque sea de otra cosa, y se cae el programa entero (CAE-131)
+    static VIVO: OnceLock<bool> = OnceLock::new();
+    VIVO.get_or_init(|| unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }.is_ok());
     let f = StorageFile::GetFileFromPathAsync(&HSTRING::from(ruta))?.join()?;
     let fuente = MediaSource::CreateFromStorageFile(&f)?;
     fuente.OpenAsync()?.join()?;
