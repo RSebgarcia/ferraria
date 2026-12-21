@@ -63,6 +63,19 @@ Stop-Ferraria
 New-Item -ItemType Directory -Force (Split-Path $exe) | Out-Null
 if (Test-Path $exe) { Copy-Item $exe $anterior -Force }
 Copy-Item $nuevo $exe -Force
+# El conector de Claude para la agenda (CAE-90). Si Claude lo tiene abierto no se puede pisar, pero si correr a un lado
+$agenda = Join-Path $repo 'target\release\ferraria-agenda.exe'
+$agendaNueva = Join-Path $repo 'target\nuevo\release\ferraria-agenda.exe'
+if (Test-Path $agendaNueva) {
+    try {
+        if (Test-Path $agenda) {
+            Remove-Item "$agenda.viejo" -Force -ErrorAction SilentlyContinue
+            Move-Item $agenda "$agenda.viejo" -Force
+        }
+        Copy-Item $agendaNueva $agenda -Force
+    }
+    catch { Write-Warning "No se pudo poner el conector nuevo de la agenda (sigue el de antes): $_" }
+}
 if (Start-Ferraria) {
     Write-Host "Listo: Ferraria actualizado y abierto."
     return
