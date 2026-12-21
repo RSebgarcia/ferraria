@@ -21,6 +21,10 @@ use windows_sys::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, 
 use windows_sys::Win32::Storage::FileSystem::{
     GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives,
 };
+use windows_sys::Win32::System::Memory::{
+    MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, VirtualQuery, FILE_MAP_READ,
+    MEMORY_BASIC_INFORMATION,
+};
 use windows_sys::Win32::System::Performance::{
     PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
     PdhOpenQueryW, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE,
@@ -171,6 +175,8 @@ pub struct Disco {
 pub struct Lectura {
     /// De 0 a 1
     pub cpu: f32,
+    /// En grados, si MSI Afterburner esta abierto (CAE-146)
+    pub cpu_temp: Option<f32>,
     pub ram: (u64, u64),
     pub discos: Vec<Disco>,
     /// De 0 a 1. None = no se midio o no se puede
@@ -201,6 +207,7 @@ impl Medidor {
         let (trafico, total) = self.red();
         Lectura {
             cpu: self.cpu(),
+            cpu_temp: con_gpu.then(de_afterburner).flatten(),
             ram: ram(),
             discos: discos(),
             gpu: self.gpu.as_mut().and_then(|g| g.uso()),
@@ -368,9 +375,92 @@ fn temperatura() -> Option<f32> {
     }
 }
 
+/// La temperatura del procesador. Windows no la da sin un controlador propio, que pide ser administrador y choca con
+/// antivirus y antitrampas: se toma prestada de MSI Afterburner, que la deja a la vista de los demas programas
+/// (CAE-146). None si no esta abierto.
+fn de_afterburner() -> Option<f32> {
+    unsafe {
+        let m = OpenFileMappingW(FILE_MAP_READ, 0, w!("MAHMSharedMemory"));
+        if m.is_null() {
+            return None;
+        }
+        let v = MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0);
+        CloseHandle(m);
+        if v.Value.is_null() {
+            return None;
+        }
+        let mut i: MEMORY_BASIC_INFORMATION = zeroed();
+        let mide = VirtualQuery(v.Value, &mut i, size_of::<MEMORY_BASIC_INFORMATION>());
+        // Una copia: Afterburner escribe ahi mientras tanto
+        let datos = if mide == 0 {
+            Vec::new()
+        } else {
+            std::slice::from_raw_parts(v.Value as *const u8, i.RegionSize).to_vec()
+        };
+        UnmapViewOfFile(v);
+        temperatura_de_cpu(&datos)
+    }
+}
+
+/// Lo que publica Afterburner: un encabezado que dice donde empiezan los sensores, cuantos son y cuanto mide cada
+/// uno. Los del procesador entero no son de ninguna placa; los demas son de un nucleo.
+fn temperatura_de_cpu(d: &[u8]) -> Option<f32> {
+    const FIRMA: u32 = 0x4D41_484D; // "MAHM"
+    const CPU: u32 = 0x80;
+    /// Cinco textos de 260: nombre, unidad y otros tres
+    const TEXTOS: usize = 5 * 260;
+    let en = |i: usize| -> Option<u32> {
+        let b = d.get(i..i.checked_add(4)?)?;
+        Some(u32::from_le_bytes(b.try_into().ok()?))
+    };
+    if en(0)? != FIRMA {
+        return None;
+    }
+    let (inicio, cuantos, mide) = (en(8)? as usize, en(12)? as usize, en(16)? as usize);
+    // Valor, minimo, maximo, marcas, placa y que mide
+    let sensor = (0..cuantos.min(1024))
+        .map(|n| inicio + n * mide + TEXTOS)
+        .find(|&p| en(p + 20) == Some(CPU) && en(p + 16) == Some(u32::MAX))?;
+    // Sin dato pone el numero mas grande que hay
+    Some(f32::from_bits(en(sensor)?)).filter(|t| (1.0..150.0).contains(t))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_temperatura_de_afterburner() {
+        let armar = |sensores: &[(f32, u32, u32)]| {
+            let mide = 1324;
+            let mut d = vec![0u8; 32 + mide * sensores.len()];
+            let mut pon = |i: usize, v: u32| d[i..i + 4].copy_from_slice(&v.to_le_bytes());
+            for (i, v) in [0x4D41_484D, 0x20000, 32, sensores.len() as u32, mide as u32]
+                .into_iter()
+                .enumerate()
+            {
+                pon(i * 4, v);
+            }
+            for (n, (valor, placa, que)) in sensores.iter().enumerate() {
+                let p = 32 + n * mide + 1300;
+                pon(p, valor.to_bits());
+                pon(p + 16, *placa);
+                pon(p + 20, *que);
+            }
+            d
+        };
+        let placa = (60.0, 0, 0);
+        let nucleo = (70.0, 0, 0x80);
+        let d = armar(&[placa, nucleo, (64.1, u32::MAX, 0x80)]);
+        assert_eq!(temperatura_de_cpu(&d), Some(64.1));
+        // Cortado, sin el sensor, sin dato o de otro programa: no se sabe
+        assert_eq!(temperatura_de_cpu(&d[..d.len() - 10]), None);
+        assert_eq!(temperatura_de_cpu(&armar(&[placa, nucleo])), None);
+        let vacio = armar(&[(f32::MAX, u32::MAX, 0x80)]);
+        assert_eq!(temperatura_de_cpu(&vacio), None);
+        assert_eq!(temperatura_de_cpu(&[0; 64]), None);
+        assert_eq!(temperatura_de_cpu(&[]), None);
+    }
 
     #[test]
     fn mide_esta_pc() {
@@ -382,8 +472,8 @@ mod tests {
         assert!(l.ram.0 > 0 && l.ram.0 < l.ram.1);
         assert!(l.discos.iter().any(|d| d.letra == 'C' && d.usado < d.total));
         println!(
-            "cpu {} ram {:?} gpu {:?} temp {:?} red {:?} discos {:?}",
-            l.cpu, l.ram, l.gpu, l.gpu_temp, l.trafico, l.discos
+            "cpu {} a {:?} ram {:?} gpu {:?} temp {:?} red {:?} discos {:?}",
+            l.cpu, l.cpu_temp, l.ram, l.gpu, l.gpu_temp, l.trafico, l.discos
         );
     }
 }
