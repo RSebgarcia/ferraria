@@ -157,6 +157,15 @@ pub fn repasar() {
     }
 }
 
+/// El que sigue: que es y para cuando (vacio = sin hora). Es para la pantalla de inactividad (CAE-62).
+pub fn proximo() -> Option<(String, String)> {
+    let p = ELLOS.with_borrow(|p| p.clone())?;
+    let v = p.lista.borrow().ver();
+    let p = v.into_iter().find(|p| !p.hecho)?;
+    let cuando = p.hora.map(|h| pendientes::decir(h, ahora()));
+    Some((p.texto, cuando.unwrap_or_default()))
+}
+
 pub fn armar(panel: &PanelUtilidades) {
     let ruta = config::carpeta().join("ferraria-pendientes.json");
     let yo = Rc::new(Pendientes {

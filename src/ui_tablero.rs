@@ -270,7 +270,7 @@ impl Tablero {
         let escala = self.mons[self.donde.get()].escala;
         let lados = TAPAS.map(|l| (l * escala).round() as u32);
         let elegido = self.musica.borrow().elegido.clone();
-        a.a_medios = Some(medios::mirar(elegido, lados, |a| {
+        a.a_medios = Some(medios::mirar(elegido, lados, 0.5, |a| {
             con_el_tablero(move |t| t.ahora(a))
         }));
     }
@@ -826,7 +826,7 @@ fn hoy() -> (i32, i32, i32) {
     (t.wYear as i32, t.wMonth as i32, t.wDay as i32)
 }
 
-fn ahora_local() -> SYSTEMTIME {
+pub fn ahora_local() -> SYSTEMTIME {
     unsafe {
         let mut t = std::mem::zeroed();
         GetLocalTime(&mut t);

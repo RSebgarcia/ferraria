@@ -25,8 +25,8 @@ use crate::ui_color;
 use crate::ui_tablero;
 use crate::ventanas;
 use crate::{
-    ajustes, ui_ajustes, ui_utilidades, AppFijada, FilaFicha, FilaLanzador, FondoLanzador,
-    PanelLanzador,
+    ajustes, ui_ajustes, ui_inactividad, ui_utilidades, AppFijada, FilaFicha, FilaLanzador,
+    FondoLanzador, PanelLanzador,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -233,6 +233,8 @@ enum Accion {
     Configuracion,
     /// Los de Ferraria (CAE-60)
     Ajustes,
+    /// La pantalla del reloj, sin esperar (CAE-62)
+    Inactividad,
     Energia(Energia),
 }
 
@@ -1227,6 +1229,12 @@ impl Lanzador {
                 Configuracion,
             ),
             (
+                "\u{f6c4}",
+                "Idle screen",
+                "The clock over your wallpaper, right now",
+                Inactividad,
+            ),
+            (
                 "\u{e899}",
                 "Lock",
                 "Lock the session",
@@ -1571,6 +1579,10 @@ impl Lanzador {
             Accion::Configuracion => {
                 sistema::abrir("ms-settings:");
                 self.cerrar(false);
+            }
+            Accion::Inactividad => {
+                self.cerrar(true);
+                slint::Timer::single_shot(Duration::from_millis(420), ui_inactividad::empezar);
             }
             Accion::Energia(e) => {
                 self.cerrar(true);

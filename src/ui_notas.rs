@@ -2,6 +2,7 @@
 //! y los ajustes. Sin otra PC emparejada no corre nada.
 
 use crate::ajustes::{si, Opcion};
+use crate::inactividad;
 use crate::notas::{Ahora, Cambio, Cuaderno};
 use crate::notas_red::{self as red, Enlace};
 use crate::ui_avisos::{self, avisar, avisar_de, Tipo};
@@ -448,30 +449,7 @@ pub fn inactividad() {
 const AUSENTE_MS: u32 = 10 * 60 * 1000;
 
 fn ausente() -> bool {
-    use windows_sys::Win32::System::Power::{
-        CallNtPowerInformation, SystemExecutionState, ES_DISPLAY_REQUIRED,
-    };
-    use windows_sys::Win32::System::SystemInformation::GetTickCount;
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-    unsafe {
-        let mut l = LASTINPUTINFO {
-            cbSize: size_of::<LASTINPUTINFO>() as u32,
-            dwTime: 0,
-        };
-        if GetLastInputInfo(&mut l) == 0 || GetTickCount().wrapping_sub(l.dwTime) < AUSENTE_MS {
-            return false;
-        }
-        // Un video (el navegador, un reproductor) le pide a Windows que no apague la pantalla: mirando no es irse
-        let mut estado: u32 = 0;
-        let r = CallNtPowerInformation(
-            SystemExecutionState,
-            std::ptr::null(),
-            0,
-            (&mut estado as *mut u32).cast(),
-            size_of::<u32>() as u32,
-        );
-        !(r == 0 && estado & ES_DISPLAY_REQUIRED != 0)
-    }
+    inactividad::quieta() >= AUSENTE_MS && !inactividad::con_video()
 }
 
 /// A mano, desde la tarjeta.

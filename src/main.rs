@@ -25,6 +25,7 @@ mod estado;
 mod extras;
 mod fondos;
 mod glazewm;
+mod inactividad;
 mod inicio;
 mod juegos;
 mod lanzador;
@@ -67,6 +68,7 @@ mod ui_bandeja;
 mod ui_color;
 mod ui_copiado;
 mod ui_estado;
+mod ui_inactividad;
 mod ui_lanzador;
 mod ui_menu;
 mod ui_mini;
@@ -714,6 +716,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     completa::arrancar(mons.clone());
     barra_windows::arrancar(pedido);
     actualizar::arrancar();
+    // La pantalla de inactividad (CAE-62)
+    let inactivas = ui_inactividad::armar(&mons)?;
     // El tablero (CAE-57)
     let tablero = ui_tablero::armar(&mons_p, &cfg_p)?;
     // El lanzador (CAE-58)
@@ -818,6 +822,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         let listas: Vec<_> = listas.iter().map(|l| l.as_weak()).collect();
         let minis: Vec<_> = minis.iter().map(|m| m.as_weak()).collect();
         let relojes = relojes.clone();
+        let inactivas = inactivas.clone();
         std::thread::spawn(move || {
             let mut vista = None;
             let mut de_aeri = None;
@@ -845,6 +850,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                     color_texto.store(empacar(suave), Ordering::Relaxed);
                     let (minis, flota) = (minis.clone(), flota.clone());
                     let relojes = relojes.clone();
+                    let inactivas = inactivas.clone();
                     let (isla, tostadas) = (isla.clone(), tostadas.clone());
                     let (sesion, osd, menu) = (sesion.clone(), osd.clone(), menu.clone());
                     let (tablero, lanzador) = (tablero.clone(), lanzador.clone());
@@ -888,6 +894,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                         // Los paneles sueltos usan los colores de los minipaneles
                         let minis: Vec<_> = minis.iter().filter_map(|m| m.upgrade()).collect();
                         let relojes: Vec<_> = relojes.iter().filter_map(|r| r.upgrade()).collect();
+                        let inactivas: Vec<_> =
+                            inactivas.iter().filter_map(|r| r.upgrade()).collect();
                         let (flota, isla, tostadas) =
                             (flota.upgrade(), isla.upgrade(), tostadas.upgrade());
                         let (sesion, osd, menu) = (sesion.upgrade(), osd.upgrade(), menu.upgrade());
@@ -906,7 +914,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                             .chain(utilidades.iter().map(|v| v.global::<TintaMini>()))
                             .chain(selector.iter().map(|v| v.global::<TintaMini>()))
                             .chain(ventana.iter().map(|v| v.global::<TintaMini>()))
-                            .chain(relojes.iter().map(|v| v.global::<TintaMini>()));
+                            .chain(relojes.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(inactivas.iter().map(|v| v.global::<TintaMini>()));
                         for t in tintas {
                             t.set_superficie(sup);
                             t.set_contenedor(con);
@@ -951,6 +960,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         for i in 0..ubicadas.len() {
             let marco = monitores::ubicar(&format!("ferraria-marco-{i}"), Capa::Aire);
             monitores::ubicar(&ui_reloj::titulo(i), Capa::Fondo);
+            monitores::ubicar(&ui_inactividad::titulo(i), Capa::Arriba);
+            monitores::mostrar(&ui_inactividad::titulo(i), false);
             let panel = format!("ferraria-modo-{i}");
             let mut panel_ok = monitores::ubicar(&panel, Capa::Arriba);
             monitores::mostrar(&panel, false);

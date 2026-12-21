@@ -14,9 +14,9 @@ use crate::ui_lanzador::{self, LISTA_ATAJOS, VARIANTES};
 use crate::ui_notas::Pareja;
 use crate::widgets::{self, Widget, DEL_TABLERO, UTILES};
 use crate::{
-    actualizar, avisos, campanita, clima, estado, extras, fondos, inicio, tecla_win, tema,
-    ui_bandeja, ui_notas, ui_reloj, ui_tablero, ui_utilidades, ventanas, Barra, FilaAjuste,
-    OpcionAjuste, PanelAjustes, SeccionAjuste,
+    actualizar, avisos, campanita, clima, estado, extras, fondos, inactividad, inicio, tecla_win,
+    tema, ui_bandeja, ui_inactividad, ui_notas, ui_reloj, ui_tablero, ui_utilidades, ventanas,
+    Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -226,6 +226,7 @@ fn llave(clave: &str, icono: &str, titulo: &str, detalle: &str) -> FilaAjuste {
         "vidrio" => tema::ajustes().vidrio,
         "juego" => ui_utilidades::juego(),
         "no_molestar" => avisos::no_molestar(),
+        "inactividad_musica" => ui_inactividad::diseno().con_musica,
         c => ajustes::por_nombre(c).is_some_and(si),
     };
     FilaAjuste {
@@ -673,6 +674,7 @@ impl Ventana {
     }
 
     fn escritorio(&self) -> (Heroe, Vec<SeccionAjuste>) {
+        let inactiva = ui_inactividad::diseno();
         let estado = |o, nombre| {
             let icono = if si(o) { "\u{f0be}" } else { "\u{f08f}" };
             chip(icono, nombre)
@@ -735,6 +737,45 @@ impl Ventana {
                         "\u{e9b0}",
                         "Open GlazeWM with Ferraria",
                         "Separate workspaces on each screen; off, Windows desktops",
+                    ),
+                ],
+            ),
+            seccion(
+                "Idle screen",
+                vec![
+                    con_opciones(
+                        fila(
+                            5,
+                            "inactividad_espera",
+                            "\u{e425}",
+                            "Appears after",
+                            "Without touching the PC; never over a video or a full-screen game",
+                        ),
+                        ["5 min", "10 min", "20 min", "Never"]
+                            .iter()
+                            .enumerate()
+                            .map(|(i, n)| opcion(&i.to_string(), "", n, i == inactiva.espera()))
+                            .collect(),
+                    ),
+                    llave(
+                        "inactividad_musica",
+                        "\u{e405}",
+                        "Even while music plays",
+                        "Off, it waits until the music stops",
+                    ),
+                    boton(
+                        "inactividad_editar",
+                        "\u{e429}",
+                        "How it looks",
+                        "Clock, background and what is around it",
+                        ("\u{f097}", "Customize"),
+                    ),
+                    boton(
+                        "inactividad_empezar",
+                        "\u{f6c4}",
+                        "See it now",
+                        "Also in the power menu and the launcher",
+                        ("\u{e037}", "Start"),
                     ),
                 ],
             ),
@@ -912,7 +953,7 @@ impl Ventana {
                         "letras",
                         "\u{ec0b}",
                         "Synced lyrics",
-                        "From LRCLIB, in the Media tab. Off, nothing is sent",
+                        "From LRCLIB, in Media and the idle screen. Off, nothing is sent",
                     ),
                 ],
             ),
@@ -1163,6 +1204,7 @@ impl Ventana {
                 avisos::poner_no_molestar(v);
                 let _ = self.tx.send(Orden::Avisos);
             }
+            "inactividad_musica" => ui_inactividad::cambiar(|d| d.con_musica = v),
             c => {
                 let Some(o) = ajustes::por_nombre(c) else {
                     return;
@@ -1221,6 +1263,10 @@ impl Ventana {
                 a.variante = id.into();
                 a.esquema.clear();
             }),
+            "inactividad_espera" => {
+                let i = id.parse().unwrap_or(1usize).min(3);
+                ui_inactividad::cambiar(|d| d.minutos = inactividad::ESPERAS[i]);
+            }
             "lugar_barra" => {
                 let mut m = self.medidas.1.get();
                 m.abajo = id == "abajo";
@@ -1316,6 +1362,8 @@ impl Ventana {
                 self.cerrar();
                 ui_lanzador::alternar(None, ui_lanzador::FONDOS);
             }
+            "inactividad_editar" => ui_inactividad::editar(),
+            "inactividad_empezar" => ui_inactividad::empezar(),
             "al_azar" => ui_lanzador::fondo_al_azar(),
             "notas_mostrar" => ui_notas::mostrar_codigo(),
             "notas_soltar" => ui_notas::soltar(),
