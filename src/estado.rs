@@ -35,6 +35,9 @@ pub struct Estado {
     pub tema: Option<crate::tema::Elegido>,
     #[serde(default)]
     pub lanzador: Lanzador,
+    /// Como es la pantalla de inactividad (CAE-62), y cuando sale.
+    #[serde(default)]
+    pub inactividad: crate::inactividad::Diseno,
     /// Lo elegido en la ventana de ajustes (CAE-60), y si ya se mostro la bienvenida.
     #[serde(default)]
     pub ajustes: crate::ajustes::Guardados,

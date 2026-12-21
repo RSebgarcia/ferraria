@@ -13,9 +13,9 @@ component Boton inherits Rectangle {
     in property <bool> animar: true;
     callback encima();
     callback clic();
-    width: 84px;
-    height: 84px;
-    border-radius: elegido ? 40px : 25px;
+    width: 78px;
+    height: 78px;
+    border-radius: elegido ? 38px : 24px;
     background: TintaMini.contenedor;
     accessible-role: button;
     accessible-label: nombre;
@@ -69,7 +69,7 @@ export component PanelSesion inherits Window {
     in property <bool> animar: true;
     in property <length> radio: 25px;
     in-out property <int> elegido;
-    // 0 bloquear, 1 suspender, 2 cerrar sesion, 3 reiniciar, 4 apagar
+    // 0 bloquear, 1 la pantalla de inactividad, 2 suspender, 3 cerrar sesion, 4 reiniciar, 5 apagar
     callback accion(int);
     callback cerrar();
     public function enfocar() {
@@ -85,9 +85,9 @@ export component PanelSesion inherits Window {
             if (e.text == Key.Escape) {
                 root.cerrar();
             } else if (e.text == Key.DownArrow || e.text == Key.Tab) {
-                root.elegido = Math.mod(root.elegido + 1, 5);
+                root.elegido = Math.mod(root.elegido + 1, 6);
             } else if (e.text == Key.UpArrow || e.text == Key.Backtab) {
-                root.elegido = Math.mod(root.elegido + 4, 5);
+                root.elegido = Math.mod(root.elegido + 5, 6);
             } else if ((e.text == Key.Return || e.text == " ") && !e.repeat) {
                 root.accion(root.elegido);
             }
@@ -102,9 +102,10 @@ export component PanelSesion inherits Window {
             superficie: TintaMini.superficie;
             VerticalLayout {
                 padding: 18px;
-                spacing: 12px;
+                spacing: 10px;
                 for b[i] in [
                     { icono: "\u{e897}", nombre: "Lock", forma: @image-url("formas/galleta.png") },
+                    { icono: "\u{f6c4}", nombre: "Idle screen", forma: @image-url("formas/trebol.png") },
                     { icono: "\u{f159}", nombre: "Sleep", forma: @image-url("formas/sol.png") },
                     { icono: "\u{e9ba}", nombre: "Sign out", forma: @image-url("formas/gema.png") },
                     { icono: "\u{f053}", nombre: "Restart", forma: @image-url("formas/estallido.png") },
@@ -113,7 +114,7 @@ export component PanelSesion inherits Window {
                     icono: b.icono;
                     nombre: b.nombre;
                     forma: b.forma;
-                    peligro: i >= 3;
+                    peligro: i >= 4;
                     elegido: root.elegido == i;
                     animar: root.animar;
                     encima => {

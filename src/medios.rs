@@ -4,6 +4,7 @@
 use crate::apps::{self, App};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use windows::Foundation::TypedEventHandler;
@@ -19,6 +20,13 @@ use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
 /// Lado de la tapa de la isla, en pixeles (se muestra a 64 px logicos).
 const LADO: u32 = 128;
+
+static SUENA: AtomicBool = AtomicBool::new(false);
+
+/// Si algo esta sonando ahora.
+pub fn suena() -> bool {
+    SUENA.load(Ordering::Relaxed)
+}
 
 #[derive(Clone, Default)]
 pub struct Cancion {
@@ -113,6 +121,7 @@ pub fn arrancar(pintar: impl Fn(Option<Cancion>, bool) + Send + 'static) -> Send
                 ultimas.insert(id, k);
             }
             primera = false;
+            SUENA.store(c.as_ref().is_some_and(|c| c.suena), Ordering::Relaxed);
             pintar(c, nueva);
 
             let mut p = match falta {
@@ -244,10 +253,11 @@ pub struct Ahora {
 }
 
 /// Mira todos los reproductores una vez por segundo, hasta que se suelta lo que devuelve.
-/// `lados` son los tamanos de la tapa, en pixeles.
+/// `lados` son los tamanos de la tapa, en pixeles; `redonda`, el radio de las puntas (0.5 = un circulo).
 pub fn mirar(
     mut elegido: String,
     lados: [u32; 2],
+    redonda: f32,
     pintar: impl Fn(Ahora) + Send + 'static,
 ) -> Sender<Pedido> {
     let (tx, rx) = channel();
@@ -322,8 +332,9 @@ pub fn mirar(
                 });
                 tapa_de.1 = i.is_some();
                 tapa_de.2 += 1;
-                a.tapas =
-                    Some(lados.map(|l| i.as_ref().map(|i| recortar(i, (l, l), l as f32 / 2.0))));
+                a.tapas = Some(
+                    lados.map(|l| i.as_ref().map(|i| recortar(i, (l, l), l as f32 * redonda))),
+                );
             }
             pintar(a);
 
@@ -482,7 +493,7 @@ mod tests {
             }
         });
         let antes = std::sync::Mutex::new(String::new());
-        let tablero = mirar(String::new(), [16, 16], move |a| {
+        let tablero = mirar(String::new(), [16, 16], 0.5, move |a| {
             let uno = |l: &Lector| format!("[{} {} suena {}]", l.app.nombre, l.titulo, l.suena);
             let todos: String = a.lectores.iter().map(uno).collect();
             let ve = format!("elegido {:?}: {todos}", a.id);

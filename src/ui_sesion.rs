@@ -4,7 +4,7 @@
 use crate::config::Config;
 use crate::monitores::{self, Monitor};
 use crate::sistema::{self, Energia};
-use crate::PanelSesion;
+use crate::{ui_inactividad, PanelSesion};
 use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -15,17 +15,25 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegr
 
 pub const TITULO: &str = "ferraria-sesion";
 /// Medidas del panel en px logicos (como en ui/panel-sesion.slint).
-const ANCHO: f32 = 120.0;
-const ALTO: f32 = 504.0;
+const ANCHO: f32 = 114.0;
+const ALTO: f32 = 554.0;
 
 /// En el orden de los botones.
-const ACCIONES: [Energia; 5] = [
-    Energia::Bloquear,
-    Energia::Suspender,
-    Energia::CerrarSesion,
-    Energia::Reiniciar,
-    Energia::Apagar,
+const ACCIONES: [Accion; 6] = [
+    Accion::Sistema(Energia::Bloquear),
+    Accion::Inactividad,
+    Accion::Sistema(Energia::Suspender),
+    Accion::Sistema(Energia::CerrarSesion),
+    Accion::Sistema(Energia::Reiniciar),
+    Accion::Sistema(Energia::Apagar),
 ];
+
+#[derive(Clone, Copy)]
+enum Accion {
+    Sistema(Energia),
+    /// La pantalla del reloj, sin esperar (CAE-62)
+    Inactividad,
+}
 
 struct Sesion {
     panel: PanelSesion,
@@ -149,7 +157,10 @@ pub fn armar(
             return;
         };
         // Cuando el menu ya se fue
-        slint::Timer::single_shot(Duration::from_millis(420), move || sistema::energia(a));
+        slint::Timer::single_shot(Duration::from_millis(420), move || match a {
+            Accion::Sistema(e) => sistema::energia(e),
+            Accion::Inactividad => ui_inactividad::empezar(),
+        });
     });
     LA_SESION.set(Some(s));
     Ok(debil)

@@ -95,6 +95,18 @@ pub fn asomar(i: usize) {
     }
 }
 
+/// Hace esa pregunta como si Ferraria no mantuviera despierta la PC: Windows no distingue quien lo pidio. Va en el
+/// hilo de las ventanas, que es el que lo pidio.
+pub fn sin_mantener<T>(f: impl FnOnce() -> T) -> T {
+    let Some(u) = utilidades().filter(|u| u.panel.get_despierta()) else {
+        return f();
+    };
+    u.despertar(false);
+    let r = f();
+    u.despertar(true);
+    r
+}
+
 pub fn abierto() -> bool {
     utilidades().is_some_and(|u| u.panel.get_abierto())
 }

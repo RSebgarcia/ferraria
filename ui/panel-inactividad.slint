@@ -1,0 +1,595 @@
+// La pantalla de inactividad (CAE-62): el fondo con un reloj y lo que se elija alrededor, en nueve lugares. En modo
+// edicion se achica, y al costado queda con que cambiarla (ui/editor-inactividad.slint). Los datos y cuando sale los
+// maneja src/ui_inactividad.rs; las medidas van en `u`, el 1 % del alto de la pantalla, asi en chico se ve igual.
+import { TintaMini } from "panel-mini.slint";
+import { Simbolo } from "panel-tablero.slint";
+import { Curva } from "cajon.slint";
+import { Editor, Diseno } from "editor-inactividad.slint";
+
+// Que piezas van en cada lugar (de arriba a la izquierda a abajo a la derecha)
+export struct LugarInactivo {
+    piezas: [int],
+}
+
+// Un digito del reloj de tarjetas: las dos mitades de ahora y las de antes
+export struct TarjetaReloj {
+    arriba: image,
+    abajo: image,
+    antes-arriba: image,
+    antes-abajo: image,
+    cambia: bool,
+}
+
+export global Escena {
+    in property <bool> editando;
+    in property <[LugarInactivo]> lugares;
+    in property <string> horas: "09";
+    in property <string> minutos: "41";
+    in property <string> fecha;
+    in property <[TarjetaReloj]> tarjetas;
+    // Por donde va la vuelta de las tarjetas y la entrada de una linea nueva de la letra, de 0 a 1
+    in property <float> giro: 1;
+    in property <float> entra: 1;
+    in property <string> saludo;
+    in property <string> clima-icono: "\u{f172}";
+    in property <string> clima;
+    in property <string> clima-detalle;
+    in property <image> tapa;
+    in property <string> titulo;
+    in property <string> artista;
+    // Negativo = no se sabe cuanto dura
+    in property <float> avance;
+    // La de antes, la de ahora y las dos que siguen
+    in property <[string]> letra;
+    in property <string> pendiente;
+    in property <string> pendiente-cuando;
+    in property <string> otra;
+    in property <string> otra-detalle;
+    in property <string> sistema;
+    in property <string> sistema-detalle;
+
+    in-out property <int> arrastra: -1;
+    in-out property <int> destino: -1;
+    // La pieza que tiene el teclado: al cambiar de lugar se dibuja de nuevo
+    in-out property <int> foco: -1;
+    // A un lugar, o un paso: -1 izquierda, -2 derecha, -3 arriba, -4 abajo
+    callback mover(int, int);
+    callback ocultar(int);
+
+    // Sobre el fondo oscurecido el texto va siempre claro, aunque el tema sea claro
+    property <bool> dia: TintaMini.superficie.to-hsv().value > 0.5;
+    out property <color> tinta: dia ? TintaMini.superficie : TintaMini.texto;
+    out property <color> suave: dia ? TintaMini.superficie.transparentize(0.2) : TintaMini.texto-suave;
+    out property <color> acento: dia ? TintaMini.contenedor-primario : TintaMini.primario;
+}
+
+component Carta inherits Rectangle {
+    in property <TarjetaReloj> t;
+    in property <length> s;
+    property <length> h: s * 0.494;
+    property <float> g: t.cambia ? Escena.giro : 1;
+    property <float> cae: max(0, cos(g * 180deg));
+    property <float> sube: max(0, -1 * cos(g * 180deg));
+    width: s * 0.7;
+    height: s;
+    Image {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: h;
+        image-fit: fill;
+        source: t.arriba;
+    }
+    Image {
+        x: 0px;
+        y: s - h;
+        width: parent.width;
+        height: h;
+        image-fit: fill;
+        source: g < 1 ? t.antes-abajo : t.abajo;
+    }
+    if g < 0.5: Rectangle {
+        x: 0px;
+        y: h - self.height;
+        width: parent.width;
+        height: h * cae;
+        Image {
+            width: 100%;
+            height: 100%;
+            image-fit: fill;
+            source: t.antes-arriba;
+        }
+        Rectangle {
+            background: #000.with-alpha((1 - cae) * 0.55);
+        }
+    }
+    if g >= 0.5 && g < 1: Rectangle {
+        x: 0px;
+        y: s - h;
+        width: parent.width;
+        height: h * sube;
+        Image {
+            width: 100%;
+            height: 100%;
+            image-fit: fill;
+            source: t.abajo;
+        }
+        Rectangle {
+            background: #000.with-alpha((1 - sube) * 0.35);
+        }
+    }
+}
+
+// Numeros grandes sin el aire que la tipografia deja arriba y abajo
+component Cifras inherits Rectangle {
+    in property <string> texto;
+    in property <length> s;
+    in property <color> tinta: Escena.tinta;
+    width: t.preferred-width;
+    height: s * 0.8;
+    t := Text {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        height: self.preferred-height;
+        text: texto;
+        color: tinta;
+        font-family: Diseno.cara == 0 ? "Google Sans Flex" : "Rubik";
+        font-weight: Diseno.cara == 0 ? 600 : Diseno.cara == 1 ? 700 : 400;
+        font-size: s;
+        letter-spacing: s * (Diseno.cara == 2 ? -0.05 : -0.035);
+        vertical-alignment: center;
+    }
+}
+
+component Reloj inherits VerticalLayout {
+    in property <length> u;
+    in property <int> columna;
+    property <length> s: Diseno.tamano * u;
+    property <LayoutAlignment> lado: columna == 0 ? LayoutAlignment.start : columna == 1 ? LayoutAlignment.center : LayoutAlignment.end;
+    spacing: Diseno.cara == 3 ? 4 * u : 2.6 * u;
+    if Diseno.cara != 3 && !Diseno.apilado: HorizontalLayout {
+        alignment: lado;
+        Cifras {
+            texto: Escena.horas + ":" + Escena.minutos;
+            s: root.s;
+        }
+    }
+    if Diseno.cara != 3 && Diseno.apilado: VerticalLayout {
+        spacing: s * 0.06;
+        HorizontalLayout {
+            alignment: lado;
+            Cifras {
+                texto: Escena.horas;
+                s: root.s;
+            }
+        }
+        HorizontalLayout {
+            alignment: lado;
+            Cifras {
+                texto: Escena.minutos;
+                s: root.s;
+                tinta: Escena.acento;
+            }
+        }
+    }
+    if Diseno.cara == 3 && !Diseno.apilado: HorizontalLayout {
+        alignment: lado;
+        spacing: s * 0.045;
+        for t[i] in Escena.tarjetas: HorizontalLayout {
+            padding-left: i == 2 ? s * 0.16 : 0px;
+            Carta {
+                t: t;
+                s: root.s;
+            }
+        }
+    }
+    if Diseno.cara == 3 && Diseno.apilado: HorizontalLayout {
+        alignment: lado;
+        VerticalLayout {
+            spacing: s * 0.05;
+            for fila in 2: HorizontalLayout {
+                spacing: s * 0.036;
+                for d in 2: Carta {
+                    t: Escena.tarjetas[fila * 2 + d];
+                    s: root.s * 0.8;
+                }
+            }
+        }
+    }
+    Text {
+        text: Escena.fecha;
+        font-size: 3.1 * u;
+        color: Escena.tinta;
+        horizontal-alignment: columna == 0 ? left : columna == 1 ? center : right;
+    }
+}
+
+component Renglon inherits HorizontalLayout {
+    in property <length> u;
+    in property <string> icono;
+    in property <string> titulo;
+    in property <string> detalle;
+    spacing: 1.6 * u;
+    Simbolo {
+        text: icono;
+        font-size: 4.4 * u;
+        color: Escena.acento;
+    }
+    VerticalLayout {
+        alignment: center;
+        Text {
+            text: titulo;
+            font-size: 2.7 * u;
+            font-weight: 600;
+            color: Escena.tinta;
+        }
+        if detalle != "": Text {
+            text: detalle;
+            font-size: 2.1 * u;
+            color: Escena.suave;
+        }
+    }
+}
+
+component Cancion inherits HorizontalLayout {
+    in property <length> u;
+    spacing: 1.9 * u;
+    if Escena.tapa.width > 0: Image {
+        width: 9.5 * u;
+        height: 9.5 * u;
+        source: Escena.tapa;
+        image-fit: fill;
+    }
+    if Escena.tapa.width == 0: Rectangle {
+        width: 9.5 * u;
+        height: 9.5 * u;
+        border-radius: 1.6 * u;
+        background: Escena.tinta.transparentize(0.85);
+        Simbolo {
+            text: "\u{e405}";
+            font-size: 4.4 * u;
+            color: Escena.acento;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 0.3 * u;
+        Text {
+            max-width: 52 * u;
+            text: Escena.titulo;
+            font-size: 2.7 * u;
+            font-weight: 600;
+            color: Escena.tinta;
+            overflow: elide;
+        }
+        Text {
+            max-width: 52 * u;
+            text: Escena.artista;
+            font-size: 2.1 * u;
+            color: Escena.suave;
+            overflow: elide;
+        }
+        if Escena.avance >= 0: HorizontalLayout {
+            alignment: start;
+            padding-top: 0.8 * u;
+            Rectangle {
+                width: 26 * u;
+                height: 0.5 * u;
+                border-radius: self.height / 2;
+                background: Escena.tinta.transparentize(0.75);
+                Rectangle {
+                    x: 0px;
+                    width: max(parent.height, parent.width * min(1, Escena.avance));
+                    border-radius: parent.border-radius;
+                    background: Escena.acento;
+                }
+            }
+        }
+    }
+}
+
+component Letra inherits VerticalLayout {
+    in property <length> u;
+    in property <length> ancho;
+    in property <int> columna;
+    width: ancho;
+    spacing: 1.8 * u;
+    for l[i] in Escena.letra: Rectangle {
+        height: t.preferred-height;
+        t := Text {
+            y: (1 - Escena.entra) * 3 * u;
+            width: ancho;
+            text: l;
+            wrap: word-wrap;
+            font-size: i == 1 ? 7 * u : 3.6 * u;
+            font-weight: 600;
+            color: i == 1 ? Escena.tinta : Escena.suave.transparentize(i == 3 ? 0.65 : 0.4);
+            horizontal-alignment: columna == 0 ? left : columna == 1 ? center : right;
+        }
+    }
+}
+
+component Pieza inherits Rectangle {
+    in property <int> tipo;
+    in property <int> columna;
+    in property <length> u;
+    // La escena: cuanto mide y donde empieza en la ventana
+    in property <length> ancho;
+    in property <length> alto;
+    in property <length> desde-x;
+    in property <length> desde-y;
+    property <length> dx;
+    property <length> dy;
+    property <bool> elegida: Escena.editando && (toque.has-hover || cierra.has-hover || teclas.has-focus);
+    min-width: dentro.preferred-width;
+    preferred-width: dentro.preferred-width;
+    min-height: dentro.preferred-height;
+    preferred-height: dentro.preferred-height;
+    accessible-role: button;
+    accessible-label: ["Clock", "Greeting", "Weather", "Music", "Lyrics", "Next to-do", "Other PC", "System"][tipo];
+
+    function lugar() -> int {
+        return max(0, min(2, floor((toque.absolute-position.y + toque.mouse-y - desde-y) / alto * 3))) * 3 + max(0, min(2, floor((toque.absolute-position.x + toque.mouse-x - desde-x) / ancho * 3)));
+    }
+
+    init => {
+        if (Escena.editando && Escena.foco == tipo) {
+            teclas.focus();
+        }
+    }
+
+    if Escena.editando: Rectangle {
+        x: dentro.x - 1.2 * u;
+        y: dentro.y - 1.2 * u;
+        width: dentro.width + 2.4 * u;
+        height: dentro.height + 2.4 * u;
+        border-radius: 1.8 * u;
+        border-width: elegida ? 2px : 1px;
+        border-color: elegida ? Escena.acento : Escena.acento.transparentize(0.6);
+        background: elegida ? Escena.acento.transparentize(0.92) : transparent;
+    }
+    dentro := VerticalLayout {
+        x: (columna == 0 ? 0px : columna == 1 ? (parent.width - self.width) / 2 : parent.width - self.width) + dx;
+        y: dy;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        if tipo == 0: Reloj {
+            u: root.u;
+            columna: root.columna;
+        }
+        if tipo == 1: Text {
+            text: Escena.saludo;
+            font-size: 4 * u;
+            font-weight: 600;
+            color: Escena.tinta;
+        }
+        if tipo == 2: Renglon {
+            u: root.u;
+            icono: Escena.clima-icono;
+            titulo: Escena.clima;
+            detalle: Escena.clima-detalle;
+        }
+        if tipo == 3: Cancion {
+            u: root.u;
+        }
+        if tipo == 4: Letra {
+            u: root.u;
+            columna: root.columna;
+            ancho: root.ancho * 0.62;
+        }
+        if tipo == 5: Renglon {
+            u: root.u;
+            icono: "\u{e6b1}";
+            titulo: Escena.pendiente;
+            detalle: Escena.pendiente-cuando;
+        }
+        if tipo == 6: Renglon {
+            u: root.u;
+            icono: "\u{e87e}";
+            titulo: Escena.otra;
+            detalle: Escena.otra-detalle;
+        }
+        if tipo == 7: Renglon {
+            u: root.u;
+            icono: "\u{e322}";
+            titulo: Escena.sistema;
+            detalle: Escena.sistema-detalle;
+        }
+    }
+    teclas := FocusScope {
+        width: 0px;
+        height: 0px;
+        enabled: Escena.editando;
+        changed has-focus => {
+            if (self.has-focus) {
+                Escena.foco = tipo;
+            }
+        }
+        key-pressed(e) => {
+            if (e.text == Key.LeftArrow) {
+                Escena.mover(tipo, -1);
+            } else if (e.text == Key.RightArrow) {
+                Escena.mover(tipo, -2);
+            } else if (e.text == Key.UpArrow) {
+                Escena.mover(tipo, -3);
+            } else if (e.text == Key.DownArrow) {
+                Escena.mover(tipo, -4);
+            } else if (e.text == Key.Delete || e.text == Key.Backspace) {
+                Escena.ocultar(tipo);
+            } else {
+                return reject;
+            }
+            return accept;
+        }
+    }
+    toque := TouchArea {
+        // No se mueve con la pieza: el arrastre se mide contra el lugar de partida
+        x: dentro.x - dx;
+        y: 0px;
+        width: dentro.width;
+        height: dentro.height;
+        enabled: Escena.editando;
+        mouse-cursor: !Escena.editando ? none : self.pressed ? grabbing : grab;
+        moved => {
+            if (self.pressed) {
+                dx = self.mouse-x - self.pressed-x;
+                dy = self.mouse-y - self.pressed-y;
+                if (abs(dx / 1px) + abs(dy / 1px) > 6) {
+                    Escena.arrastra = tipo;
+                    Escena.destino = root.lugar();
+                }
+            }
+        }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                teclas.focus();
+            } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                dx = 0px;
+                dy = 0px;
+                if (Escena.arrastra == tipo) {
+                    Escena.arrastra = -1;
+                    if (e.kind == PointerEventKind.up) {
+                        Escena.mover(tipo, Escena.destino);
+                    }
+                    Escena.destino = -1;
+                }
+            }
+        }
+    }
+    if elegida && Escena.arrastra < 0: Rectangle {
+        x: cierra.x;
+        y: cierra.y;
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
+        background: Escena.acento;
+        Simbolo {
+            text: "\u{e5cd}";
+            font-size: 16px;
+            color: TintaMini.sobre-primario;
+        }
+    }
+    cierra := TouchArea {
+        x: dentro.x + dentro.width + 1.2 * u - 13px;
+        y: -1.2 * u - 13px;
+        width: Escena.editando ? 26px : 0px;
+        height: 26px;
+        enabled: Escena.editando;
+        mouse-cursor: Escena.editando ? pointer : none;
+        clicked => {
+            Escena.ocultar(tipo);
+        }
+    }
+}
+
+export component PanelInactividad inherits Window {
+    in property <string> nombre;
+    in property <bool> abierto;
+    in property <bool> animar: true;
+    in property <image> fondo;
+    // El 1 % del alto de la escena, y su tamano: con eso se preparan el fondo y las tarjetas
+    out property <length> u: min(escena.height, escena.width * 0.5625) / 100;
+    out property <length> escena-ancho: escena.width;
+    out property <length> escena-alto: escena.height;
+    callback listo();
+    public function enfocar() {
+        teclas.focus();
+    }
+
+    title: nombre;
+    no-frame: true;
+    background: transparent;
+    default-font-family: "Google Sans Flex";
+
+    property <bool> editando: Escena.editando;
+    property <length> costado: 384px;
+    property <float> razon: root.width / max(1px, root.height);
+
+    teclas := FocusScope {
+        key-pressed(e) => {
+            if (editando && e.text == Key.Escape) {
+                root.listo();
+            }
+            return accept;
+        }
+        Rectangle {
+            opacity: abierto ? 1 : 0;
+            animate opacity { duration: !animar ? 0ms : abierto ? 700ms : 250ms; easing: ease-out; }
+            background: editando ? TintaMini.superficie : #000;
+
+            escena := Rectangle {
+                property <length> libre: root.width - costado - 28px;
+                width: editando ? min(libre - 28px, (root.height - 56px) * razon) : root.width;
+                height: editando ? self.width / razon : root.height;
+                x: editando ? 28px + (libre - 28px - self.width) / 2 : 0px;
+                y: (parent.height - self.height) / 2;
+                clip: true;
+                background: #000;
+                if !Diseno.negro: Image {
+                    width: 100%;
+                    height: 100%;
+                    source: fondo;
+                    image-fit: fill;
+                }
+                if !Diseno.negro: Rectangle {
+                    background: #000.with-alpha(Diseno.dim / 100);
+                }
+                if editando && Escena.arrastra >= 0: Rectangle {
+                    for i in 9: Rectangle {
+                        property <length> w: (parent.width - 9.2 * u) / 3;
+                        property <length> h: (parent.height - 9.2 * u) / 3;
+                        x: 3 * u + mod(i, 3) * (w + 1.6 * u);
+                        y: 3 * u + floor(i / 3) * (h + 1.6 * u);
+                        width: w;
+                        height: h;
+                        border-radius: 1.8 * u;
+                        background: Escena.destino == i ? Escena.acento.transparentize(0.7) : Escena.tinta.transparentize(0.92);
+                    }
+                }
+                for l[i] in Escena.lugares: Rectangle {
+                    property <int> columna: mod(i, 3);
+                    property <int> fila: floor(i / 3);
+                    width: v.preferred-width;
+                    height: v.preferred-height;
+                    x: columna == 0 ? escena.width * 0.05 : columna == 1 ? (escena.width - self.width) / 2 : escena.width * 0.95 - self.width;
+                    y: fila == 0 ? escena.height * 0.07 : fila == 1 ? (escena.height - self.height) / 2 : escena.height * 0.93 - self.height;
+                    v := VerticalLayout {
+                        width: self.preferred-width;
+                        height: self.preferred-height;
+                        spacing: 3.6 * u;
+                        for p in l.piezas: Pieza {
+                            tipo: p;
+                            columna: columna;
+                            u: root.u;
+                            ancho: escena.width;
+                            alto: escena.height;
+                            desde-x: escena.absolute-position.x;
+                            desde-y: escena.absolute-position.y;
+                        }
+                    }
+                }
+                // El dibujado por software no recorta en redondo: las esquinas se tapan
+                if editando: Curva { x: 0px; y: 0px; r: 18px; cx: 18px; cy: 18px; tinta: TintaMini.superficie; }
+                if editando: Curva { x: parent.width - 18px; y: 0px; r: 18px; cx: 0px; cy: 18px; tinta: TintaMini.superficie; }
+                if editando: Curva { x: 0px; y: parent.height - 18px; r: 18px; cx: 18px; cy: 0px; tinta: TintaMini.superficie; }
+                if editando: Curva { x: parent.width - 18px; y: parent.height - 18px; r: 18px; cx: 0px; cy: 0px; tinta: TintaMini.superficie; }
+            }
+
+            if !editando: TouchArea {
+                mouse-cursor: none;
+            }
+
+            if editando: Editor {
+                x: root.width - costado;
+                y: 0px;
+                width: costado;
+                height: parent.height;
+                animar: root.animar;
+                clara: Escena.tinta;
+                listo => {
+                    root.listo();
+                }
+            }
+        }
+    }
+}

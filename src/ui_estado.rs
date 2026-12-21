@@ -86,6 +86,7 @@ pub fn armar(
         let t = t.clone();
         let _ = slint::invoke_from_event_loop(move || {
             ui_tablero::clima(c.as_ref());
+            crate::ui_inactividad::clima(c.as_ref());
             // Sin grados, la barra no lo muestra
             let (icono, grados, ayuda) =
                 c.map_or_else(Default::default, |c| (c.icono, c.temperatura, c.ayuda));
