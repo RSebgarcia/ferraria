@@ -175,6 +175,7 @@ fn mirar() {
     });
 }
 
+/// Trae el conector de la version que esta abierta, si no es el que hay.
 fn al_dia_el_conector() {
     let Some(exe) = instalado().map(|e| e.with_file_name(CONECTOR)) else {
         return;
