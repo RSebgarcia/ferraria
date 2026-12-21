@@ -153,9 +153,41 @@ pub const LISTA_ATAJOS: [(&str, &str); 26] = [
     (": in the launcher", "Find an emoji"),
     (
         "/pdf, /xls, /app, /settings… in the launcher",
-        "Only that kind: also /games /img /doc /ppt /pbi /video /music /folder or any extension",
+        "Only that kind: also /games /yt /img /doc /ppt /pbi /video /music /folder or any extension",
     ),
 ];
+
+/// YouTube Music no deja que otro programa busque: se abre su pagina con lo escrito, en el navegador (CAE-136).
+fn de_youtube(buscado: &str) -> Filas {
+    let fila = |icono, titulo: &str, detalle: &str, donde: String| {
+        let url = format!("https://music.youtube.com/{donde}");
+        (
+            simbolo(icono, titulo, detalle),
+            Accion::AbrirCon(url, String::new()),
+        )
+    };
+    if buscado.is_empty() {
+        let mut v = vec![
+            fila(
+                "\u{e405}",
+                "YouTube Music",
+                "Type a song to search it, or Enter to open",
+                String::new(),
+            ),
+            fila(
+                "\u{e87d}",
+                "Liked music",
+                "YouTube Music",
+                "playlist?list=LM".into(),
+            ),
+            fila("\u{e030}", "Library", "YouTube Music", "library".into()),
+        ];
+        v[2].0.seccion = "YouTube Music".into();
+        return v;
+    }
+    let donde = format!("search?q={}", crate::web::escapar(buscado));
+    vec![fila("\u{e8b6}", buscado, "Search on YouTube Music", donde)]
+}
 
 type Pixeles = SharedPixelBuffer<Rgba8Pixel>;
 type Filas = Vec<(FilaLanzador, Accion)>;
@@ -677,6 +709,9 @@ impl Lanzador {
             v.extend(self.apps_para(&t).into_iter().map(|(_, f, a)| (f, a)));
             return v;
         }
+        if filtro == Some(lanzador::Filtro::YouTube) {
+            return de_youtube(&resto);
+        }
         // Lo escrito cambio: las secciones vuelven a cerrarse
         {
             let mut d = self.desplegadas.borrow_mut();
@@ -794,6 +829,11 @@ impl Lanzador {
             }
         }
         v.extend(aviso);
+        // Con "/music", ademas de los archivos
+        let musica = |f: &lanzador::Filtro| matches!(f, lanzador::Filtro::Extensiones(e) if e.iter().any(|e| e == "mp3"));
+        if filtro.as_ref().is_some_and(musica) && !resto.is_empty() {
+            v.extend(de_youtube(&resto));
+        }
         v
     }
 
@@ -1932,6 +1972,17 @@ pub fn armar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn busca_en_youtube_music() {
+        let v = de_youtube("daft punk & más");
+        let Accion::AbrirCon(url, _) = &v[0].1 else {
+            panic!("abre una pagina");
+        };
+        let q = "daft%20punk%20%26%20m%C3%A1s";
+        assert_eq!(url, &format!("https://music.youtube.com/search?q={q}"));
+        assert_eq!(de_youtube("").len(), 3, "sin nada escrito, los accesos");
+    }
 
     #[test]
     fn variantes_de_una_app() {

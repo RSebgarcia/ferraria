@@ -229,6 +229,8 @@ pub enum Filtro {
     /// La configuracion y las herramientas de Windows (CAE-129)
     Ajustes,
     Carpetas,
+    /// Buscar en YouTube Music (CAE-136)
+    YouTube,
     Extensiones(Vec<String>),
 }
 
@@ -271,6 +273,7 @@ pub fn filtro(t: &str) -> (Option<Filtro>, String) {
                         Filtro::Ajustes
                     }
                     "folder" | "folders" | "dir" | "carpeta" | "carpetas" => Filtro::Carpetas,
+                    "yt" | "ytm" | "youtube" | "ytmusic" => Filtro::YouTube,
                     _ => Filtro::Extensiones(
                         (GRUPOS.iter().find(|(n, _)| n.contains(&w.as_str()))).map_or_else(
                             || vec![w.clone()],
@@ -342,6 +345,10 @@ mod tests {
         assert_eq!(f("/app reap"), (Some(Filtro::Apps), "reap".into()));
         assert_eq!(f("/config red"), (Some(Filtro::Ajustes), "red".into()));
         assert_eq!(f("/games"), (Some(Filtro::Juegos), "".into()));
+        assert_eq!(
+            f("/yt daft punk"),
+            (Some(Filtro::YouTube), "daft punk".into())
+        );
         assert_eq!(f("reap /folder"), (Some(Filtro::Carpetas), "reap".into()));
         assert_eq!(
             f("/PDF ventas e:"),
