@@ -15,6 +15,15 @@ pub fn pedir(servidor: *const u16, ruta: &str) -> Option<String> {
 
 /// GET por HTTPS. None tambien si pasa de `tope` bytes.
 pub fn bajar(servidor: *const u16, ruta: &str, tope: usize) -> Option<Vec<u8>> {
+    hablar(servidor, ruta, None, tope)
+}
+
+/// POST por HTTPS de un JSON, y lo que contesta. Como mucho 4 MB.
+pub fn enviar(servidor: *const u16, ruta: &str, json: &str) -> Option<String> {
+    String::from_utf8(hablar(servidor, ruta, Some(json), 4 * 1024 * 1024)?).ok()
+}
+
+fn hablar(servidor: *const u16, ruta: &str, json: Option<&str>, tope: usize) -> Option<Vec<u8>> {
     struct Manija(*mut std::ffi::c_void);
     impl Drop for Manija {
         fn drop(&mut self) {
@@ -36,14 +45,27 @@ pub fn bajar(servidor: *const u16, ruta: &str, tope: usize) -> Option<Vec<u8>> {
         let conexion = abierta(WinHttpConnect(sesion.0, servidor, 443, 0))?;
         let pedido = abierta(WinHttpOpenRequest(
             conexion.0,
-            w!("GET"),
+            if json.is_some() {
+                w!("POST")
+            } else {
+                w!("GET")
+            },
             ruta.as_ptr(),
             nada,
             nada,
             std::ptr::null(),
             WINHTTP_FLAG_SECURE,
         ))?;
-        if WinHttpSendRequest(pedido.0, nada, 0, std::ptr::null(), 0, 0, 0) == 0
+        let cuerpo = json.unwrap_or_default();
+        let tipo = match json {
+            Some(_) => w!("Content-Type: application/json\r\n"),
+            None => nada,
+        };
+        let largo = cuerpo.len() as u32;
+        // u32::MAX: el encabezado termina donde termina el texto
+        let largo_tipo = if json.is_some() { u32::MAX } else { 0 };
+        let datos = cuerpo.as_ptr().cast();
+        if WinHttpSendRequest(pedido.0, tipo, largo_tipo, datos, largo, largo, 0) == 0
             || WinHttpReceiveResponse(pedido.0, std::ptr::null_mut()) == 0
         {
             return None;
