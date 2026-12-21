@@ -86,6 +86,9 @@ export component PanelInicio inherits Window {
     callback abrir-agenda();
     callback teclado();
     in-out property <string> por-borrar;
+    // Los iconos del escritorio de Windows: si se ven, y el boton del ojo que los muestra u oculta
+    in property <bool> iconos: true;
+    callback alternar-iconos();
 
     title: "ferraria-inicio";
     default-font-family: "Google Sans Flex";
@@ -385,10 +388,34 @@ export component PanelInicio inherits Window {
         }
 
         // Abajo: la agenda entera
+        // El ojo: muestra u oculta los iconos del escritorio, como en la Mesa
+        Rectangle {
+            x: parent.width - 56px;
+            y: parent.height - 56px;
+            width: 56px;
+            height: 56px;
+            border-radius: 28px;
+            background: TintaMini.superficie.transparentize(0.08);
+            accessible-role: button;
+            accessible-label: root.iconos ? "Ocultar los iconos del escritorio" : "Mostrar los iconos del escritorio";
+            Rectangle {
+                border-radius: parent.border-radius;
+                background: TintaMini.texto.transparentize(ojo.pressed ? 0.86 : ojo.has-hover ? 0.92 : 1);
+            }
+            Simbolo {
+                text: root.iconos ? "\u{e8f4}" : "\u{e8f5}";
+                font-size: 24px;
+                color: TintaMini.texto-suave;
+            }
+            ojo := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.alternar-iconos(); }
+            }
+        }
         Rectangle {
             x: 0px;
             y: parent.height - 56px;
-            width: parent.width;
+            width: parent.width - 56px - 12px;
             height: 56px;
             border-radius: 28px;
             background: TintaMini.primario;

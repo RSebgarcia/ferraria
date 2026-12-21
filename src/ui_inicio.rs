@@ -19,7 +19,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, FindWindowW, IsWindowVisible, SendMessageW, SetForegroundWindow, WM_COMMAND,
+};
 
 pub const TITULO: &str = "ferraria-inicio";
 pub const ARRIBA: &str = "ferraria-inicio-arriba";
@@ -74,6 +76,62 @@ fn segundo(mons: &[Monitor]) -> usize {
     (mons.iter())
         .position(|m| (m.x, m.y) != (0, 0))
         .unwrap_or(0)
+}
+
+/// Para las funciones de Windows: el texto con su 0 al final.
+fn ancho(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
+/// La ventana del escritorio que tiene los iconos (SHELLDLL_DefView). Cuelga de Progman o, si Windows armo el fondo
+/// aparte, de alguna WorkerW.
+fn vista_del_escritorio() -> HWND {
+    let (vista, worker) = (ancho("SHELLDLL_DefView"), ancho("WorkerW"));
+    let nada = std::ptr::null_mut();
+    // SAFETY: solo se buscan ventanas por clase, con textos que terminan en 0.
+    unsafe {
+        let progman = FindWindowW(ancho("Progman").as_ptr(), std::ptr::null());
+        let v = FindWindowExW(progman, nada, vista.as_ptr(), std::ptr::null());
+        if !v.is_null() {
+            return v;
+        }
+        let mut w = nada;
+        loop {
+            w = FindWindowExW(nada, w, worker.as_ptr(), std::ptr::null());
+            if w.is_null() {
+                return nada;
+            }
+            let v = FindWindowExW(w, nada, vista.as_ptr(), std::ptr::null());
+            if !v.is_null() {
+                return v;
+            }
+        }
+    }
+}
+
+/// Si se ven los iconos del escritorio (como en la Mesa: el boton del ojo).
+fn hay_iconos() -> bool {
+    let v = vista_del_escritorio();
+    // SAFETY: busca la lista de iconos adentro de esa ventana y pregunta si se ve.
+    !v.is_null()
+        && unsafe {
+            let lista = FindWindowExW(
+                v,
+                std::ptr::null_mut(),
+                ancho("SysListView32").as_ptr(),
+                std::ptr::null(),
+            );
+            !lista.is_null() && IsWindowVisible(lista) != 0
+        }
+}
+
+/// Los muestra o los oculta, igual que Ver > Mostrar iconos del escritorio en el menu del escritorio.
+fn alternar_iconos() {
+    let v = vista_del_escritorio();
+    if !v.is_null() {
+        // SAFETY: 0x7402 es el comando de ese menu; lo entiende la vista del escritorio.
+        unsafe { SendMessageW(v, WM_COMMAND, 0x7402, 0) };
+    }
 }
 
 /// "2026-12-21" -> "2026-12-01".
@@ -218,6 +276,7 @@ impl Inicio {
         p.set_foco_anda(anda);
         p.set_foco_pausa(pausa);
         p.set_foco_reloj(reloj.into());
+        self.panel.set_iconos(hay_iconos());
     }
 
     fn cambiar<T>(&self, f: impl FnOnce(&mut Agenda, &str) -> Result<T, String>) {
@@ -318,6 +377,15 @@ pub fn armar(
     p.on_borrar_nota(move |id| yo.cambiar(|a, _| a.borrar_nota(&id).map(|_| ())));
     let yo = s.clone();
     p.on_abrir_agenda(move || crate::ui_agenda_completa::abrir(yo.monitor));
+    let yo = s.clone();
+    p.on_alternar_iconos(move || {
+        alternar_iconos();
+        // Windows tarda un instante en cambiarlos
+        let yo = yo.clone();
+        slint::Timer::single_shot(Duration::from_millis(250), move || {
+            yo.panel.set_iconos(hay_iconos())
+        });
+    });
     p.on_teclado(|| unsafe {
         SetForegroundWindow(monitores::ventana(TITULO) as HWND);
     });
@@ -369,6 +437,14 @@ mod tests {
         assert_eq!(segundo(&[m(0, 1080), m(0, 0)]), 0);
         assert_eq!(segundo(&[m(0, 0), m(1920, 0)]), 1);
         assert_eq!(segundo(&[m(0, 0)]), 0);
+    }
+
+    /// Encuentra los iconos del escritorio de esta PC, sin tocarlos: `cargo test mira_los_iconos -- --ignored`
+    #[test]
+    #[ignore]
+    fn mira_los_iconos() {
+        assert!(!vista_del_escritorio().is_null());
+        println!("se ven los iconos: {}", hay_iconos());
     }
 
     /// Dibuja el Inicio con la agenda de verdad (sin cambiarla):
