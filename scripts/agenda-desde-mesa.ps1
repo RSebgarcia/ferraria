@@ -1,8 +1,8 @@
-﻿# Pasa la "Mesa de trabajo" (la app web de la otra PC) a la agenda de Ferraria (CAE-90).
+# Pasa la "Mesa de trabajo" (la app web de la otra PC) a la agenda de Ferraria (CAE-90).
 #
 # Toma lo que Claude exporto de la base de la Mesa: un archivo por coleccion, un documento JSON por linea
-# ({"id": ..., "data": {...}}). Escribe ferraria-agenda.json al lado de ferraria.toml. Si ya habia una, la deja como
-# ferraria-agenda.antes.json.
+# ({"id": ..., "data": {...}}). Escribe ferraria-agenda.json en Documentos\Ferraria (donde la busca Ferraria). Si ya
+# habia una, la deja como ferraria-agenda.antes.json.
 #
 #   .\scripts\agenda-desde-mesa.ps1 -Proyectos p.txt -Tareas t.txt -Notas n.txt -Entreno e.txt
 param(
@@ -12,7 +12,8 @@ param(
     [string]$Entreno
 )
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path $PSScriptRoot -Parent
+$repo = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Ferraria'
+New-Item -ItemType Directory -Force $repo | Out-Null
 $destino = Join-Path $repo 'ferraria-agenda.json'
 
 function Read-Documentos([string]$archivo) {

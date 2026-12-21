@@ -91,6 +91,9 @@ pub enum Capa {
     Fondo,
     /// Como la de cualquier programa: se puede escribir en ella y otra la puede tapar (los ajustes, CAE-60).
     Comun,
+    /// Detras de todas las ventanas, como un widget del escritorio, pero se le hace clic y se escribe en ella (el
+    /// Inicio de la agenda, CAE-90).
+    Escritorio,
 }
 
 /// Busca la ventana por su titulo, la saca de la barra de tareas y la pone en su capa.
@@ -106,7 +109,7 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
         let mut ex = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
             | (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) as isize)
             & !(WS_EX_APPWINDOW as isize);
-        if capa == Capa::Comun {
+        if matches!(capa, Capa::Comun | Capa::Escritorio) {
             ex &= !(WS_EX_NOACTIVATE as isize);
         }
         let pasan = matches!(capa, Capa::Aire | Capa::Fondo);
@@ -120,7 +123,7 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
         SetPropW(hwnd, w!("NonRudeHWND"), hwnd);
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        if capa == Capa::Fondo {
+        if matches!(capa, Capa::Fondo | Capa::Escritorio) {
             // Que nunca suba: cada vez que Windows la quiera mover en la pila, va al fondo
             SetWindowSubclass(hwnd, Some(siempre_al_fondo), 1, 0);
         }
@@ -132,7 +135,7 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
         SetWindowPos(
             hwnd,
             match capa {
-                Capa::Fondo => HWND_BOTTOM,
+                Capa::Fondo | Capa::Escritorio => HWND_BOTTOM,
                 Capa::Comun => HWND_NOTOPMOST,
                 Capa::Arriba | Capa::Aire => HWND_TOPMOST,
             },

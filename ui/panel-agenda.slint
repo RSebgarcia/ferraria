@@ -25,7 +25,7 @@ export struct FilaAgenda {
 // Un proyecto para elegir; id vacio = sin proyecto
 export struct ChipAgenda { id: string, nombre: string, color: color }
 
-component Pildora inherits Rectangle {
+export component Pildora inherits Rectangle {
     in property <string> texto;
     in property <string> icono;
     in property <color> punto;
@@ -82,7 +82,7 @@ component Pildora inherits Rectangle {
 }
 
 // Los proyectos para elegir, en columnas
-component Grilla inherits Rectangle {
+export component Grilla inherits Rectangle {
     in property <[ChipAgenda]> chips;
     in property <int> columnas: 3;
     in-out property <string> elegido;
@@ -103,7 +103,7 @@ component Grilla inherits Rectangle {
     }
 }
 
-component Campo inherits Rectangle {
+export component Campo inherits Rectangle {
     in-out property <string> texto;
     in property <string> pista;
     in property <string> nombre;
@@ -178,7 +178,7 @@ component Campo inherits Rectangle {
     }
 }
 
-component Redondo inherits Rectangle {
+export component Redondo inherits Rectangle {
     in property <string> icono;
     in property <string> nombre;
     in property <bool> prendido;
@@ -206,7 +206,7 @@ component Redondo inherits Rectangle {
     }
 }
 
-component Encabezado inherits Rectangle {
+export component Encabezado inherits Rectangle {
     in property <string> texto;
     in property <int> cuenta;
     height: 40px;
@@ -232,13 +232,15 @@ component Encabezado inherits Rectangle {
     }
 }
 
-component TareaAgenda inherits Rectangle {
+export component TareaAgenda inherits Rectangle {
     in property <FilaAgenda> f;
     in property <bool> confirmando;
     callback tildar();
     callback editar();
     callback quiere-borrar();
     callback borrar();
+    // En "Terminadas" (seccion 3) ya estan hechas
+    property <bool> hecha: f.seccion == 3;
     property <bool> encima: fila.has-hover || tick.has-hover || lapiz.has-hover || quitar.has-hover;
     height: max(44px, nombre.preferred-height + (datos.preferred-width > 0 ? 34px : 18px));
     border-radius: 14px;
@@ -256,18 +258,19 @@ component TareaAgenda inherits Rectangle {
         height: 22px;
         border-radius: 11px;
         border-width: 2px;
-        border-color: tick.has-hover ? TintaMini.primario : TintaMini.contorno;
-        background: tick.has-hover ? TintaMini.primario.transparentize(0.8) : transparent;
-        if tick.has-hover: Simbolo {
+        border-color: tick.has-hover || hecha ? TintaMini.primario : TintaMini.contorno;
+        background: hecha ? TintaMini.primario : tick.has-hover ? TintaMini.primario.transparentize(0.8) : transparent;
+        if tick.has-hover || hecha: Simbolo {
             text: "\u{e5ca}";
             font-size: 15px;
-            color: TintaMini.primario;
+            color: hecha ? TintaMini.sobre-primario : TintaMini.primario;
         }
         tick := Toque {
-            ayuda: "Hecha";
+            ayuda: hecha ? "Volver a abrir" : "Hecha";
             mouse-cursor: pointer;
             accessible-role: checkbox;
-            accessible-label: "Marcar hecha: " + f.titulo;
+            accessible-checked: hecha;
+            accessible-label: (hecha ? "Volver a abrir: " : "Marcar hecha: ") + f.titulo;
             clicked => { root.tildar(); }
         }
     }
@@ -388,7 +391,7 @@ component TareaAgenda inherits Rectangle {
     }
 }
 
-component Etiqueta inherits Text {
+export component Etiqueta inherits Text {
     font-size: 11.5px;
     font-weight: 600;
     letter-spacing: 1px;
@@ -396,7 +399,7 @@ component Etiqueta inherits Text {
 }
 
 // Para cambiar una tarea: sale abajo, encima de la lista
-component Editor inherits Rectangle {
+export component Editor inherits Rectangle {
     in property <[ChipAgenda]> proyectos;
     in-out property <string> titulo;
     in-out property <string> fecha;
@@ -516,6 +519,9 @@ export component PanelAgenda inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
     in property <length> radio: 25px;
+    // De donde sale (como en ui/cajon.slint): arriba a la derecha
+    in property <int> lado: 1;
+    in property <int> esquina: 1;
     // "Lunes 21" y "diciembre · hoy toca entrenar"
     in property <string> dia;
     in property <string> debajo;
@@ -587,7 +593,8 @@ export component PanelAgenda inherits Window {
         }
 
         Cajon {
-            lado: 2;
+            lado: root.lado;
+            esquina: root.esquina;
             abierto: root.abierto;
             animar: root.animar;
             radio: root.radio;

@@ -1,5 +1,6 @@
 //! La agenda personal (CAE-90): proyectos, tareas, recordatorios, notas y entreno. Es la "Mesa de trabajo" de la otra
-//! PC pasada a Ferraria. Vive en ferraria-agenda.json, al lado de ferraria.toml: no va al repo ni sale de la PC.
+//! PC pasada a Ferraria. Vive en Documentos\Ferraria\ferraria-agenda.json: no va al repo ni sale de la PC, y la
+//! encuentran igual la Ferraria instalada, la que se compila en la carpeta del repo y el conector.
 //!
 //! La leen y la cambian Ferraria y el conector de Claude (ferraria-agenda.exe). Cada cambio vuelve a leer el
 //! archivo con el candado puesto, asi no se pisan.
@@ -13,8 +14,22 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 pub const ARCHIVO: &str = "ferraria-agenda.json";
+
+/// Documentos\Ferraria, la de esta persona (sigue a Documentos si Windows la mudo, por ejemplo a OneDrive).
+pub fn carpeta_personal() -> Option<PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    // SAFETY: la cadena que devuelve Windows se copia y se libera una sola vez.
+    let documentos = unsafe {
+        let p = SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DEFAULT, None).ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as _));
+        s?
+    };
+    Some(PathBuf::from(documentos).join("Ferraria"))
+}
 /// Los colores de los proyectos nuevos, en orden: el primero que no use otro.
-const COLORES: [&str; 10] = [
+pub const COLORES: [&str; 10] = [
     "#3F8A4A", "#E4572E", "#6A4FB3", "#E7B53C", "#2C5FB7", "#B5466F", "#7FA23A", "#9A4E2A",
     "#1F8A85", "#8A4FBF",
 ];
