@@ -670,6 +670,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     // Llevar ventanas a otro espacio (CAE-74), sin cambiar el que se ve
     let mover = {
         let glaze = glaze.clone();
+        let cambio = cambio.clone();
         Arc::new(move |hwnds: Vec<isize>, espacio: String| {
             let ids: Vec<String> = manejadas
                 .lock()
@@ -835,6 +836,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         let minis: Vec<_> = minis.iter().map(|m| m.as_weak()).collect();
         let relojes = relojes.clone();
         let inactivas = inactivas.clone();
+        let cambio = cambio.clone();
         std::thread::spawn(move || {
             let mut vista = None;
             let mut de_aeri = None;
@@ -860,6 +862,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                     let realce = p.de("secondaryContainer");
                     let (alerta, terciario) = (p.de("error"), p.de("tertiary"));
                     color_texto.store(empacar(suave), Ordering::Relaxed);
+                    // El titulo es una imagen: hay que dibujarlo de nuevo con el color nuevo (CAE-78)
+                    let _ = cambio.send(false);
                     let (minis, flota) = (minis.clone(), flota.clone());
                     let relojes = relojes.clone();
                     let inactivas = inactivas.clone();
