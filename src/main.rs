@@ -745,9 +745,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
             de_atajos.jugando(jugando);
         }
     });
-    if cfg.lanzador.tecla_win {
-        tecla_win::arrancar(mons.clone());
-    }
+    tecla_win::arrancar(mons.clone());
 
     // Las notitas con la otra PC de la casa (CAE-97)
     ui_notas::arrancar(&barras);

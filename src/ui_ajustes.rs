@@ -16,7 +16,7 @@ use crate::ui_notas::Pareja;
 use crate::widgets::{self, Widget, DEL_TABLERO, UTILES};
 use crate::{
     actualizar, avisos, campanita, clima, estado, extras, fondos, inactividad, inicio, lanzador,
-    tecla_win, tema, ui_bandeja, ui_inactividad, ui_notas, ui_osd, ui_reloj, ui_sesion, ui_tablero,
+    tema, ui_bandeja, ui_inactividad, ui_notas, ui_osd, ui_reloj, ui_sesion, ui_tablero,
     ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
@@ -1561,7 +1561,6 @@ impl Ventana {
                     Opcion::Letras => ui_tablero::con_letra(v),
                     Opcion::Plegar => ui_bandeja::repintar(),
                     Opcion::Reloj => ui_reloj::repasar(),
-                    Opcion::TeclaWin if v => tecla_win::arrancar(self.mons.clone()),
                     _ => {}
                 }
             }
