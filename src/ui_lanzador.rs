@@ -14,6 +14,7 @@ use crate::inicio;
 use crate::juegos::{self, Juego};
 use crate::lanzador::{self, entender, normal, puntaje, Modo};
 use crate::monitores::{self, Monitor};
+use crate::musica::{self, Cancion};
 use crate::portapapeles::{self, Copiado};
 use crate::recientes;
 use crate::sharex;
@@ -94,6 +95,8 @@ impl Seccion {
         }
     }
 }
+/// Cuantas canciones se piden (CAE-136).
+const CANCIONES: usize = 8;
 /// Cuantas apps puede tener la franja de arriba (CAE-114). Se ven seis; las demas, con la ruedita.
 const FIJADAS: usize = 10;
 /// Cuanto mide la que esta abajo del mouse, en px logicos; las demas, 32.
@@ -157,7 +160,7 @@ pub const LISTA_ATAJOS: [(&str, &str); 26] = [
     ),
 ];
 
-/// YouTube Music no deja que otro programa busque: se abre su pagina con lo escrito, en el navegador (CAE-136).
+/// La pagina de YouTube Music, en el navegador: con lo escrito, o los accesos si no hay nada (CAE-136).
 fn de_youtube(buscado: &str) -> Filas {
     let fila = |icono, titulo: &str, detalle: &str, donde: String| {
         let url = format!("https://music.youtube.com/{donde}");
@@ -203,6 +206,8 @@ enum Accion {
     AbrirCon(String, String),
     /// Un archivo o una carpeta de los discos (CAE-81)
     Archivo(String),
+    /// Una de YouTube Music (CAE-136)
+    Cancion(Cancion),
     Ventana(isize),
     /// Copia el resultado de una cuenta
     Copiar(String),
@@ -273,6 +278,15 @@ enum Historial {
     Hay(Vec<Copiado>),
 }
 
+/// Lo que contesto YouTube Music.
+#[derive(Default)]
+enum Canciones {
+    #[default]
+    Buscando,
+    Fallo,
+    Hay(Vec<(Cancion, Image)>),
+}
+
 /// Trae una ventana al frente.
 pub type Traer = Arc<dyn Fn(isize) + Send + Sync>;
 
@@ -313,6 +327,8 @@ struct Lanzador {
     /// Lo buscado en los discos y lo encontrado, con su icono (CAE-81)
     archivos: RefCell<(String, Vec<(Hallado, Image)>)>,
     archivos_pedidos: RefCell<String>,
+    /// Lo buscado en YouTube Music y lo que hay, con su tapa (CAE-136)
+    canciones: RefCell<(String, Canciones)>,
     /// Las secciones abiertas con "Show N more", para lo escrito (CAE-127)
     desplegadas: RefCell<(String, Vec<Seccion>)>,
     abiertas: RefCell<Vec<Abierta>>,
@@ -414,7 +430,12 @@ impl Lanzador {
             // En otro monitor los iconos tienen otro tamano
             self.apps_leidas.set(None);
             *self.archivos.borrow_mut() = Default::default();
+            *self.canciones.borrow_mut() = Default::default();
             self.archivos_pedidos.borrow_mut().clear();
+            // Si no hubo respuesta, la proxima vez pregunta de nuevo
+            if !matches!(self.canciones.borrow().1, Canciones::Hay(_)) {
+                *self.canciones.borrow_mut() = Default::default();
+            }
         }
         // Que el modo cuente como nuevo: vuelve a leer lo que haga falta
         self.modo.set(Modo::Apps);
@@ -710,7 +731,7 @@ impl Lanzador {
             return v;
         }
         if filtro == Some(lanzador::Filtro::YouTube) {
-            return de_youtube(&resto);
+            return self.de_youtube(&resto);
         }
         // Lo escrito cambio: las secciones vuelven a cerrarse
         {
@@ -832,7 +853,7 @@ impl Lanzador {
         // Con "/music", ademas de los archivos
         let musica = |f: &lanzador::Filtro| matches!(f, lanzador::Filtro::Extensiones(e) if e.iter().any(|e| e == "mp3"));
         if filtro.as_ref().is_some_and(musica) && !resto.is_empty() {
-            v.extend(de_youtube(&resto));
+            v.extend(self.de_youtube(&resto));
         }
         v
     }
@@ -1018,6 +1039,85 @@ impl Lanzador {
             aviso.push((f, Accion::Nada));
         }
         (archivos, carpetas, aviso)
+    }
+
+    /// Las canciones de YouTube Music y, al final, la busqueda en su pagina (CAE-136).
+    fn de_youtube(self: &Rc<Self>, t: &str) -> Filas {
+        let mut pagina = de_youtube(t);
+        if t.is_empty() {
+            return pagina;
+        }
+        if self.canciones.borrow().0 != t {
+            self.pedir_canciones(t);
+        }
+        let mut v = Filas::new();
+        match &self.canciones.borrow().1 {
+            Canciones::Buscando => pagina[0].0.detalle = "Searching YouTube Music…".into(),
+            Canciones::Fallo => {
+                pagina[0].0.detalle = "No answer here. Enter to search it in the browser".into()
+            }
+            Canciones::Hay(c) if c.is_empty() => {
+                pagina[0].0.detalle = "No songs found. Enter to search it in the browser".into()
+            }
+            Canciones::Hay(c) => {
+                pagina[0].0.detalle = "See everything on YouTube Music".into();
+                for (c, tapa) in c {
+                    let mut f = simbolo("\u{e405}", &c.titulo, &c.detalle);
+                    if tapa.size().width > 0 {
+                        f.tipo = 1;
+                        f.imagen = tapa.clone();
+                    }
+                    v.push((f, Accion::Cancion(c.clone())));
+                }
+            }
+        }
+        v.append(&mut pagina);
+        if let Some((f, _)) = v.last_mut() {
+            f.seccion = "YouTube Music".into();
+        }
+        v
+    }
+
+    fn pedir_canciones(self: &Rc<Self>, t: &str) {
+        *self.canciones.borrow_mut() = (t.to_string(), Canciones::Buscando);
+        let (t, lado) = (t.to_string(), (32.0 * self.escala.get()).round() as u32);
+        // Cuando se deja de escribir, no con cada letra
+        slint::Timer::single_shot(Duration::from_millis(250), move || {
+            let sigue = |l: &Rc<Lanzador>, t: &str| l.canciones.borrow().0 == t;
+            if !el_lanzador().is_some_and(|l| sigue(&l, &t) && l.panel.get_abierto()) {
+                return;
+            }
+            aparte(move || {
+                let hay = musica::buscar(&t, CANCIONES);
+                // Primero los nombres; las tapas, cuando llegan
+                let poner = |t: String, hay: Option<Vec<(Cancion, Option<Pixeles>)>>| {
+                    con_el_lanzador(move |l| {
+                        if !sigue(&l, &t) {
+                            return;
+                        }
+                        l.canciones.borrow_mut().1 = match hay {
+                            None => Canciones::Fallo,
+                            Some(v) => Canciones::Hay(
+                                v.into_iter()
+                                    .map(|(c, i)| (c, i.map(Image::from_rgba8).unwrap_or_default()))
+                                    .collect(),
+                            ),
+                        };
+                        l.repintar(Modo::Apps);
+                    })
+                };
+                let sin_tapa = |v: &[Cancion]| v.iter().map(|c| (c.clone(), None)).collect();
+                poner(t.clone(), hay.as_deref().map(sin_tapa));
+                let Some(hay) = hay.filter(|v| !v.is_empty()) else {
+                    return;
+                };
+                let tapas: Vec<_> = std::thread::scope(|s| {
+                    let hilos: Vec<_> = hay.iter().map(|c| s.spawn(move || c.tapa(lado))).collect();
+                    hilos.into_iter().map(|h| h.join().ok().flatten()).collect()
+                });
+                poner(t, Some(hay.into_iter().zip(tapas).collect()));
+            });
+        });
     }
 
     fn pedir_archivos(self: &Rc<Self>, t: &str) {
@@ -1394,6 +1494,10 @@ impl Lanzador {
             }
             Accion::Archivo(ruta) => {
                 sistema::abrir(&ruta);
+                self.cerrar(false);
+            }
+            Accion::Cancion(c) => {
+                c.poner();
                 self.cerrar(false);
             }
             Accion::Ventana(h) => {
@@ -1874,6 +1978,7 @@ pub fn armar(
         fijadas: RefCell::default(),
         archivos: RefCell::default(),
         archivos_pedidos: RefCell::default(),
+        canciones: RefCell::default(),
         desplegadas: RefCell::default(),
         abiertas: RefCell::default(),
         copiado: RefCell::new(Historial::Leyendo),
@@ -1972,6 +2077,44 @@ pub fn armar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Dibuja lo que contesta YouTube Music de verdad, afuera de la pantalla, en la carpeta FERRARIA_VOLCAR (CAE-136):
+    /// `cargo test dibuja_las_canciones -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_las_canciones() {
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let m = Monitor {
+            x: 0,
+            y: 0,
+            ancho: 1920,
+            alto: 1080,
+            escala: 1.0,
+        };
+        armar(&[m], &crate::config::interna(), Arc::new(|_| {})).unwrap();
+        let l = el_lanzador().unwrap();
+        let w = l.panel.window();
+        w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+        crate::tamano::medir(w, ANCHO + 2.0 * l.radio + FICHA, ALTO);
+        l.panel.set_abierto(true);
+        l.escribir("/yt daft punk one more time");
+        slint::Timer::single_shot(Duration::from_secs(5), move || {
+            let f = l.panel.window().take_snapshot().unwrap();
+            let (an, al) = (f.width(), f.height());
+            let color = image::ColorType::Rgba8;
+            image::save_buffer(
+                format!("{carpeta}/canciones.png"),
+                f.as_bytes(),
+                an,
+                al,
+                color,
+            )
+            .unwrap();
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop_until_quit().unwrap();
+    }
 
     #[test]
     fn busca_en_youtube_music() {
