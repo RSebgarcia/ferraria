@@ -35,6 +35,7 @@ mod miniatura;
 mod monitores;
 mod mudanza;
 mod musica;
+mod nocturna;
 mod notas;
 mod notas_red;
 mod novedades;

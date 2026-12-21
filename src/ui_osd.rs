@@ -5,6 +5,7 @@ use crate::ajustes::{si, Opcion};
 use crate::brillo::{self, Pedido};
 use crate::config::Config;
 use crate::monitores::{self, Monitor};
+use crate::nocturna;
 use crate::sistema::{self, Niveles, Orden};
 use crate::PanelOsd;
 use slint::ComponentHandle;
@@ -17,6 +18,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTT
 pub const TITULO: &str = "ferraria-osd";
 /// Alto del panel en px logicos, y ancho con dos y con tres deslizadores (como en ui/panel-osd.slint).
 const ALTO: f32 = 212.0;
+/// Lo que suma el boton de la luz nocturna.
+const NOCTURNA: f32 = 46.0;
 const ANCHO: (f32, f32) = (112.0, 158.0);
 /// Si salio solo, cuanto se queda.
 const SOLO: Duration = Duration::from_millis(1600);
@@ -120,6 +123,10 @@ impl Osd {
         if let Some(b) = b {
             p.set_brillo(b);
         }
+        // Se pudo cambiar desde Windows
+        let n = nocturna::leer();
+        p.set_con_nocturna(n.is_some());
+        p.set_nocturna(n == Some(true));
         let (ancho, alto) = self.tamano();
         let k = m.escala;
         let w = p.window();
@@ -132,7 +139,15 @@ impl Osd {
 
     fn tamano(&self) -> (f32, f32) {
         let con = self.panel.get_con_brillo();
-        (if con { ANCHO.1 } else { ANCHO.0 }, ALTO + 2.0 * self.radio)
+        let abajo = if self.panel.get_con_nocturna() {
+            NOCTURNA
+        } else {
+            0.0
+        };
+        (
+            if con { ANCHO.1 } else { ANCHO.0 },
+            ALTO + abajo + 2.0 * self.radio,
+        )
     }
 
     /// Cada 50 ms mientras esta abierto: se va como en Stellaria.
@@ -196,6 +211,16 @@ pub fn armar(
         };
     });
 
+    panel.on_cambiar_nocturna(|| {
+        let Some(o) = osd() else { return };
+        let v = !o.panel.get_nocturna();
+        if nocturna::poner(v) {
+            o.panel.set_nocturna(v);
+        } else {
+            eprintln!("luz nocturna: Windows no dejo cambiarla");
+        }
+    });
+
     let o = Rc::new(Osd {
         panel,
         mons: mons.to_vec(),
@@ -223,4 +248,48 @@ pub fn armar(
     });
     o.a_brillo.replace(Some(a_brillo));
     Ok(debil)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Dibuja el panel afuera de la pantalla, en la carpeta FERRARIA_VOLCAR (CAE-106):
+    /// `cargo test dibuja_el_osd -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_el_osd() {
+        crate::pruebas::motor_de_dibujo();
+        let casos = [(true, false), (true, true), (false, false)];
+        let paneles = casos.map(|(brillo, prendida)| {
+            let p = PanelOsd::new().unwrap();
+            p.set_volumen(60);
+            p.set_microfono(80);
+            p.set_con_brillo(brillo);
+            p.set_brillo(45);
+            p.set_con_nocturna(true);
+            p.set_nocturna(prendida);
+            p.set_animar(false);
+            p.set_abierto(true);
+            let w = p.window();
+            w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+            let ancho = if brillo { ANCHO.1 } else { ANCHO.0 };
+            w.set_size(slint::LogicalSize::new(ancho, ALTO + NOCTURNA + 50.0));
+            p.show().unwrap();
+            p
+        });
+        slint::Timer::single_shot(Duration::from_millis(900), move || {
+            for (i, p) in paneles.iter().enumerate() {
+                let f = p.window().take_snapshot().unwrap();
+                if let Ok(c) = std::env::var("FERRARIA_VOLCAR") {
+                    let color = image::ColorType::Rgba8;
+                    let (an, al) = (f.width(), f.height());
+                    image::save_buffer(format!("{c}/osd-{i}.png"), f.as_bytes(), an, al, color)
+                        .unwrap();
+                }
+            }
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop().unwrap();
+    }
 }
