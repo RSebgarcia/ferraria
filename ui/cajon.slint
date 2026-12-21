@@ -86,11 +86,15 @@ export component Cajon inherits Rectangle {
     property <length> escondido-x: lado == 0 ? -(self.width + 5px) : lado == 2 ? (caja-ancho < 0 ? self.width : caja-ancho) + 5px : 0px;
     property <length> escondido-y: lado == 1 ? -((caja-alto < 0 ? self.height : caja-alto) + 5px) : lado == 3 ? (caja-alto < 0 ? self.height : caja-alto) + 5px : 0px;
 
+    // Se anima cuanto falta y no el lugar: si el panel cambio de lado estando escondido, el lugar de antes quedaba
+    // guardado y la primera vez salia desde ahi (CAE-147)
+    property <float> falta: 1;
+
     clip: true;
 
     mover := Rectangle {
-        x: escondido-x;
-        y: escondido-y;
+        x: escondido-x * falta;
+        y: escondido-y * falta;
         width: root.width;
         height: root.height;
         opacity: 0;
@@ -178,12 +182,11 @@ export component Cajon inherits Rectangle {
 
     states [
         abierto when root.abierto: {
-            mover.x: 0px;
-            mover.y: 0px;
+            falta: 0;
             mover.opacity: 1;
             contenido.opacity: 1;
             in {
-                animate mover.x, mover.y {
+                animate falta {
                     duration: animar ? 500ms : 0ms;
                     // Rebote apenas (CAE-88): con (0.38, 1.21, 0.22, 1) se pasaba el 1,4 % del tamano (5 a 15 px)
                     // y se veia el corte del borde; este se pasa menos de 1,5 px aun en el tablero
@@ -197,7 +200,7 @@ export component Cajon inherits Rectangle {
                 }
             }
             out {
-                animate mover.x, mover.y {
+                animate falta {
                     duration: animar ? 350ms : 0ms;
                     easing: cubic-bezier(0.3, 0, 0.8, 0.15);
                 }
