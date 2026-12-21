@@ -108,7 +108,9 @@ struct Inactividad {
     desde: Cell<Instant>,
     antes: Cell<isize>,
     tuvo: Cell<bool>,
+    /// Donde estaba el mouse al salir, y la ultima vez que se miro
     mouse: Cell<(i32, i32)>,
+    recien: Cell<(i32, i32)>,
     toque: Cell<u32>,
     datos: RefCell<Datos>,
     lugares: RefCell<Vec<Vec<i32>>>,
@@ -309,6 +311,7 @@ impl Inactividad {
         self.tomar_teclado(como);
         self.desde.set(Instant::now());
         self.mouse.set(monitores::mouse());
+        self.recien.set(monitores::mouse());
         self.toque.set(inactividad::ultimo_toque().unwrap_or(0));
         let yo = self.clone();
         let ms = Duration::from_millis(100);
@@ -354,6 +357,7 @@ impl Inactividad {
         if self.como.get() == Some(Como::AMano) && self.desde.get().elapsed() < SOLTAR {
             self.toque.set(toque);
             self.mouse.set(mouse);
+            self.recien.set(mouse);
             return;
         }
         if toque == self.toque.get() {
@@ -361,8 +365,9 @@ impl Inactividad {
         }
         let de = self.mouse.get();
         let lejos = (mouse.0 - de.0).abs().max((mouse.1 - de.1).abs());
-        // Sin que se mueva el mouse fue una tecla, un clic o la ruedita
-        if lejos == 0 || lejos > TOLERANCIA {
+        // Sin que se mueva el mouse fue una tecla, un clic o la ruedita. Un temblor puede volver justo al punto de
+        // partida: por eso se compara con la vez anterior
+        if self.recien.replace(mouse) == mouse || lejos > TOLERANCIA {
             return self.cerrar();
         }
         self.toque.set(toque);
@@ -914,6 +919,7 @@ pub fn armar(mons: &[Monitor]) -> Result<Vec<slint::Weak<PanelInactividad>>, sli
         antes: Cell::new(0),
         tuvo: Cell::new(false),
         mouse: Cell::new((0, 0)),
+        recien: Cell::new((0, 0)),
         toque: Cell::new(0),
         datos: RefCell::default(),
         lugares: RefCell::default(),
