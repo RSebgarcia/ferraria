@@ -240,3 +240,49 @@ pub fn ir<P: Panel>(titulo: &str, p: &P, lugar: Lugar, nueva: Caja, y: f32, abie
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Dibuja un globo saliendo de la barra en cada borde, en la carpeta FERRARIA_VOLCAR (CAE-142):
+    /// `cargo test dibuja_los_globos -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_los_globos() {
+        crate::pruebas::motor_de_dibujo();
+        let paneles = Lado::TODOS.map(|lado| {
+            let p = PanelMini::new().unwrap();
+            p.set_animar(false);
+            p.set_lado(lado as i32);
+            p.set_abierto(true);
+            let (ancho, alto) = if lado.acostado() {
+                (414.0, 330.0)
+            } else {
+                (364.0, 380.0)
+            };
+            p.caja(200.0, ancho, alto, false);
+            let w = p.window();
+            w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+            w.set_size(if lado.acostado() {
+                slint::LogicalSize::new(900.0, HONDO)
+            } else {
+                slint::LogicalSize::new(HONDO, 900.0)
+            });
+            p.show().unwrap();
+            p
+        });
+        slint::Timer::single_shot(Duration::from_millis(900), move || {
+            let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+            for (i, p) in paneles.iter().enumerate() {
+                println!("{i}: {:?}", p.donde());
+                let f = p.window().take_snapshot().unwrap();
+                let ruta = format!("{carpeta}/globo-{i}.png");
+                let color = image::ColorType::Rgba8;
+                image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+            }
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop().unwrap();
+    }
+}
