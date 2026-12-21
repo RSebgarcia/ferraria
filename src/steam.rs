@@ -2,6 +2,7 @@
 //! igual con los accesos que Steam publica (`steam://`) y los ultimos juegos de sus bibliotecas.
 
 use crate::apps;
+use crate::juegos::Juego;
 use crate::menu_nativo::Opcion;
 use std::path::{Path, PathBuf};
 
@@ -43,6 +44,85 @@ pub fn menu(pid: u32) -> Option<Vec<Opcion>> {
         opcion("Exit Steam", "steam://exit"),
     ]);
     Some(v)
+}
+
+/// Lo que esta en las bibliotecas y no es un juego.
+const NO_SON: [&str; 6] = [
+    "Redistributable",
+    "Steamworks",
+    "Proton",
+    "Steam Linux Runtime",
+    "SteamVR",
+    "Wallpaper Engine",
+];
+
+/// Los juegos instalados, para el lanzador (CAE-127). Lee archivos: va en un hilo aparte.
+pub fn juegos() -> Vec<Juego> {
+    let Some(steam) = carpeta() else {
+        return Vec::new();
+    };
+    let bibliotecas =
+        std::fs::read_to_string(steam.join("steamapps/libraryfolders.vdf")).unwrap_or_default();
+    let cache = steam.join("appcache/librarycache");
+    let mut v: Vec<Juego> = valores(&bibliotecas, "path")
+        .filter_map(|b| std::fs::read_dir(Path::new(&b).join("steamapps")).ok())
+        .flat_map(|d| d.flatten())
+        .filter(|f| f.file_name().to_string_lossy().starts_with("appmanifest_"))
+        .filter_map(|f| {
+            let comun = f.path().parent()?.join("common");
+            let ficha = std::fs::read_to_string(f.path()).ok()?;
+            let id = valores(&ficha, "appid").next()?;
+            let nombre = valores(&ficha, "name").next()?;
+            let juego = id != NO_ES_JUEGO && !NO_SON.iter().any(|n| nombre.contains(n));
+            juego.then(|| Juego {
+                foto: icono(&cache.join(&id)),
+                abre: format!("steam://rungameid/{id}"),
+                args: String::new(),
+                carpeta: comun.join(valores(&ficha, "installdir").next().unwrap_or_default()),
+                estado: valores(&ficha, "StateFlags").next().unwrap_or_default(),
+                de: "Steam",
+                icono_de: None,
+                nombre,
+            })
+        })
+        .collect();
+    v.sort_by(|a, b| a.abre.cmp(&b.abre));
+    v.dedup_by(|a, b| a.abre == b.abre);
+    v
+}
+
+/// El icono chico: en su carpeta del cache, el .jpg con nombre de 40 letras.
+fn icono(carpeta: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(carpeta)
+        .ok()?
+        .flatten()
+        .map(|f| f.path())
+        .find(|p| {
+            p.extension().is_some_and(|e| e.eq_ignore_ascii_case("jpg"))
+                && p.file_stem().is_some_and(|n| n.len() == 40)
+        })
+}
+
+/// Donde esta instalado Steam, como lo anota el.
+fn carpeta() -> Option<PathBuf> {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    let a = |t: &str| -> Vec<u16> { t.encode_utf16().chain([0]).collect() };
+    let mut d = [0u16; 512];
+    let mut n = std::mem::size_of::<[u16; 512]>() as u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            a(r"Software\Valve\Steam").as_ptr(),
+            a("SteamPath").as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            d.as_mut_ptr().cast(),
+            &mut n,
+        )
+    };
+    let fin = d.iter().position(|&c| c == 0).unwrap_or(d.len());
+    (r == 0).then(|| PathBuf::from(String::from_utf16_lossy(&d[..fin])))
 }
 
 /// Codigo y nombre de los ultimos jugados, el mas reciente primero.

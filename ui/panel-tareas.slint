@@ -63,6 +63,28 @@ export component PanelTareas inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
     in property <length> radio: 25px;
+    // El pase de un globo vecino a este (CAE-121)
+    in property <length> caja-desde;
+    in property <length> caja-ancho: -1px;
+    in property <length> caja-alto: -1px;
+    in property <bool> morfar;
+    in property <bool> entra: true;
+    // De donde sale: 0 = barra a la izquierda, 3 = barra abajo (CAE-130)
+    in property <int> lado: 0;
+    // Donde quedo el cajon: el programa recorta la ventana a eso
+    out property <length> region-desde: lado == 3 ? cajon.caja-izquierda : cajon.caja-arriba;
+    out property <length> region-ancho: cajon.caja-ancho-real;
+    out property <length> region-alto: cajon.caja-alto-real;
+    callback caja-movio();
+    changed region-desde => {
+        root.caja-movio();
+    }
+    changed region-ancho => {
+        root.caja-movio();
+    }
+    changed region-alto => {
+        root.caja-movio();
+    }
     // El numero de la lista que se ve y el de la que se esta esperando (los usa el programa)
     in-out property <int> serie;
     in-out property <int> pedida;
@@ -75,11 +97,14 @@ export component PanelTareas inherits Window {
     callback vista-cerrar(int);
     // Donde dibuja Windows la primera vista previa; cada una va `vista` mas abajo. Mide 288 x 162.
     out property <length> vista: 212px;
-    out property <length> previa-x: cajon.corrido + 16px;
-    out property <length> previa-y: radio + 44px + 8px;
-    out property <float> previa-opacidad: cajon.aparecido;
+    out property <length> previa-x: cajon.corrido + cajon.caja-izquierda + cajon.panel-x + 16px;
+    out property <length> previa-y: cajon.corrido-y + cajon.caja-arriba + cajon.panel-y + 44px + 8px;
+    out property <float> previa-opacidad: cajon.aparecido * cajon.entrado;
     callback previa-movio();
     changed previa-x => {
+        root.previa-movio();
+    }
+    changed previa-y => {
         root.previa-movio();
     }
     changed previa-opacidad => {
@@ -98,169 +123,177 @@ export component PanelTareas inherits Window {
         }
 
         cajon := Cajon {
-            lado: 0;
+            lado: root.lado;
             abierto: root.abierto;
             animar: root.animar;
             radio: root.radio;
             superficie: root.superficie;
+            caja-desde: root.caja-desde;
+            caja-ancho: root.caja-ancho;
+            caja-alto: root.caja-alto;
+            morfar: root.morfar;
+            entra: root.entra;
 
-            Text {
-                x: 18px;
-                y: 0px;
-                width: parent.width - 46px - cuantas.preferred-width;
-                height: 44px;
-                text: programa;
-                font-size: 14px;
-                font-weight: 700;
-                color: texto;
-                overflow: elide;
-                vertical-alignment: center;
-            }
-            cuantas := Text {
-                x: parent.width - 18px - self.preferred-width;
-                y: 0px;
-                height: 44px;
-                text: detalle;
-                font-size: 12px;
-                color: texto-suave;
-                vertical-alignment: center;
-            }
-
-            for v[i] in vistas: Rectangle {
-                x: 8px;
-                y: 44px + i * vista;
-                width: parent.width - 16px;
-                height: vista - 6px;
-                border-radius: 16px;
-                background: texto.transparentize(tarjeta.pressed ? 0.88 : tarjeta.has-hover ? 0.93 : 0.96);
-                animate background { duration: 200ms; }
-
-                tarjeta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.vista-elegir(i);
-                    }
-                }
-                // Lo que se ve si Windows no tiene la vista previa (una ventana minimizada)
-                Rectangle {
-                    x: 8px;
-                    y: 8px;
-                    width: parent.width - 16px;
-                    height: 162px;
-                    border-radius: 12px;
-                    background: superficie.transparentize(0.4);
-                }
+            // Adentro del cajon, parent es la ventana: con esto, es el panel (CAE-130)
+            Rectangle {
                 Text {
-                    x: 14px;
-                    y: 170px;
-                    width: parent.width - 14px - 72px;
-                    height: 36px;
-                    text: v.titulo;
-                    font-size: 13px;
+                    x: 18px;
+                    y: 0px;
+                    width: parent.width - 46px - cuantas.preferred-width;
+                    height: 44px;
+                    text: programa;
+                    font-size: 14px;
+                    font-weight: 700;
                     color: texto;
                     overflow: elide;
                     vertical-alignment: center;
                 }
-                BotonVista {
-                    x: parent.width - 68px;
-                    y: 174px;
-                    icono: v.maximizada ? "\u{e5d1}" : "\u{e5d0}";  // fullscreen_exit / fullscreen
-                    nombre: v.maximizada ? "Restore" : "Maximize";
-                    tinta: texto-suave;
-                    clic => {
-                        root.vista-maximizar(i);
-                    }
+                cuantas := Text {
+                    x: parent.width - 18px - self.preferred-width;
+                    y: 0px;
+                    height: 44px;
+                    text: detalle;
+                    font-size: 12px;
+                    color: texto-suave;
+                    vertical-alignment: center;
                 }
-                BotonVista {
-                    x: parent.width - 36px;
-                    y: 174px;
-                    icono: "\u{e5cd}";  // close
-                    nombre: "Close window";
-                    tinta: texto-suave;
-                    clic => {
-                        root.vista-cerrar(i);
-                    }
-                }
-            }
 
-            Flickable {
-                x: 8px;
-                y: 44px + vistas.length * vista;
-                width: parent.width - 16px;
-                height: max(0px, parent.height - 54px - vistas.length * vista);
-                content-width: self.width;
-                content-height: filas.length * 34px;
+                for v[i] in vistas: Rectangle {
+                    x: 8px;
+                    y: 44px + i * vista;
+                    width: parent.width - 16px;
+                    height: vista - 6px;
+                    border-radius: 16px;
+                    background: texto.transparentize(tarjeta.pressed ? 0.88 : tarjeta.has-hover ? 0.93 : 0.96);
+                    animate background { duration: 200ms; }
 
-                for f[i] in filas: Rectangle {
-                    x: 0px;
-                    y: i * 34px;
-                    width: root.width - 16px;
-                    height: 34px;
-
-                    if f.corte: Rectangle {
-                        x: 10px;
-                        y: 0px;
-                        width: parent.width - 20px;
-                        height: 1px;
-                        background: texto-suave.transparentize(0.6);
-                    }
-                    Rectangle {
-                        y: 2px;
-                        height: 30px;
-                        border-radius: 12px;
-                        background: f.activa ? realce : transparent;
-                        // La capa de estado al pasar el mouse
-                        Rectangle {
-                            border-radius: 12px;
-                            background: texto.transparentize(toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
-                            animate background { duration: 200ms; }
+                    tarjeta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.vista-elegir(i);
                         }
                     }
+                    // Lo que se ve si Windows no tiene la vista previa (una ventana minimizada)
+                    Rectangle {
+                        x: 8px;
+                        y: 8px;
+                        width: parent.width - 16px;
+                        height: 162px;
+                        border-radius: 12px;
+                        background: superficie.transparentize(0.4);
+                    }
                     Text {
-                        x: 10px;
-                        width: parent.width - 20px - (toque.has-hover ? 24px : 0px);
-                        height: parent.height;
-                        text: f.titulo;
+                        x: 14px;
+                        y: 170px;
+                        width: parent.width - 14px - 72px;
+                        height: 36px;
+                        text: v.titulo;
                         font-size: 13px;
-                        color: f.activa ? texto : texto-suave;
+                        color: texto;
                         overflow: elide;
                         vertical-alignment: center;
                     }
-                    toque := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.elegir(i);
+                    BotonVista {
+                        x: parent.width - 68px;
+                        y: 174px;
+                        icono: v.maximizada ? "\u{e5d1}" : "\u{e5d0}";  // fullscreen_exit / fullscreen
+                        nombre: v.maximizada ? "Restore" : "Maximize";
+                        tinta: texto-suave;
+                        clic => {
+                            root.vista-maximizar(i);
                         }
-                        pointer-event(ev) => {
-                            if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.middle {
-                                root.cerrar-fila(i);
-                            }
+                    }
+                    BotonVista {
+                        x: parent.width - 36px;
+                        y: 174px;
+                        icono: "\u{e5cd}";  // close
+                        nombre: "Close window";
+                        tinta: texto-suave;
+                        clic => {
+                            root.vista-cerrar(i);
                         }
+                    }
+                }
 
-                        // La X, solo en el renglon que se esta mirando
+                Flickable {
+                    x: 8px;
+                    y: 44px + vistas.length * vista;
+                    width: parent.width - 16px;
+                    height: max(0px, parent.height - 54px - vistas.length * vista);
+                    content-width: self.width;
+                    content-height: filas.length * 34px;
+
+                    for f[i] in filas: Rectangle {
+                        x: 0px;
+                        y: i * 34px;
+                        width: parent.width;
+                        height: 34px;
+
+                        if f.corte: Rectangle {
+                            x: 10px;
+                            y: 0px;
+                            width: parent.width - 20px;
+                            height: 1px;
+                            background: texto-suave.transparentize(0.6);
+                        }
                         Rectangle {
-                            x: parent.width - 28px;
-                            y: 6px;
-                            width: 22px;
-                            height: 22px;
-                            border-radius: 11px;
-                            opacity: toque.has-hover ? 1 : 0;
-                            background: texto.transparentize(equis.pressed ? 0.76 : equis.has-hover ? 0.86 : 1);
-                            Text {
-                                text: "\u{e5cd}";  // close
-                                font-family: "Material Symbols Rounded";
-                                font-size: 16px;
-                                color: texto-suave;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
+                            y: 2px;
+                            height: 30px;
+                            border-radius: 12px;
+                            background: f.activa ? realce : transparent;
+                            // La capa de estado al pasar el mouse
+                            Rectangle {
+                                border-radius: 12px;
+                                background: texto.transparentize(toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
+                                animate background { duration: 200ms; }
                             }
-                            equis := Toque {
-                                ayuda: "Close window";
-                                accessible-role: button;
-                                accessible-label: self.ayuda;
-                                mouse-cursor: pointer;
-                                clicked => {
+                        }
+                        Text {
+                            x: 10px;
+                            width: parent.width - 20px - (toque.has-hover ? 24px : 0px);
+                            height: parent.height;
+                            text: f.titulo;
+                            font-size: 13px;
+                            color: f.activa ? texto : texto-suave;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                        toque := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.elegir(i);
+                            }
+                            pointer-event(ev) => {
+                                if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.middle {
                                     root.cerrar-fila(i);
+                                }
+                            }
+
+                            // La X, solo en el renglon que se esta mirando
+                            Rectangle {
+                                x: parent.width - 28px;
+                                y: 6px;
+                                width: 22px;
+                                height: 22px;
+                                border-radius: 11px;
+                                opacity: toque.has-hover ? 1 : 0;
+                                background: texto.transparentize(equis.pressed ? 0.76 : equis.has-hover ? 0.86 : 1);
+                                Text {
+                                    text: "\u{e5cd}";  // close
+                                    font-family: "Material Symbols Rounded";
+                                    font-size: 16px;
+                                    color: texto-suave;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                equis := Toque {
+                                    ayuda: "Close window";
+                                    accessible-role: button;
+                                    accessible-label: self.ayuda;
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.cerrar-fila(i);
+                                    }
                                 }
                             }
                         }

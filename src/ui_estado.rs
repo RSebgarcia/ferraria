@@ -86,6 +86,7 @@ pub fn armar(
         let t = t.clone();
         let _ = slint::invoke_from_event_loop(move || {
             ui_tablero::clima(c.as_ref());
+            crate::ui_inactividad::clima(c.as_ref());
             // Sin grados, la barra no lo muestra
             let (icono, grados, ayuda) =
                 c.map_or_else(Default::default, |c| (c.icono, c.temperatura, c.ayuda));
@@ -98,10 +99,10 @@ pub fn armar(
     });
 
     for (i, (b, p)) in barras.iter().zip(globos).enumerate() {
-        let (p, m, barra) = (p.as_weak(), mons[i], cfg.medidas.barra);
+        let (p, m, med) = (p.as_weak(), mons[i], cfg.medidas);
         b.on_ayuda(move |texto, y| {
             if let Some(p) = p.upgrade() {
-                ui_bandeja::ayuda(&p, i, &m, barra, &texto, y);
+                ui_bandeja::ayuda(&p, i, &m, &med, &texto, y);
             }
         });
 

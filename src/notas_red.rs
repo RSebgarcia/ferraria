@@ -211,6 +211,9 @@ enum Mensaje {
     /// Si quien usa esta PC esta en una reunion (CAE-99). Nada mas: ni con que programa, ni con quien.
     Estado {
         reunido: bool,
+        /// Hace rato que nadie toca la PC (CAE-123). Las versiones viejas no lo mandan ni lo leen
+        #[serde(default)]
+        ausente: bool,
     },
     Latido,
     /// La foto de perfil, como la arma `retrato`. Vacia = no tiene
@@ -486,9 +489,9 @@ impl Casa {
                     }
                 }
                 Mensaje::Recibida { id } => self.cuaderno.entregada(id),
-                Mensaje::Estado { reunido } => {
-                    self.cuaderno.poner_ahora(|a| a.otro_reunido = reunido)
-                }
+                Mensaje::Estado { reunido, ausente } => self
+                    .cuaderno
+                    .poner_ahora(|a| (a.otro_reunido, a.otro_ausente) = (reunido, ausente)),
                 Mensaje::Foto { foto } => self.cuaderno.recibir_foto(foto),
                 Mensaje::Colgar { id } => self.cuaderno.poner_ahora(|a| {
                     a.me_llaman.take_if(|l| *l == id);
@@ -553,14 +556,14 @@ impl Casa {
     ) -> Option<()> {
         // Cada una sale una vez por conexion; si no la confirman, sale de nuevo en la que sigue
         let mut salieron = HashSet::new();
-        let mut dicho = false;
+        let mut dicho = (false, false);
         let (mut foto_dicha, mut sonando) = (None, None);
         loop {
             let ahora = self.cuaderno.ahora();
-            let reunido = ahora.yo_reunido;
-            if reunido != dicho {
-                dicho = reunido;
-                va.mandar(s, &Mensaje::Estado { reunido })?;
+            let (reunido, ausente) = (ahora.yo_reunido, ahora.yo_ausente);
+            if (reunido, ausente) != dicho {
+                dicho = (reunido, ausente);
+                va.mandar(s, &Mensaje::Estado { reunido, ausente })?;
             }
             if version >= 1 {
                 if let Some(id) = sonando.take_if(|id| ahora.llamo != Some(*id)) {

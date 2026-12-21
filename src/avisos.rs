@@ -4,7 +4,7 @@
 //! Pedirle la lista a Windows cuesta (las manda todas), asi que se mira si cambio el archivo donde las
 //! guarda y recien ahi se la pide.
 
-use crate::{apps, estado};
+use crate::{apps, estado, silencio};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -39,6 +39,8 @@ static GUARDADO: Mutex<Guardado> = Mutex::new(Guardado {
     vistos: 0,
 });
 static NO_MOLESTAR: AtomicBool = AtomicBool::new(false);
+/// Mientras se cambia el de Windows no se lo lee: se leeria el valor viejo.
+static CAMBIANDO: Mutex<()> = Mutex::new(());
 
 /// Arranca el hilo. `llego` recibe cada notificacion nueva y `cambio` avisa que la lista es otra.
 pub fn arrancar(llego: impl Fn(Aviso) + Send + 'static, cambio: impl Fn() + Send + 'static) {
@@ -59,6 +61,9 @@ pub fn arrancar(llego: impl Fn(Aviso) + Send + 'static, cambio: impl Fn() + Send
         // Cuantas veces falta pedir la lista: dos por cambio, por si el archivo se adelanta
         let mut faltan = 2;
         loop {
+            if seguir_a_windows() {
+                cambio();
+            }
             let marca = marca();
             // Si no se encuentra el archivo, se pide siempre
             if marca != antes || marca.is_none() {
@@ -78,7 +83,9 @@ pub fn arrancar(llego: impl Fn(Aviso) + Send + 'static, cambio: impl Fn() + Send
                 if distinta {
                     cambio();
                 }
-                if !primera {
+                if !primera && !nuevos.is_empty() {
+                    // Que no se escape una que llego justo despues de prender No molestar en Windows
+                    seguir_a_windows();
                     nuevos.into_iter().for_each(&llego);
                 }
                 primera = false;
@@ -222,7 +229,25 @@ pub fn no_molestar() -> bool {
     NO_MOLESTAR.load(Ordering::Relaxed)
 }
 
+/// Se toma el de Windows, que es el mismo interruptor (CAE-117). true = cambio.
+fn seguir_a_windows() -> bool {
+    let _turno = CAMBIANDO.lock();
+    let Ok(v) = silencio::leer() else {
+        return false;
+    };
+    if NO_MOLESTAR.swap(v, Ordering::Relaxed) == v {
+        return false;
+    }
+    estado::cambiar(|e| e.no_molestar = v);
+    true
+}
+
+/// El de Ferraria y el de Windows juntos.
 pub fn poner_no_molestar(v: bool) {
+    let _turno = CAMBIANDO.lock();
+    if let Err(e) = silencio::poner(v) {
+        eprintln!("No molestar de Windows: {e}");
+    }
     NO_MOLESTAR.store(v, Ordering::Relaxed);
     estado::cambiar(|e| e.no_molestar = v);
 }

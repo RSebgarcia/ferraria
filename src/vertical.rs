@@ -1,4 +1,4 @@
-//! Texto escrito de arriba hacia abajo, como en Stellaria (CAE-20, CAE-50). El dibujado por software de Slint no gira texto,
+//! El titulo de la ventana en la barra, como imagen. A la izquierda va escrito de arriba hacia abajo, como en Stellaria (CAE-20, CAE-50). El dibujado por software de Slint no gira texto,
 //! asi que Windows lo dibuja ya girado en una imagen chica y la barra muestra esa imagen.
 
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -18,13 +18,15 @@ use windows_sys::Win32::Graphics::Gdi::{
 static FUENTE: &[u8] = include_bytes!("../ui/fuentes/GoogleSansFlex-Medium.ttf");
 static REGISTRAR: Once = Once::new();
 
-/// Dibuja `texto` girado 90 grados (se lee de arriba hacia abajo), del color dado.
+/// Dibuja `texto` del color dado: girado 90 grados (se lee de arriba hacia abajo) o, `acostado`, derecho
+/// (para la barra de abajo, CAE-130).
 /// `alto_letra` y `maximo` van en pixeles de pantalla; si no entra, se corta con "…".
 pub fn dibujar(
     texto: &str,
     alto_letra: i32,
     maximo: i32,
     color: [u8; 4],
+    acostado: bool,
 ) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     unsafe {
         REGISTRAR.call_once(|| {
@@ -42,11 +44,12 @@ pub fn dibujar(
             .chain(Some(0))
             .collect();
         // Escapement 2700 = girado 90 grados en el sentido del reloj
+        let giro = if acostado { 0 } else { 2700 };
         let fuente = CreateFontW(
             -alto_letra,
             0,
-            2700,
-            2700,
+            giro,
+            giro,
             500,
             0,
             0,
@@ -80,7 +83,12 @@ pub fn dibujar(
             }
         }
         let t = medir(&letras);
-        let (ancho, alto) = (t.cy.max(1), t.cx.max(1)); // girado: lo largo va para arriba
+        let (largo, grueso) = (t.cx.max(1), t.cy.max(1));
+        let (ancho, alto) = if acostado {
+            (largo, grueso)
+        } else {
+            (grueso, largo)
+        };
 
         let mut info: BITMAPINFO = zeroed();
         info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
@@ -97,7 +105,8 @@ pub fn dibujar(
             SetBkMode(dc, TRANSPARENT as i32);
             SetTextColor(dc, 0x00FF_FFFF);
             // Girado asi, el texto crece hacia abajo y hacia la izquierda del punto de partida
-            TextOutW(dc, ancho, 0, letras.as_ptr(), letras.len() as i32);
+            let x = if acostado { 0 } else { ancho };
+            TextOutW(dc, x, 0, letras.as_ptr(), letras.len() as i32);
             SelectObject(dc, viejo);
             let px = std::slice::from_raw_parts(bits as *const u8, (ancho * alto * 4) as usize);
             let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(ancho as u32, alto as u32);
@@ -125,8 +134,14 @@ mod pruebas {
     /// El nombre girado tiene que tener letras (antes de CAE-50 se dibujaba en otro sentido).
     #[test]
     fn dibuja_algo_visible() {
-        let img = super::dibujar("Desktop", 13, 400, [255, 255, 255, 255]).expect("imagen");
+        let img = super::dibujar("Desktop", 13, 400, [255, 255, 255, 255], false).expect("imagen");
         assert!(img.height() > img.width(), "tiene que quedar parada");
+        let derecha =
+            super::dibujar("Desktop", 13, 400, [255, 255, 255, 255], true).expect("imagen");
+        assert!(
+            derecha.width() > derecha.height(),
+            "tiene que quedar acostada"
+        );
         let tapados = img.as_slice().iter().filter(|p| p.a > 128).count();
         assert!(tapados > 20, "no se dibujo nada: {tapados} pixeles");
         if let Ok(ruta) = std::env::var("FERRARIA_VOLCAR") {

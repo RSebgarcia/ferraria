@@ -6,8 +6,9 @@
 use crate::ajustes::{si, Opcion};
 use crate::apps;
 use crate::bandeja::{self, Accion, Icono};
+use crate::config::Medidas;
 use crate::monitores::{self, Monitor};
-use crate::{estado, novedades, sistema, ui_menu, Barra, IconoBandeja, PanelBandeja};
+use crate::{estado, novedades, sistema, ui_menu, ui_tareas, Barra, IconoBandeja, PanelBandeja};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
@@ -165,7 +166,7 @@ pub fn armar(
     barras: &[Barra],
     mons: &[Monitor],
     colores: (slint::Color, slint::Color, slint::Color),
-    barra: f32,
+    med: Medidas,
 ) -> Result<Vec<PanelBandeja>, slint::PlatformError> {
     let mut globos = Vec::new();
     for (i, m) in mons.iter().enumerate() {
@@ -212,7 +213,7 @@ pub fn armar(
             match (icono, como.as_str()) {
                 (Some(ic), "der") => {
                     monitores::mostrar(&tit, false);
-                    let y = (monitores::mouse().1 - m.y) as f32 / m.escala;
+                    let y = ui_tareas::a_lo_largo(&m, med.abajo) / m.escala;
                     ui_menu::abrir(i, y, ic, &tx1);
                 }
                 (Some(ic), "izq") if ic.de_windows().is_some() => {
@@ -251,7 +252,7 @@ pub fn armar(
                 None if b.get_expandida() => "Collapse".into(),
                 None => format!("{} more", c.plegados()),
             };
-            self::ayuda(&p, i, &m, barra, &ayuda, y + 11.0);
+            self::ayuda(&p, i, &m, &med, &ayuda, y + 11.0);
         });
 
         // La flecha despliega o pliega los iconos de esta barra
@@ -271,34 +272,45 @@ pub fn armar(
     Ok(globos)
 }
 
-/// Muestra el tooltip del monitor `i` con ese texto, centrado a la altura `y`; sin texto, lo esconde.
-pub fn ayuda(p: &PanelBandeja, i: usize, m: &Monitor, barra: f32, texto: &str, y: f32) {
+/// Muestra el tooltip del monitor `i` con ese texto, centrado con el icono (que esta en `y`, a lo largo de la
+/// barra); sin texto, lo esconde.
+pub fn ayuda(p: &PanelBandeja, i: usize, m: &Monitor, med: &Medidas, texto: &str, y: f32) {
     let titulo = format!("ferraria-bandeja-{i}");
     if texto.is_empty() {
         monitores::mostrar(&titulo, false);
         return;
     }
     p.set_ayuda(texto.into());
-    ubicar(p, m, barra, y);
+    ubicar(p, m, med, y);
     monitores::mostrar(&titulo, true);
     // El tamano recien es el bueno cuando Slint termina de acomodar el texto nuevo
-    let (pw, m) = (p.as_weak(), *m);
+    let (pw, m, med) = (p.as_weak(), *m, *med);
     slint::Timer::single_shot(Duration::from_millis(30), move || {
         if let Some(p) = pw.upgrade() {
-            ubicar(&p, &m, barra, y);
+            ubicar(&p, &m, &med, y);
         }
     });
 }
 
 /// Pone el tooltip al lado de la barra, centrado con el icono, sin salirse de la pantalla.
-fn ubicar(p: &PanelBandeja, m: &Monitor, barra: f32, y: f32) {
+fn ubicar(p: &PanelBandeja, m: &Monitor, med: &Medidas, y: f32) {
     let (ancho, alto) = (p.get_ancho(), p.get_alto());
     crate::tamano::medir(p.window(), ancho, alto);
     let k = m.escala;
+    let separa = ((med.barra + 8.0) * k).round() as i32;
+    if med.abajo {
+        let aire = (10.0 * k).round() as i32;
+        let (izquierda, tope) = (
+            m.x + ((y - ancho / 2.0) * k).round() as i32,
+            m.x + m.ancho - (ancho * k).round() as i32 - aire,
+        );
+        return p.window().set_position(slint::PhysicalPosition::new(
+            izquierda.min(tope).max(m.x + aire),
+            m.y + m.alto - separa - (alto * k).round() as i32,
+        ));
+    }
     let arriba = m.y + ((y - alto / 2.0) * k).round() as i32;
     let tope = m.y + m.alto - ((alto + 10.0) * k).round() as i32;
-    p.window().set_position(slint::PhysicalPosition::new(
-        m.x + ((barra + 8.0) * k).round() as i32,
-        arriba.min(tope),
-    ));
+    p.window()
+        .set_position(slint::PhysicalPosition::new(m.x + separa, arriba.min(tope)));
 }

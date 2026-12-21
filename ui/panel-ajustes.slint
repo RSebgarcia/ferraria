@@ -1,4 +1,4 @@
-// La ventana de ajustes (CAE-60), como la de Stellaria: a la izquierda las 7 paginas; a la derecha, la destacada de la
+// La ventana de ajustes (CAE-60), como la de Stellaria: a la izquierda las 8 paginas; a la derecha, la destacada de la
 // pagina y sus secciones. Que hay en cada una lo arma src/ui_ajustes.rs; aca esta como se dibuja cada tipo de fila.
 import { TintaMini } from "panel-mini.slint";
 import { Toque } from "ayuda.slint";
@@ -108,7 +108,7 @@ component Boton inherits Rectangle {
     }
 }
 
-component Palanca inherits Rectangle {
+export component Palanca inherits Rectangle {
     in property <bool> prendido;
     in property <bool> animar;
     width: 52px;
@@ -854,6 +854,7 @@ export component PanelAjustes inherits Window {
         { icono: "\u{e30c}", nombre: "Desktop" },
         { icono: "\u{f7e5}", nombre: "Panels" },
         { icono: "\u{e312}", nombre: "Shortcuts" },
+        { icono: "\u{e87b}", nombre: "Extras" },
         { icono: "\u{e88e}", nombre: "About" },
     ];
 

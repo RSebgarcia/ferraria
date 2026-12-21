@@ -33,13 +33,24 @@ pub struct Estado {
     /// Los colores elegidos desde el lanzador (CAE-58).
     #[serde(default)]
     pub tema: Option<crate::tema::Elegido>,
+    /// Cuando se apaga sola (CAE-141), en ms desde 1970.
+    #[serde(default)]
+    pub apagado: Option<i64>,
     #[serde(default)]
     pub lanzador: Lanzador,
+    /// Como es la pantalla de inactividad (CAE-62), y cuando sale.
+    #[serde(default)]
+    pub inactividad: crate::inactividad::Diseno,
     /// Lo elegido en la ventana de ajustes (CAE-60), y si ya se mostro la bienvenida.
     #[serde(default)]
     pub ajustes: crate::ajustes::Guardados,
     #[serde(default)]
     pub bienvenida: bool,
+    /// Si ya se ofrecieron los programas aparte (CAE-137): una sola vez.
+    #[serde(default)]
+    pub extras_ofrecidos: bool,
+    #[serde(default)]
+    pub actualizacion: crate::actualizar::Recuerdo,
     /// Como estaba la barra de tareas antes de que Ferraria la escondiera (CAE-61); None = no la escondio.
     #[serde(default)]
     pub barra_de_windows: Option<u32>,

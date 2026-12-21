@@ -1,0 +1,35 @@
+# Publica una version (CAE-131): al subir una etiqueta v0.2.0 compila, prueba, arma el instalador y lo deja en Releases.
+# Quien la tenga instalada la recibe sola. Se larga con .\scripts\publicar.ps1
+name: Version
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: La etiqueta coincide con Cargo.toml
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Cargo.toml dice $v y la etiqueta, $env:GITHUB_REF_NAME" }
+          "VERSION=$v" >> $env:GITHUB_ENV
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Instalador
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DVersion=$env:VERSION" instalador\ferraria.iss
+          if ($LASTEXITCODE) { throw "No se armo el instalador" }
+      - name: Publicar
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME target\instalador\Ferraria-Setup.exe target\release\ferraria.exe --title "Ferraria $env:VERSION" --generate-notes
+          if ($LASTEXITCODE) { throw "No se publico" }

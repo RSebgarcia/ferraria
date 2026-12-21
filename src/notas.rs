@@ -69,6 +69,9 @@ pub struct Ahora {
     /// Quien usa cada PC esta en una reunion (CAE-99)
     pub otro_reunido: bool,
     pub yo_reunido: bool,
+    /// Hace rato que nadie toca la PC (CAE-123)
+    pub otro_ausente: bool,
+    pub yo_ausente: bool,
     /// La nota con que se esta llamando, desde aca y desde alla (CAE-110)
     pub llamo: Option<u64>,
     pub me_llaman: Option<u64>,
@@ -118,6 +121,7 @@ impl Cuaderno {
         self.poner_ahora(|a| {
             a.conectada = si;
             a.otro_reunido = false;
+            a.otro_ausente = false;
             (a.llamo, a.me_llaman) = (None, None);
         });
     }

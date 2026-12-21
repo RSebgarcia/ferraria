@@ -6,12 +6,15 @@ use crate::apps;
 use crate::archivos::{self, Hallado};
 use crate::avisos;
 use crate::config::Config;
+use crate::de_windows::{self, Ajuste};
 use crate::emojis;
 use crate::estado;
 use crate::fondos::{self, Fondo};
 use crate::inicio;
+use crate::juegos::{self, Juego};
 use crate::lanzador::{self, entender, normal, puntaje, Modo};
 use crate::monitores::{self, Monitor};
+use crate::musica::{self, Cancion};
 use crate::portapapeles::{self, Copiado};
 use crate::recientes;
 use crate::sharex;
@@ -22,8 +25,8 @@ use crate::ui_color;
 use crate::ui_tablero;
 use crate::ventanas;
 use crate::{
-    ajustes, ui_ajustes, ui_utilidades, AppFijada, FilaFicha, FilaLanzador, FondoLanzador,
-    PanelLanzador,
+    ajustes, ui_ajustes, ui_inactividad, ui_utilidades, AppFijada, FilaFicha, FilaLanzador,
+    FondoLanzador, PanelLanzador,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -51,8 +54,49 @@ const POSADO: Duration = Duration::from_millis(350);
 const RECIENTES: usize = 5;
 /// Cuantos resultados entran en la lista.
 const MAXIMO: usize = 40;
-/// Cuantos archivos de los discos (CAE-81).
-const ARCHIVOS: usize = 8;
+/// Cuantos archivos de los discos (CAE-81). Se ven pocos; los demas, con "Show N more" (CAE-127).
+const ARCHIVOS: usize = 30;
+/// Lo que miden las filas, sus titulos de seccion y el espacio entre ellas (CAE-127): igual que en el .slint.
+const ALTO_FILA: f32 = 56.0;
+const ALTO_MAS: f32 = 42.0;
+const ALTO_TITULO: f32 = 26.0;
+const ENTRE: f32 = 2.0;
+/// Desde este puntaje el nombre tiene lo escrito tal cual; por debajo, solo sus letras en orden (CAE-127).
+const TAL_CUAL: f32 = 400.0;
+
+/// Las partes de lo buscado (CAE-127), en el orden en que se ven de abajo hacia arriba.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Seccion {
+    Ventanas,
+    Apps,
+    Juegos,
+    Ajustes,
+    Archivos,
+    Carpetas,
+}
+
+impl Seccion {
+    fn titulo(self) -> &'static str {
+        match self {
+            Seccion::Ventanas => "Open windows",
+            Seccion::Apps => "Apps",
+            Seccion::Juegos => "Games",
+            Seccion::Ajustes => "Settings",
+            Seccion::Archivos => "Files",
+            Seccion::Carpetas => "Folders",
+        }
+    }
+
+    /// Cuantas se ven antes de "Show N more".
+    fn tope(self) -> usize {
+        match self {
+            Seccion::Apps | Seccion::Archivos => 4,
+            Seccion::Ventanas | Seccion::Juegos | Seccion::Ajustes | Seccion::Carpetas => 3,
+        }
+    }
+}
+/// Cuantas canciones se piden (CAE-136).
+const CANCIONES: usize = 8;
 /// Cuantas apps puede tener la franja de arriba (CAE-114). Se ven seis; las demas, con la ruedita.
 const FIJADAS: usize = 10;
 /// Cuanto mide la que esta abajo del mouse, en px logicos; las demas, 32.
@@ -81,7 +125,7 @@ pub const VARIANTES: [(&str, &str); 9] = [
     ("monochrome", "Monochrome"),
 ];
 
-pub const LISTA_ATAJOS: [(&str, &str); 25] = [
+pub const LISTA_ATAJOS: [(&str, &str); 26] = [
     ("Win", "Open the launcher"),
     ("Alt + Space", "Open the launcher"),
     ("Win + Alt + A", "Dashboard"),
@@ -110,7 +154,43 @@ pub const LISTA_ATAJOS: [(&str, &str); 25] = [
         "Actions, wallpapers, colors and clipboard",
     ),
     (": in the launcher", "Find an emoji"),
+    (
+        "/pdf, /xls, /app, /settings… in the launcher",
+        "Only that kind: also /games /yt /img /doc /ppt /pbi /video /music /folder or any extension",
+    ),
 ];
+
+/// La pagina de YouTube Music, en el navegador: con lo escrito, o los accesos si no hay nada (CAE-136).
+fn de_youtube(buscado: &str) -> Filas {
+    let fila = |icono, titulo: &str, detalle: &str, donde: String| {
+        let url = format!("https://music.youtube.com/{donde}");
+        (
+            simbolo(icono, titulo, detalle),
+            Accion::AbrirCon(url, String::new()),
+        )
+    };
+    if buscado.is_empty() {
+        let mut v = vec![
+            fila(
+                "\u{e405}",
+                "YouTube Music",
+                "Type a song to search it, or Enter to open",
+                String::new(),
+            ),
+            fila(
+                "\u{e87d}",
+                "Liked music",
+                "YouTube Music",
+                "playlist?list=LM".into(),
+            ),
+            fila("\u{e030}", "Library", "YouTube Music", "library".into()),
+        ];
+        v[2].0.seccion = "YouTube Music".into();
+        return v;
+    }
+    let donde = format!("search?q={}", crate::web::escapar(buscado));
+    vec![fila("\u{e8b6}", buscado, "Search on YouTube Music", donde)]
+}
 
 type Pixeles = SharedPixelBuffer<Rgba8Pixel>;
 type Filas = Vec<(FilaLanzador, Accion)>;
@@ -120,8 +200,14 @@ type Filas = Vec<(FilaLanzador, Accion)>;
 enum Accion {
     Nada,
     App(String),
+    /// "Show N more": muestra toda la seccion (CAE-127)
+    Mas(Seccion),
+    /// Un juego (CAE-127) o algo de Windows (CAE-129): lo que se abre y sus parametros
+    AbrirCon(String, String),
     /// Un archivo o una carpeta de los discos (CAE-81)
     Archivo(String),
+    /// Una de YouTube Music (CAE-136)
+    Cancion(Cancion),
     Ventana(isize),
     /// Copia el resultado de una cuenta
     Copiar(String),
@@ -147,6 +233,8 @@ enum Accion {
     Configuracion,
     /// Los de Ferraria (CAE-60)
     Ajustes,
+    /// La pantalla del reloj, sin esperar (CAE-62)
+    Inactividad,
     Energia(Energia),
 }
 
@@ -192,6 +280,15 @@ enum Historial {
     Hay(Vec<Copiado>),
 }
 
+/// Lo que contesto YouTube Music.
+#[derive(Default)]
+enum Canciones {
+    #[default]
+    Buscando,
+    Fallo,
+    Hay(Vec<(Cancion, Image)>),
+}
+
 /// Trae una ventana al frente.
 pub type Traer = Arc<dyn Fn(isize) + Send + Sync>;
 
@@ -200,6 +297,7 @@ struct Lanzador {
     mons: Vec<Monitor>,
     barra: f32,
     borde: f32,
+    pie: f32,
     radio: f32,
     traer: Traer,
     /// La del monitor donde se abrio: los iconos se preparan de ese tamano (CAE-114)
@@ -221,12 +319,20 @@ struct Lanzador {
     acciones: RefCell<Vec<Accion>>,
     recuerdo: RefCell<estado::Lanzador>,
     apps: RefCell<Vec<(inicio::App, Image)>>,
+    /// Los juegos instalados de Steam (CAE-127)
+    juegos: RefCell<Vec<(Juego, Image)>>,
+    /// La configuracion y las herramientas de Windows (CAE-129)
+    de_windows: RefCell<Vec<(Ajuste, Image)>>,
     apps_leidas: Cell<Option<Instant>>,
     /// Las de la franja de arriba, en orden (CAE-114)
     fijadas: RefCell<Vec<String>>,
     /// Lo buscado en los discos y lo encontrado, con su icono (CAE-81)
     archivos: RefCell<(String, Vec<(Hallado, Image)>)>,
     archivos_pedidos: RefCell<String>,
+    /// Lo buscado en YouTube Music y lo que hay, con su tapa (CAE-136)
+    canciones: RefCell<(String, Canciones)>,
+    /// Las secciones abiertas con "Show N more", para lo escrito (CAE-127)
+    desplegadas: RefCell<(String, Vec<Seccion>)>,
     abiertas: RefCell<Vec<Abierta>>,
     copiado: RefCell<Historial>,
     /// Cuantas veces Windows no contesto
@@ -314,7 +420,7 @@ impl Lanzador {
         crate::tamano::medir(w, ancho, ALTO);
         w.set_position(slint::PhysicalPosition::new(
             (ui_tablero::centro(&m, self.barra, self.borde) - ancho * k / 2.0) as i32,
-            m.y + m.alto - ((self.borde + ALTO) * k).round() as i32,
+            m.y + m.alto - ((self.pie + ALTO) * k).round() as i32,
         ));
         self.cierre.stop();
         p.set_primera_fijada(0);
@@ -326,7 +432,12 @@ impl Lanzador {
             // En otro monitor los iconos tienen otro tamano
             self.apps_leidas.set(None);
             *self.archivos.borrow_mut() = Default::default();
+            *self.canciones.borrow_mut() = Default::default();
             self.archivos_pedidos.borrow_mut().clear();
+            // Si no hubo respuesta, la proxima vez pregunta de nuevo
+            if !matches!(self.canciones.borrow().1, Canciones::Hay(_)) {
+                *self.canciones.borrow_mut() = Default::default();
+            }
         }
         // Que el modo cuente como nuevo: vuelve a leer lo que haga falta
         self.modo.set(Modo::Apps);
@@ -443,7 +554,33 @@ impl Lanzador {
                     (a, i)
                 })
                 .collect();
+            let juegos: Vec<_> = juegos::instalados()
+                .into_iter()
+                .map(|j| {
+                    let i = match (&j.foto, &j.icono_de) {
+                        (Some(f), _) => imagen_de(f, lado),
+                        (None, Some(p)) => icono_de(&p.to_string_lossy(), lado),
+                        _ => None,
+                    };
+                    (j, i)
+                })
+                .collect();
+            let de_windows: Vec<_> = de_windows::lista()
+                .into_iter()
+                .map(|a| {
+                    let i = a.icono_de.as_ref().and_then(|r| icono_de(r, lado));
+                    (a, i)
+                })
+                .collect();
             con_el_lanzador(move |l| {
+                *l.de_windows.borrow_mut() = de_windows
+                    .into_iter()
+                    .map(|(a, i)| (a, i.map(Image::from_rgba8).unwrap_or_default()))
+                    .collect();
+                *l.juegos.borrow_mut() = juegos
+                    .into_iter()
+                    .map(|(j, i)| (j, i.map(Image::from_rgba8).unwrap_or_default()))
+                    .collect();
                 *l.apps.borrow_mut() = v
                     .into_iter()
                     .map(|(a, i)| (a, i.map(Image::from_rgba8).unwrap_or_default()))
@@ -553,7 +690,20 @@ impl Lanzador {
             _ => "No results",
         };
         p.set_vacio(vacio.into());
-        let (filas, acciones): (Vec<_>, Vec<_>) = v.into_iter().unzip();
+        let (mut filas, acciones): (Vec<_>, Vec<_>) = v.into_iter().unzip();
+        // La lista va de abajo hacia arriba: cada una sabe cuanto hay debajo (CAE-127)
+        let mut pos = 0.0;
+        for f in &mut filas {
+            let titulo = if f.seccion.is_empty() {
+                0.0
+            } else {
+                ALTO_TITULO
+            };
+            f.alto = titulo + if f.mas { ALTO_MAS } else { ALTO_FILA };
+            f.pos = pos;
+            pos += f.alto + ENTRE;
+        }
+        p.set_largo((pos - ENTRE).max(0.0));
         let ultima = filas.len() as i32 - 1;
         self.filas.set_vec(filas);
         *self.acciones.borrow_mut() = acciones;
@@ -575,16 +725,197 @@ impl Lanzador {
             f.cuenta = true;
             v.push((f, Accion::Copiar(n)));
         }
-        let t = normal(texto);
-        if !t.is_empty() {
-            let abiertas = self.abiertas.borrow();
-            let mut a: Vec<_> = abiertas
-                .iter()
-                .map(|a| (puntaje(&a.titulo, &t).max(puntaje(&a.programa, &t)), a))
-                .filter(|(p, _)| *p > 0.0)
-                .collect();
-            a.sort_by(|a, b| b.0.total_cmp(&a.0));
-            for (_, a) in a.into_iter().take(4) {
+        let (filtro, resto) = lanzador::filtro(texto);
+        let t = normal(&resto);
+        // Sin nada escrito, todas las apps, con las favoritas primero
+        if t.is_empty() && filtro.is_none() {
+            v.extend(self.apps_para(&t).into_iter().map(|(_, f, a)| (f, a)));
+            return v;
+        }
+        if filtro == Some(lanzador::Filtro::YouTube) {
+            return self.de_youtube(&resto);
+        }
+        // Lo escrito cambio: las secciones vuelven a cerrarse
+        {
+            let mut d = self.desplegadas.borrow_mut();
+            if d.0 != texto {
+                *d = (texto.to_string(), Vec::new());
+            }
+        }
+        let solo_apps = filtro == Some(lanzador::Filtro::Apps);
+        let solo_juegos = filtro == Some(lanzador::Filtro::Juegos);
+        let mut ventanas = if filtro.is_none() && !t.is_empty() {
+            self.ventanas_para(&t)
+        } else {
+            Vec::new()
+        };
+        let mut apps = if filtro.is_none() || solo_apps {
+            self.apps_para(&t)
+        } else {
+            Vec::new()
+        };
+        let mut juegos = if filtro.is_none() || solo_juegos {
+            self.juegos_para(&t, &apps)
+        } else {
+            Vec::new()
+        };
+        let solo_ajustes = filtro == Some(lanzador::Filtro::Ajustes);
+        let de_windows = if filtro.is_none() || solo_ajustes {
+            self.ajustes_para(&t)
+        } else {
+            Vec::new()
+        };
+        let (archivos, carpetas, aviso) = if solo_apps || solo_juegos || solo_ajustes {
+            Default::default()
+        } else {
+            self.de_archivos(&normal(texto), filtro.is_some())
+        };
+        // Si algo tiene lo escrito tal cual (los archivos siempre), lo que solo tiene sus letras sueltas sobra
+        let tal_cual = |v: &[(f32, FilaLanzador, Accion)]| v.iter().any(|(p, _, _)| *p >= TAL_CUAL);
+        if tal_cual(&apps)
+            || tal_cual(&ventanas)
+            || tal_cual(&juegos)
+            || !de_windows.is_empty()
+            || !archivos.is_empty()
+            || !carpetas.is_empty()
+        {
+            apps.retain(|(p, _, _)| *p >= TAL_CUAL);
+            ventanas.retain(|(p, _, _)| *p >= TAL_CUAL);
+            juegos.retain(|(p, _, _)| *p >= TAL_CUAL);
+        }
+        let ventanas: Filas = ventanas.into_iter().map(|(_, f, a)| (f, a)).collect();
+        // Lo mejor va primero, solo: una app que tiene lo escrito; si no, una ventana; si no, lo que haya
+        let punta = |v: &[(f32, FilaLanzador, Accion)]| v.first().map_or(0.0, |(p, _, _)| *p);
+        let app_o_juego = punta(&apps).max(punta(&juegos));
+        // Una pagina de Windows les gana solo si coincide bastante mejor: "pantalla" no es "Teclado en pantalla"
+        let gana_ajuste = punta(&de_windows) > app_o_juego + 100.0;
+        let fuerte = app_o_juego.max(punta(&de_windows)) >= 600.0;
+        // Entre una app y un juego, el que mejor coincide
+        let cual = if gana_ajuste {
+            Seccion::Ajustes
+        } else if punta(&juegos) > punta(&apps) {
+            Seccion::Juegos
+        } else {
+            Seccion::Apps
+        };
+        // Con un filtro todo es de un tipo: va entero, sin uno destacado
+        let mejor = if filtro.is_some() {
+            None
+        } else if fuerte || (ventanas.is_empty() && (app_o_juego > 0.0 || gana_ajuste)) {
+            Some(cual)
+        } else if !ventanas.is_empty() {
+            Some(Seccion::Ventanas)
+        } else if !archivos.is_empty() {
+            Some(Seccion::Archivos)
+        } else if !carpetas.is_empty() {
+            Some(Seccion::Carpetas)
+        } else {
+            None
+        };
+        let apps: Filas = apps.into_iter().map(|(_, f, a)| (f, a)).collect();
+        let juegos: Filas = juegos.into_iter().map(|(_, f, a)| (f, a)).collect();
+        let de_windows: Filas = de_windows.into_iter().map(|(_, f, a)| (f, a)).collect();
+        let mut secciones = [
+            (Seccion::Ventanas, ventanas),
+            (Seccion::Apps, apps),
+            (Seccion::Juegos, juegos),
+            (Seccion::Ajustes, de_windows),
+            (Seccion::Archivos, archivos),
+            (Seccion::Carpetas, carpetas),
+        ];
+        if let Some((_, filas)) = secciones.iter_mut().find(|(s, _)| Some(*s) == mejor) {
+            let (mut f, a) = filas.remove(0);
+            f.seccion = "Top result".into();
+            v.push((f, a));
+        }
+        let desplegadas = self.desplegadas.borrow().1.clone();
+        for (s, filas) in secciones {
+            if filas.is_empty() {
+                continue;
+            }
+            let todas = filtro.is_some() || desplegadas.contains(&s) || filas.len() <= s.tope() + 1;
+            let quedan = filas.len().saturating_sub(s.tope());
+            let desde = v.len();
+            v.extend(
+                filas
+                    .into_iter()
+                    .take(if todas { usize::MAX } else { s.tope() }),
+            );
+            if !todas {
+                let mut f = simbolo("\u{e5cf}", &format!("Show {quedan} more"), "");
+                f.mas = true;
+                v.push((f, Accion::Mas(s)));
+            }
+            // El titulo va arriba de la seccion: la lista va de abajo hacia arriba
+            if let Some((f, _)) = v.get_mut(desde..).and_then(|r| r.last_mut()) {
+                f.seccion = s.titulo().into();
+            }
+        }
+        v.extend(aviso);
+        // Con "/music", ademas de los archivos
+        let musica = |f: &lanzador::Filtro| matches!(f, lanzador::Filtro::Extensiones(e) if e.iter().any(|e| e == "mp3"));
+        if filtro.as_ref().is_some_and(musica) && !resto.is_empty() {
+            v.extend(self.de_youtube(&resto));
+        }
+        v
+    }
+
+    /// Los juegos de Steam que tienen lo escrito, del que mejor coincide; los que ya estan como app, no (CAE-127).
+    fn juegos_para(
+        &self,
+        t: &str,
+        apps: &[(f32, FilaLanzador, Accion)],
+    ) -> Vec<(f32, FilaLanzador, Accion)> {
+        let ya: Vec<String> = apps.iter().map(|(_, f, _)| normal(&f.titulo)).collect();
+        let mut v: Vec<_> = (self.juegos.borrow().iter())
+            .map(|(j, i)| (puntaje(&j.nombre, t), j, i))
+            .filter(|(p, j, _)| *p > 0.0 && !ya.contains(&normal(&j.nombre)))
+            .map(|(p, j, i)| {
+                let mut f = simbolo("\u{e5c3}", &j.nombre, &format!("{} game", j.de));
+                if i.size().width > 0 {
+                    f.tipo = 1;
+                    f.imagen = i.clone();
+                }
+                (p, f, Accion::AbrirCon(j.abre.clone(), j.args.clone()))
+            })
+            .collect();
+        v.sort_by(|a, b| b.0.total_cmp(&a.0));
+        v
+    }
+
+    /// La configuracion y las herramientas de Windows para lo escrito, de la que mejor coincide (CAE-129). Lo que el
+    /// menu Inicio ya trae sale como app.
+    fn ajustes_para(&self, t: &str) -> Vec<(f32, FilaLanzador, Accion)> {
+        let apps: Vec<String> = (self.apps.borrow().iter())
+            .map(|(a, _)| normal(&a.nombre))
+            .collect();
+        let mut v: Vec<_> = (self.de_windows.borrow().iter())
+            .map(|(a, i)| (a.puntaje(t), a, i))
+            .filter(|(p, a, _)| *p > 0.0 && !apps.contains(&normal(&a.nombre)))
+            .map(|(p, a, i)| {
+                let mut f = simbolo(a.icono, &a.nombre, a.detalle);
+                if i.size().width > 0 {
+                    f.tipo = 1;
+                    f.imagen = i.clone();
+                }
+                (p, f, Accion::AbrirCon(a.abre.clone(), a.args.into()))
+            })
+            .collect();
+        v.sort_by(|a, b| b.0.total_cmp(&a.0));
+        v
+    }
+
+    /// Las ventanas abiertas que tienen lo escrito, de la que mejor coincide.
+    fn ventanas_para(&self, t: &str) -> Vec<(f32, FilaLanzador, Accion)> {
+        let abiertas = self.abiertas.borrow();
+        let mut a: Vec<_> = abiertas
+            .iter()
+            .map(|a| (puntaje(&a.titulo, t).max(puntaje(&a.programa, t)), a))
+            .filter(|(p, _)| *p > 0.0)
+            .collect();
+        a.sort_by(|a, b| b.0.total_cmp(&a.0));
+        a.into_iter()
+            .map(|(p, a)| {
                 let detalle = if a.programa.is_empty() {
                     "Open window".into()
                 } else {
@@ -595,16 +926,33 @@ impl Lanzador {
                     f.tipo = 1;
                     f.imagen = apps::para(Some(i.clone()), 32.0, self.panel.window());
                 }
-                v.push((f, Accion::Ventana(a.hwnd)));
-            }
-        }
+                (p, f, Accion::Ventana(a.hwnd))
+            })
+            .collect()
+    }
+
+    /// Las apps que tienen lo escrito, de la mejor; con cuanto coincide su nombre. Los otros accesos directos de una
+    /// app que tambien va no salen: casi nunca se usan, y salen escribiendo lo suyo ("reap rewire") (CAE-127).
+    fn apps_para(&self, t: &str) -> Vec<(f32, FilaLanzador, Accion)> {
         let r = self.recuerdo.borrow();
         let (apps, arriba) = (self.apps.borrow(), self.fijadas.borrow());
-        let mut a: Vec<_> = apps
+        let van: Vec<_> = apps
             .iter()
             .filter(|(a, _)| !r.ocultas.contains(&a.id))
-            .filter_map(|(a, i)| {
-                let p = puntaje(&a.nombre, &t);
+            .map(|(a, i)| (a, i, puntaje(&a.nombre, t)))
+            .filter(|(_, _, p)| *p > 0.0)
+            .collect();
+
+        let mut a: Vec<_> = van
+            .iter()
+            .filter_map(|&(a, i, p)| {
+                // Es variante de otra que tambien va
+                if van
+                    .iter()
+                    .any(|(b, _, _)| agrega(&b.nombre, &a.nombre).is_some())
+                {
+                    return None;
+                }
                 let favorita = r.favoritas.contains(&a.id);
                 let extra = match (favorita, t.is_empty()) {
                     // Las de la franja ya estan a mano: en la lista van como las demas (CAE-114)
@@ -614,68 +962,70 @@ impl Lanzador {
                     _ => 0.0,
                 };
                 let veces = r.veces.get(&a.id).copied().unwrap_or(0).min(50) as f32;
-                (p > 0.0).then_some((p + veces * 6.0 + extra, a, i, favorita, p))
+                Some((p + veces * 6.0 + extra, a, i, favorita, p))
             })
             .collect();
         // Con el mismo puntaje queda el orden alfabetico
         a.sort_by(|a, b| b.0.total_cmp(&a.0));
-        // Los archivos van despues de las apps que tienen lo escrito y antes de las que solo se le parecen
-        let mut archivos = Some(self.de_archivos(&t));
-        for (_, a, i, favorita, p) in a.into_iter().take(MAXIMO) {
-            if p < 600.0 {
-                v.extend(archivos.take().unwrap_or_default());
-            }
-            let detalle = if inicio::de_la_tienda(&a.id) {
-                "Windows app"
-            } else {
-                "Application"
-            };
-            let mut f = simbolo("\u{e5c3}", &a.nombre, detalle);
-            if i.size().width > 0 {
-                f.tipo = 1;
-                f.imagen = i.clone();
-            }
-            f.app = true;
-            f.favorita = favorita;
-            v.push((f, Accion::App(a.id.clone())));
-        }
-        v.extend(archivos.unwrap_or_default());
-        v
-    }
-
-    /// Lo encontrado en los discos para lo escrito. Si todavia no esta, lo pide y llega despues (CAE-81).
-    fn de_archivos(self: &Rc<Self>, t: &str) -> Filas {
-        let letras: usize = t
-            .split_whitespace()
-            .filter(|p| !archivos::es_unidad(p))
-            .map(|p| p.chars().count())
-            .sum();
-        if letras < 2 {
-            return Vec::new();
-        }
-        let (buscado, hallados) = &*self.archivos.borrow();
-        if buscado != t {
-            self.pedir_archivos(t);
-            return Vec::new();
-        }
-        let mut v: Filas = hallados
-            .iter()
-            .map(|(h, i)| {
-                let icono = if h.carpeta { "\u{e2c7}" } else { "\u{e873}" };
-                let donde = h.ruta[..h.ruta.len() - h.nombre.len()].trim_end_matches('\\');
-                let donde = if donde.ends_with(':') {
-                    format!("{donde}\\")
+        a.into_iter()
+            .take(MAXIMO)
+            .map(|(_, a, i, favorita, p)| {
+                let detalle = if inicio::de_la_tienda(&a.id) {
+                    "Windows app"
                 } else {
-                    donde.to_string()
+                    "Application"
                 };
-                let mut f = simbolo(icono, &h.nombre, &donde);
+                let mut f = simbolo("\u{e5c3}", &a.nombre, detalle);
                 if i.size().width > 0 {
                     f.tipo = 1;
                     f.imagen = i.clone();
                 }
-                (f, Accion::Archivo(h.ruta.clone()))
+                f.app = true;
+                f.favorita = favorita;
+                (p, f, Accion::App(a.id.clone()))
             })
-            .collect();
+            .collect()
+    }
+
+    /// Lo encontrado en los discos para lo escrito: (archivos, carpetas, aviso de lo que falta indexar). Si todavia
+    /// no esta, lo pide y llega despues (CAE-81). `t` va con el filtro: con uno, alcanza con menos letras.
+    fn de_archivos(self: &Rc<Self>, t: &str, con_filtro: bool) -> (Filas, Filas, Filas) {
+        let (_, resto) = lanzador::filtro(t);
+        let letras: usize = resto
+            .split_whitespace()
+            .filter(|p| !archivos::es_unidad(p))
+            .map(|p| p.chars().count())
+            .sum();
+        if letras < if con_filtro { 1 } else { 2 } {
+            return Default::default();
+        }
+        let (buscado, hallados) = &*self.archivos.borrow();
+        if buscado != t {
+            self.pedir_archivos(t);
+            return Default::default();
+        }
+        let (mut archivos, mut carpetas) = (Vec::new(), Vec::new());
+        for (h, i) in hallados {
+            let icono = if h.carpeta { "\u{e2c7}" } else { "\u{e873}" };
+            let donde = h.ruta[..h.ruta.len() - h.nombre.len()].trim_end_matches('\\');
+            let donde = if donde.ends_with(':') {
+                format!("{donde}\\")
+            } else {
+                donde.to_string()
+            };
+            let mut f = simbolo(icono, &h.nombre, &donde);
+            if i.size().width > 0 {
+                f.tipo = 1;
+                f.imagen = i.clone();
+            }
+            let fila = (f, Accion::Archivo(h.ruta.clone()));
+            if h.carpeta {
+                carpetas.push(fila);
+            } else {
+                archivos.push(fila);
+            }
+        }
+        let mut aviso = Vec::new();
         let faltan = archivos::indexando();
         if !faltan.is_empty() {
             let cuales = faltan
@@ -688,9 +1038,88 @@ impl Lanzador {
                 &titulo,
                 "Its files show up here when it finishes",
             );
-            v.push((f, Accion::Nada));
+            aviso.push((f, Accion::Nada));
+        }
+        (archivos, carpetas, aviso)
+    }
+
+    /// Las canciones de YouTube Music y, al final, la busqueda en su pagina (CAE-136).
+    fn de_youtube(self: &Rc<Self>, t: &str) -> Filas {
+        let mut pagina = de_youtube(t);
+        if t.is_empty() {
+            return pagina;
+        }
+        if self.canciones.borrow().0 != t {
+            self.pedir_canciones(t);
+        }
+        let mut v = Filas::new();
+        match &self.canciones.borrow().1 {
+            Canciones::Buscando => pagina[0].0.detalle = "Searching YouTube Music…".into(),
+            Canciones::Fallo => {
+                pagina[0].0.detalle = "No answer here. Enter to search it in the browser".into()
+            }
+            Canciones::Hay(c) if c.is_empty() => {
+                pagina[0].0.detalle = "No songs found. Enter to search it in the browser".into()
+            }
+            Canciones::Hay(c) => {
+                pagina[0].0.detalle = "See everything on YouTube Music".into();
+                for (c, tapa) in c {
+                    let mut f = simbolo("\u{e405}", &c.titulo, &c.detalle);
+                    if tapa.size().width > 0 {
+                        f.tipo = 1;
+                        f.imagen = tapa.clone();
+                    }
+                    v.push((f, Accion::Cancion(c.clone())));
+                }
+            }
+        }
+        v.append(&mut pagina);
+        if let Some((f, _)) = v.last_mut() {
+            f.seccion = "YouTube Music".into();
         }
         v
+    }
+
+    fn pedir_canciones(self: &Rc<Self>, t: &str) {
+        *self.canciones.borrow_mut() = (t.to_string(), Canciones::Buscando);
+        let (t, lado) = (t.to_string(), (32.0 * self.escala.get()).round() as u32);
+        // Cuando se deja de escribir, no con cada letra
+        slint::Timer::single_shot(Duration::from_millis(250), move || {
+            let sigue = |l: &Rc<Lanzador>, t: &str| l.canciones.borrow().0 == t;
+            if !el_lanzador().is_some_and(|l| sigue(&l, &t) && l.panel.get_abierto()) {
+                return;
+            }
+            aparte(move || {
+                let hay = musica::buscar(&t, CANCIONES);
+                // Primero los nombres; las tapas, cuando llegan
+                let poner = |t: String, hay: Option<Vec<(Cancion, Option<Pixeles>)>>| {
+                    con_el_lanzador(move |l| {
+                        if !sigue(&l, &t) {
+                            return;
+                        }
+                        l.canciones.borrow_mut().1 = match hay {
+                            None => Canciones::Fallo,
+                            Some(v) => Canciones::Hay(
+                                v.into_iter()
+                                    .map(|(c, i)| (c, i.map(Image::from_rgba8).unwrap_or_default()))
+                                    .collect(),
+                            ),
+                        };
+                        l.repintar(Modo::Apps);
+                    })
+                };
+                let sin_tapa = |v: &[Cancion]| v.iter().map(|c| (c.clone(), None)).collect();
+                poner(t.clone(), hay.as_deref().map(sin_tapa));
+                let Some(hay) = hay.filter(|v| !v.is_empty()) else {
+                    return;
+                };
+                let tapas: Vec<_> = std::thread::scope(|s| {
+                    let hilos: Vec<_> = hay.iter().map(|c| s.spawn(move || c.tapa(lado))).collect();
+                    hilos.into_iter().map(|h| h.join().ok().flatten()).collect()
+                });
+                poner(t, Some(hay.into_iter().zip(tapas).collect()));
+            });
+        });
     }
 
     fn pedir_archivos(self: &Rc<Self>, t: &str) {
@@ -700,7 +1129,8 @@ impl Lanzador {
         *self.archivos_pedidos.borrow_mut() = t.to_string();
         let (t, lado) = (t.to_string(), (32.0 * self.escala.get()).round() as u32);
         aparte(move || {
-            let v: Vec<_> = archivos::buscar(&t, ARCHIVOS)
+            let (filtro, resto) = lanzador::filtro(&t);
+            let v: Vec<_> = archivos::buscar(&resto, ARCHIVOS, filtro.as_ref())
                 .into_iter()
                 .map(|h| {
                     let i = icono_de(&h.ruta, lado);
@@ -797,6 +1227,12 @@ impl Lanzador {
                 "Windows Settings",
                 "Open the settings",
                 Configuracion,
+            ),
+            (
+                "\u{f6c4}",
+                "Idle screen",
+                "The clock over your wallpaper, right now",
+                Inactividad,
             ),
             (
                 "\u{e899}",
@@ -1052,11 +1488,24 @@ impl Lanzador {
         };
         match a {
             Accion::Nada => {}
+            Accion::Mas(s) => {
+                self.desplegadas.borrow_mut().1.push(s);
+                // Queda elegida la primera de las que aparecen
+                self.pintar(false);
+            }
             Accion::App(id) => {
                 self.abrir_app(id);
             }
+            Accion::AbrirCon(abre, args) => {
+                sistema::abrir_con(&abre, &args);
+                self.cerrar(false);
+            }
             Accion::Archivo(ruta) => {
                 sistema::abrir(&ruta);
+                self.cerrar(false);
+            }
+            Accion::Cancion(c) => {
+                c.poner();
                 self.cerrar(false);
             }
             Accion::Ventana(h) => {
@@ -1130,6 +1579,10 @@ impl Lanzador {
             Accion::Configuracion => {
                 sistema::abrir("ms-settings:");
                 self.cerrar(false);
+            }
+            Accion::Inactividad => {
+                self.cerrar(true);
+                slint::Timer::single_shot(Duration::from_millis(420), ui_inactividad::empezar);
             }
             Accion::Energia(e) => {
                 self.cerrar(true);
@@ -1397,9 +1850,26 @@ fn mudar(v: &mut Vec<String>, de: &str, a: &str) {
 }
 
 /// El icono que el Explorador le pone a ese archivo.
+/// Una foto del disco, de `lado` px.
+fn imagen_de(ruta: &std::path::Path, lado: u32) -> Option<Pixeles> {
+    let i = image::open(ruta).ok()?;
+    let i = i
+        .resize_exact(lado, lado, image::imageops::FilterType::Triangle)
+        .into_rgba8();
+    Some(Pixeles::clone_from_slice(i.as_raw(), lado, lado))
+}
+
 fn icono_de(ruta: &str, lado: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     let i: IShellItem = unsafe { SHCreateItemFromParsingName(&HSTRING::from(ruta), None) }.ok()?;
     apps::imagen(&i, lado)
+}
+
+/// Lo que `variante` le agrega al nombre de `base`, sin parentesis: "create new project". None si no es una
+/// variante suya.
+fn agrega(base: &str, variante: &str) -> Option<String> {
+    let resto = variante.strip_prefix(base)?.strip_prefix(' ')?.trim();
+    let resto = resto.trim_start_matches('(').trim_end_matches(')').trim();
+    (!resto.is_empty()).then(|| resto.to_string())
 }
 
 fn simbolo(icono: &str, titulo: &str, detalle: &str) -> FilaLanzador {
@@ -1494,8 +1964,9 @@ pub fn armar(
     let l = Rc::new(Lanzador {
         panel,
         mons: mons.to_vec(),
-        barra: cfg.medidas.barra,
+        barra: cfg.medidas.izquierda(),
         borde: cfg.medidas.borde,
+        pie: cfg.medidas.pie(),
         radio: cfg.medidas.cajones,
         traer,
         escala: Cell::new(mons.first().map_or(1.0, |m| m.escala)),
@@ -1513,10 +1984,14 @@ pub fn armar(
         acciones: RefCell::default(),
         recuerdo: RefCell::default(),
         apps: RefCell::default(),
+        juegos: RefCell::default(),
+        de_windows: RefCell::default(),
         apps_leidas: Cell::new(None),
         fijadas: RefCell::default(),
         archivos: RefCell::default(),
         archivos_pedidos: RefCell::default(),
+        canciones: RefCell::default(),
+        desplegadas: RefCell::default(),
         abiertas: RefCell::default(),
         copiado: RefCell::new(Historial::Leyendo),
         intentos: Cell::new(0),
@@ -1614,6 +2089,70 @@ pub fn armar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Dibuja lo que contesta YouTube Music de verdad, afuera de la pantalla, en la carpeta FERRARIA_VOLCAR (CAE-136):
+    /// `cargo test dibuja_las_canciones -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_las_canciones() {
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let m = Monitor {
+            x: 0,
+            y: 0,
+            ancho: 1920,
+            alto: 1080,
+            escala: 1.0,
+        };
+        armar(&[m], &crate::config::interna(), Arc::new(|_| {})).unwrap();
+        let l = el_lanzador().unwrap();
+        let w = l.panel.window();
+        w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+        crate::tamano::medir(w, ANCHO + 2.0 * l.radio + FICHA, ALTO);
+        l.panel.set_abierto(true);
+        l.escribir("/yt daft punk one more time");
+        slint::Timer::single_shot(Duration::from_secs(5), move || {
+            let f = l.panel.window().take_snapshot().unwrap();
+            let (an, al) = (f.width(), f.height());
+            let color = image::ColorType::Rgba8;
+            image::save_buffer(
+                format!("{carpeta}/canciones.png"),
+                f.as_bytes(),
+                an,
+                al,
+                color,
+            )
+            .unwrap();
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop_until_quit().unwrap();
+    }
+
+    #[test]
+    fn busca_en_youtube_music() {
+        let v = de_youtube("daft punk & más");
+        let Accion::AbrirCon(url, _) = &v[0].1 else {
+            panic!("abre una pagina");
+        };
+        let q = "daft%20punk%20%26%20m%C3%A1s";
+        assert_eq!(url, &format!("https://music.youtube.com/search?q={q}"));
+        assert_eq!(de_youtube("").len(), 3, "sin nada escrito, los accesos");
+    }
+
+    #[test]
+    fn variantes_de_una_app() {
+        let b = "REAPER (x64)";
+        assert_eq!(
+            agrega(b, "REAPER (x64) (create new project)").as_deref(),
+            Some("create new project")
+        );
+        assert_eq!(agrega(b, "REAPER (x64)"), None);
+        assert_eq!(agrega("Word", "WordPad"), None);
+        assert_eq!(
+            agrega("Power BI Desktop", "Power BI Desktop for Apps").as_deref(),
+            Some("for Apps")
+        );
+    }
 
     #[test]
     fn una_fijada_cambia_de_lugar() {

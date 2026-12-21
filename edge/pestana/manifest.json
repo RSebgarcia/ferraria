@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Ferraria - New tab",
+  "version": "1.0",
+  "description": "The new tab with the look of Ferraria: your wallpaper, the clock, search and your most visited sites.",
+  "chrome_url_overrides": { "newtab": "nueva.html" },
+  "permissions": ["topSites", "search", "favicon"]
+}

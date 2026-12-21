@@ -15,6 +15,28 @@ Reemplaza a la versión web propia (Zebar + ayudante en C#, en `%USERPROFILE%\.g
 - **Ajustes:** Win+Alt+S abre la ventana (CAE-60). Lo que se elige ahí queda en `ferraria-estado.toml` y vale
   más que `ferraria.toml`, que trae los valores de fábrica y lo avanzado (nombres de los espacios, rutas de GlazeWM).
 
+## Instalar y actualizar (CAE-131)
+
+El instalador, `Ferraria-Setup.exe`, está en [Releases](https://github.com/RSebgarcia/ferraria/releases/latest). Va en la
+carpeta del usuario, sin permisos de administrador. No está firmado: la primera vez Windows avisa, y se sigue por
+"Más información", "Ejecutar de todas formas".
+
+Si ya había una Ferraria compilada abierta desde otra carpeta, ofrece pasar sus ajustes, notas y pendientes.
+
+Cada unas horas Ferraria mira si hay una versión nueva, la baja y comprueba su huella. Empieza a usarse la próxima vez
+que se abre (o desde Win+Alt+S, About). Los ajustes no se tocan, y si la nueva no arranca vuelve la anterior.
+
+**Aeri con la cara de Ferraria (CAE-138):** Ferraria escribe en la carpeta de datos de Aeri un tema (`aeri/tema.json`) y un
+`theme.conf` con sus colores, que Aeri sigue en vivo. Se elige una vez en Aeri: Settings, Themes, tema Ferraria, Accent color
+"From file" y, para la transparencia, Window material "Acrylic". Un `theme.conf` escrito por la persona no se toca.
+
+**Extras (CAE-137):** desde Win+Alt+S, Extras (y en la bienvenida) se instalan GlazeWM, ShareX, Aeri, Spotifast y ZapFast. Son
+opcionales. Cada uno se baja de la última versión del GitHub de sus autores y se comprueba su huella antes de abrir su
+instalador. La lista está en `src/extras.rs`.
+
+Para publicar una versión: subir el número en `Cargo.toml` (en una historia, con merge a `main`) y correr
+`.\scripts\publicar.ps1`. GitHub compila, arma el instalador y lo publica.
+
 ## Editar la interfaz en vivo (CAE-10)
 
 ```powershell

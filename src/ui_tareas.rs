@@ -2,7 +2,7 @@
 //! navegador, sale de la barra un cajon con la lista de ventanas o pestanas para elegir.
 //! Arriba va la vista previa de cada ventana, con maximizar y cerrar; sale tambien con una sola (CAE-84).
 
-use crate::config::{self, Config};
+use crate::config::{self, Config, Medidas};
 use crate::miniatura::Miniatura;
 use crate::monitores::{self, Monitor};
 use crate::pestanas::{Fila, Pestanas, Ventana};
@@ -39,10 +39,21 @@ const VISTAS: usize = 3;
 /// El recuadro donde Windows dibuja la vista previa.
 const PREVIA: (f32, f32) = (288.0, 162.0);
 
+/// Donde queda un cajon, en px logicos: su tamano y donde empieza a lo largo de la barra, desde arriba o,
+/// con la barra abajo, desde la izquierda (CAE-121, CAE-130).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Caja {
+    pub ancho: f32,
+    pub alto: f32,
+    pub desde: f32,
+}
+
 /// Donde va el cajon de un monitor.
 #[derive(Clone, Copy)]
 pub struct Lugar {
     pub m: Monitor,
+    /// La barra esta abajo (CAE-130)
+    pub abajo: bool,
     barra: f32,
     borde: f32,
     radio: f32,
@@ -54,6 +65,7 @@ impl Lugar {
     pub fn nuevo(m: Monitor, cfg: &Config, b: &Barra) -> Lugar {
         Lugar {
             m,
+            abajo: cfg.medidas.abajo,
             barra: cfg.medidas.barra,
             borde: cfg.medidas.borde,
             radio: cfg.medidas.cajones,
@@ -61,23 +73,89 @@ impl Lugar {
         }
     }
 
-    fn ubicar(&self, p: &PanelTareas, vistas: usize, filas: usize, y: f32) {
-        let alto = CABECERA + vistas as f32 * VISTA + filas as f32 * FILA + PIE;
-        self.poner(p.window(), ANCHO, alto, y);
+    /// Para `Cajon` (ui/cajon.slint): de que borde sale.
+    pub fn lado(&self) -> i32 {
+        if self.abajo {
+            3
+        } else {
+            0
+        }
     }
 
-    /// Al lado de la barra y centrado con el icono (`y`), sin salirse de la pantalla.
+    fn medir(&self, vistas: usize, filas: usize, y: f32) -> Caja {
+        let alto = CABECERA + vistas as f32 * VISTA + filas as f32 * FILA + PIE;
+        self.caja(ANCHO, alto, y)
+    }
+
+    /// Al lado de la barra y centrado con el icono (que esta en `y`, a lo largo), sin salirse de la pantalla.
     pub fn poner(&self, w: &slint::Window, ancho: f32, alto: f32, y: f32) {
-        let (k, y) = (self.m.escala, y * self.de_barra);
-        let pantalla = self.m.alto as f32 / k;
-        let (desde, hasta) = (self.borde + self.radio, pantalla - self.borde - self.radio);
-        let alto = alto.min(hasta - desde);
-        let arriba = (y - alto / 2.0).min(hasta - alto).max(desde) - self.radio;
-        crate::tamano::medir(w, ancho, alto + 2.0 * self.radio);
-        w.set_position(slint::PhysicalPosition::new(
-            self.m.x + ((self.barra + 2.0 * self.de_barra) * k).round() as i32,
-            self.m.y + (arriba * k).round() as i32,
-        ));
+        self.aplicar(w, self.caja(ancho, alto, y));
+    }
+
+    /// Donde iria un cajon de ese contenido, con sus dos curvas.
+    pub fn caja(&self, ancho: f32, alto: f32, y: f32) -> Caja {
+        let y = y * self.de_barra;
+        let afuera = self.borde + self.radio;
+        let (inicio, fin) = (afuera, self.largo() - afuera);
+        let lugar = |mide: f32| (y - mide / 2.0).min(fin - mide).max(inicio) - self.radio;
+        if self.abajo {
+            let ancho = ancho.min(fin - inicio);
+            let pantalla = self.m.alto as f32 / self.m.escala;
+            return Caja {
+                ancho: ancho + 2.0 * self.radio,
+                alto: alto.min(pantalla - self.separa() - afuera),
+                desde: lugar(ancho),
+            };
+        }
+        let alto = alto.min(fin - inicio);
+        Caja {
+            ancho,
+            alto: alto + 2.0 * self.radio,
+            desde: lugar(alto),
+        }
+    }
+
+    /// Lo que mide la pantalla a lo largo de la barra.
+    fn largo(&self) -> f32 {
+        let m = &self.m;
+        (if self.abajo { m.ancho } else { m.alto }) as f32 / m.escala
+    }
+
+    /// Del borde de la pantalla al cajon: la barra y la costura del marco.
+    fn separa(&self) -> f32 {
+        self.barra + 2.0 * self.de_barra
+    }
+
+    /// Toda la franja al lado de la barra donde puede ir un cajon, con el largo en px del panel (que se
+    /// dibuja con escala `sf`) (CAE-121). `grueso` es lo que se aleja de la barra.
+    pub fn franja(&self, sf: f32, grueso: f32) -> Caja {
+        let largo = (self.largo() - 2.0 * self.borde) * self.m.escala / sf;
+        let (ancho, alto) = if self.abajo {
+            (largo, grueso)
+        } else {
+            (grueso, largo)
+        };
+        Caja {
+            ancho,
+            alto,
+            desde: self.borde,
+        }
+    }
+
+    pub fn aplicar(&self, w: &slint::Window, c: Caja) {
+        let (m, k) = (&self.m, self.m.escala);
+        crate::tamano::medir(w, c.ancho, c.alto);
+        let (separa, desde) = (
+            (self.separa() * k).round() as i32,
+            (c.desde * k).round() as i32,
+        );
+        w.set_position(if self.abajo {
+            // Pegado a la barra: crece para arriba
+            let alto = (c.alto * w.scale_factor()).round() as i32;
+            slint::PhysicalPosition::new(m.x + desde, m.y + m.alto - separa - alto)
+        } else {
+            slint::PhysicalPosition::new(m.x + separa, m.y + desde)
+        });
     }
 }
 
@@ -154,10 +232,11 @@ impl Lista {
                     p.set_programa(nombre.into());
                     let mas = if nueva { " · new activity" } else { "" };
                     p.set_detalle((detalle(n, navegador) + mas).into());
-                    lugar.ubicar(&p, vistas.len(), f.len(), y);
+                    let caja = lugar.medir(vistas.len(), f.len(), y);
                     p.set_vistas(ModelRc::new(VecModel::from(vistas)));
                     p.set_filas(ModelRc::new(VecModel::from(a_slint(f))));
                     p.set_serie(serie);
+                    crate::pase::ir(&titulo, &p, lugar, caja, y, p.get_abierto());
                     monitores::mostrar(&titulo, true);
                     p.set_abierto(true);
                 }
@@ -177,6 +256,7 @@ impl Lista {
             slint::TimerMode::SingleShot,
             Duration::from_millis(360),
             move || {
+                crate::pase::olvidar(&yo.titulo);
                 monitores::mostrar(&yo.titulo, false);
                 yo.previas.borrow_mut().clear();
                 yo.encima.set((yo.encima.get().0, false));
@@ -269,15 +349,29 @@ impl Lista {
 fn espacio_bajo_el_mouse(
     barras: &[Weak<Barra>],
     mons: &[Monitor],
-    ancho: f32,
+    med: &Medidas,
 ) -> Option<(usize, usize)> {
-    let (x, y) = monitores::mouse();
-    let i = mons.iter().position(|m| {
-        (m.x..m.x + (ancho * m.escala) as i32).contains(&x) && (m.y..m.y + m.alto).contains(&y)
-    })?;
+    let i = pantalla_bajo_el_mouse(mons).filter(|&i| en_la_barra(&mons[i], med))?;
     let b = barras[i].upgrade()?;
-    let e = b.invoke_espacio_en((y - mons[i].y) as f32 / b.get_escala());
+    let e = b.invoke_espacio_en(a_lo_largo(&mons[i], med.abajo) / b.get_escala());
     usize::try_from(e).ok().map(|e| (i, e))
+}
+
+/// Donde esta el mouse a lo largo de la barra de ese monitor, en pixeles.
+pub fn a_lo_largo(m: &Monitor, abajo: bool) -> f32 {
+    let (x, y) = monitores::mouse();
+    (if abajo { x - m.x } else { y - m.y }) as f32
+}
+
+/// Si el mouse, que esta en ese monitor, esta sobre su barra.
+fn en_la_barra(m: &Monitor, med: &Medidas) -> bool {
+    let (x, y) = monitores::mouse();
+    let del_borde = if med.abajo {
+        m.y + m.alto - 1 - y
+    } else {
+        x - m.x
+    };
+    del_borde < (med.barra * m.escala) as i32
 }
 
 /// La pantalla donde esta el mouse.
@@ -361,7 +455,8 @@ pub fn armar(
         p.set_radio(cfg.medidas.cajones);
         p.set_animar(cfg.movimiento.animaciones);
         let lugar = Lugar::nuevo(*m, cfg, b);
-        lugar.ubicar(&p, 0, 1, 0.0);
+        p.set_lado(lugar.lado());
+        lugar.aplicar(p.window(), lugar.medir(0, 1, 0.0));
         p.show()?;
 
         let lista = Rc::new(Lista {
@@ -385,10 +480,15 @@ pub fn armar(
         let l = lista.clone();
         p.on_encima(move |v| l.sobre_cajon(v));
 
-        // Clic en el icono: la ultima ventana usada del programa
+        // Clic en el icono: la ultima ventana usada del programa. Si ya esta al frente, se minimiza
+        // (CAE-124); la barra no toma el teclado, asi que la del frente sigue siendo la del programa
         let (l, t) = (lista.clone(), traer.clone());
         b.on_tarea_clic(move |clave| {
-            if let Some(v) = l.grupo(&clave).and_then(|g| g.ventanas.first().cloned()) {
+            let Some(g) = l.grupo(&clave) else { return };
+            let frente = ventanas::activa();
+            if g.ventanas.iter().any(|v| v.hwnd == frente) {
+                ventanas::minimizar(frente);
+            } else if let Some(v) = g.ventanas.first().cloned() {
                 let t = t.clone();
                 std::thread::spawn(move || t(v.hwnd));
             }
@@ -397,7 +497,7 @@ pub fn armar(
         // En cualquier otra parte de la otra pantalla, al espacio que se ve ahi (CAE-75)
         let (l, todas1, lugares) = (lista.clone(), todas.clone(), lugares.clone());
         let (mover, traer1, flota) = (mover.clone(), traer.clone(), flotante.clone());
-        let ancho = cfg.medidas.barra;
+        let med = cfg.medidas;
         b.on_tarea_arrastre(move |clave, soltar| {
             if l.abierto() {
                 l.cerrar();
@@ -407,7 +507,7 @@ pub fn armar(
             }
             let visible = |i: usize| usize::try_from(todas1[i].upgrade()?.get_foco()).ok();
             // El que se ve en esta barra no cuenta: las ventanas ya estan ahi
-            let destino = espacio_bajo_el_mouse(&todas1, &lugares, ancho)
+            let destino = espacio_bajo_el_mouse(&todas1, &lugares, &med)
                 .or_else(|| {
                     let i = pantalla_bajo_el_mouse(&lugares)?;
                     Some((i, visible(i)?))
@@ -419,11 +519,10 @@ pub fn armar(
             if !soltar {
                 resaltar(&todas1, destino);
                 // Adentro de su barra ya se ve el icono en la mano; afuera lo sigue la miniatura
-                let en_su_barra = {
-                    let (m, x) = (&lugares[l.indice], monitores::mouse().0);
-                    (m.x..m.x + (ancho * m.escala) as i32).contains(&x)
-                };
-                match (pantalla_bajo_el_mouse(&lugares), l.grupo(&clave)) {
+                let pantalla = pantalla_bajo_el_mouse(&lugares);
+                let en_su_barra =
+                    pantalla == Some(l.indice) && en_la_barra(&lugares[l.indice], &med);
+                match (pantalla, l.grupo(&clave)) {
                     (Some(i), Some(g)) if !en_su_barra => flota.seguir(&g, &lugares[i], espacio),
                     _ => flota.esconder(),
                 }
@@ -489,6 +588,12 @@ pub fn armar(
         // Las vistas previas (CAE-84)
         let l = lista.clone();
         p.on_previa_movio(move || l.mover_previas());
+        let (t, pw) = (lista.titulo.clone(), p.as_weak());
+        p.on_caja_movio(move || {
+            if let Some(p) = pw.upgrade() {
+                crate::pase::recortar(&t, &p);
+            }
+        });
         let (l, t) = (lista.clone(), traer.clone());
         p.on_vista_elegir(move |i| {
             if let Some(h) = l.vista(i) {

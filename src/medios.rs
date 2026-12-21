@@ -1,9 +1,12 @@
 //! Lo que esta sonando (CAE-55), de cualquier programa que se lo cuente a Windows. Windows avisa cada
 //! cambio: mientras no suena nada nuevo, no gasta.
 
+use crate::apps::{self, App};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Sesion,
@@ -17,6 +20,13 @@ use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
 /// Lado de la tapa de la isla, en pixeles (se muestra a 64 px logicos).
 const LADO: u32 = 128;
+
+static SUENA: AtomicBool = AtomicBool::new(false);
+
+/// Si algo esta sonando ahora.
+pub fn suena() -> bool {
+    SUENA.load(Ordering::Relaxed)
+}
 
 #[derive(Clone, Default)]
 pub struct Cancion {
@@ -43,6 +53,8 @@ pub enum Pedido {
     Repetir,
     /// Que el tablero muestre ese reproductor, por su id
     Elegir(String),
+    /// Pausa o sigue ese, sin elegirlo
+    PausaDe(String),
 }
 
 impl Pedido {
@@ -76,20 +88,53 @@ pub fn arrancar(pintar: impl Fn(Option<Cancion>, bool) + Send + 'static) -> Send
         }));
         let mut sesion = escuchar(&todas, &avisos);
         // La que ya sonaba al arrancar no es nueva
-        let mut ultima = None::<(String, String)>;
         let mut primera = true;
+        // Lo ultimo de cada programa: volver al que ya sonaba tampoco es nuevo (CAE-134)
+        let mut ultimas = HashMap::<String, (String, String)>::new();
+        // La del navegador que todavia no se sabe si es una cancion, y desde cuando
+        let mut dudosa = None::<((String, String), Instant)>;
         loop {
             let c = sesion.as_ref().and_then(|s| leer(&s.0, true).ok());
             let c = c.filter(|c| !c.titulo.is_empty());
             let clave = c.as_ref().map(|c| (c.titulo.clone(), c.artista.clone()));
-            let nueva = clave.is_some() && clave != ultima && !primera;
-            if clave.is_some() {
-                ultima = clave;
+            let id = (sesion
+                .as_ref()
+                .and_then(|s| s.0.SourceAppUserModelId().ok()))
+            .map(|i| i.to_string())
+            .unwrap_or_default();
+            let mut nueva = clave.is_some() && clave.as_ref() != ultimas.get(&id) && !primera;
+            let mut falta = None;
+            if let (true, Some(s), Some(c), Some(k)) = (nueva, &sesion, &c, &clave) {
+                if del_navegador(&id) {
+                    let desde = match &dudosa {
+                        Some((d, desde)) if d == k => *desde,
+                        _ => Instant::now(),
+                    };
+                    dudosa = Some((k.clone(), desde));
+                    falta = PRUDENTE.checked_sub(desde.elapsed());
+                    let largo = tiempo(&s.0, false).map_or(0.0, |t| t.1);
+                    nueva = falta.is_none() && es_cancion(c, largo);
+                }
+            }
+            // Un Short o un anuncio no cuentan: al volver, lo de antes no es nuevo
+            if let (true, Some(k)) = (primera || nueva, clave) {
+                ultimas.insert(id, k);
             }
             primera = false;
+            SUENA.store(c.as_ref().is_some_and(|c| c.suena), Ordering::Relaxed);
             pintar(c, nueva);
 
-            let Ok(mut p) = rx.recv() else { return };
+            let mut p = match falta {
+                Some(f) => match rx.recv_timeout(f) {
+                    Ok(p) => p,
+                    Err(RecvTimeoutError::Timeout) => Pedido::Cambio,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                },
+                None => match rx.recv() {
+                    Ok(p) => p,
+                    Err(_) => return,
+                },
+            };
             // Los avisos llegan de a varios, y la tapa despues del titulo: se los espera juntos
             loop {
                 match p {
@@ -115,6 +160,23 @@ pub fn arrancar(pintar: impl Fn(Option<Cancion>, bool) + Send + 'static) -> Send
 }
 
 type Escuchada = (Sesion, i64, i64);
+
+/// Lo que se espera para saber cuanto dura lo del navegador: el titulo llega antes que el largo (CAE-134).
+const PRUDENTE: Duration = Duration::from_millis(1000);
+
+fn del_navegador(id: &str) -> bool {
+    // La identidad de Firefox es un numero
+    const OTROS: [&str; 3] = ["firefox", "308046b0af4a39cb", "opera"];
+    let id = id.to_lowercase();
+    (apps::NAVEGADORES.iter().chain(&OTROS)).any(|n| id.contains(n))
+}
+
+/// Si lo del navegador merece un aviso. Un Reel de Instagram no dice de quien es; un Short o un anuncio de YouTube
+/// si, pero dura poco. Lo que no dice cuanto dura, en vivo o recien empezado, tampoco avisa.
+// ponytail: un Short de mas de 2 minutos pasa por cancion; para distinguirlo hay que leer la direccion de la pagina
+fn es_cancion(c: &Cancion, largo: f64) -> bool {
+    c.suena && !c.artista.is_empty() && largo > 120.0
+}
 
 fn escuchar(todas: &Sesiones, avisos: &Sender<Pedido>) -> Option<Escuchada> {
     let s = todas.GetCurrentSession().ok()?;
@@ -167,9 +229,10 @@ fn leer(s: &Sesion, con_tapa: bool) -> windows::core::Result<Cancion> {
 // --- El tablero (CAE-57) ---
 
 /// Un programa que esta reproduciendo algo, o en pausa.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone)]
 pub struct Lector {
     pub id: String,
+    pub app: App,
     pub titulo: String,
     pub artista: String,
     pub suena: bool,
@@ -190,10 +253,11 @@ pub struct Ahora {
 }
 
 /// Mira todos los reproductores una vez por segundo, hasta que se suelta lo que devuelve.
-/// `lados` son los tamanos de la tapa, en pixeles.
+/// `lados` son los tamanos de la tapa, en pixeles; `redonda`, el radio de las puntas (0.5 = un circulo).
 pub fn mirar(
     mut elegido: String,
     lados: [u32; 2],
+    redonda: f32,
     pintar: impl Fn(Ahora) + Send + 'static,
 ) -> Sender<Pedido> {
     let (tx, rx) = channel();
@@ -206,11 +270,26 @@ pub fn mirar(
         };
         // De que cancion es la tapa que se mando, si la tenia y cuantas veces se busco: llega despues del titulo
         let mut tapa_de = (String::new(), false, 0);
+        let mut programas = HashMap::<String, App>::new();
         loop {
             let id = |s: &Sesion| s.SourceAppUserModelId().map(|i| i.to_string());
-            let sesiones: Vec<(String, Sesion)> = (todas.GetSessions().into_iter().flatten())
-                .filter_map(|s| Some((id(&s).ok()?, s)))
-                .collect();
+            let mut sesiones: Vec<(String, Sesion)> = Vec::new();
+            for s in todas.GetSessions().into_iter().flatten() {
+                let Ok(suya) = id(&s) else { continue };
+                let app = || programa(&suya);
+                programas.entry(suya.clone()).or_insert_with(app);
+                // Dos perfiles del mismo navegador se llaman igual
+                let iguales = |n: &(String, Sesion)| de_quien(&n.0) == suya;
+                let n = sesiones.iter().filter(|s| iguales(s)).count();
+                sesiones.push((
+                    if n == 0 {
+                        suya
+                    } else {
+                        format!("{suya}{OTRA}{n}")
+                    },
+                    s,
+                ));
+            }
             let actual = todas.GetCurrentSession().and_then(|s| id(&s)).ok();
             let cual = (sesiones.iter().find(|s| s.0 == elegido))
                 .or_else(|| sesiones.iter().find(|s| Some(&s.0) == actual.as_ref()))
@@ -230,6 +309,7 @@ pub fn mirar(
                 }
                 a.lectores.push(Lector {
                     id: id.clone(),
+                    app: (programas.get(de_quien(id)).cloned()).unwrap_or_else(|| programa(id)),
                     titulo: c.titulo.clone(),
                     artista: c.artista.clone(),
                     suena: c.suena,
@@ -252,14 +332,21 @@ pub fn mirar(
                 });
                 tapa_de.1 = i.is_some();
                 tapa_de.2 += 1;
-                a.tapas =
-                    Some(lados.map(|l| i.as_ref().map(|i| recortar(i, (l, l), l as f32 / 2.0))));
+                a.tapas = Some(
+                    lados.map(|l| i.as_ref().map(|i| recortar(i, (l, l), l as f32 * redonda))),
+                );
             }
             pintar(a);
 
             let elegida = cual.map(|s| s.1.clone());
             match rx.recv_timeout(Duration::from_secs(1)) {
                 Ok(Pedido::Elegir(id)) => elegido = id,
+                Ok(Pedido::PausaDe(id)) => {
+                    if let Some(s) = sesiones.iter().find(|s| s.0 == id) {
+                        let _ = hacer(&s.1, Pedido::Pausa);
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                }
                 Ok(p) => {
                     if let Some(s) = elegida {
                         let _ = hacer(&s, p);
@@ -273,6 +360,29 @@ pub fn mirar(
         }
     });
     tx
+}
+
+const OTRA: &str = "\n";
+
+/// La identidad del programa, sin el numero de los que se repiten.
+fn de_quien(id: &str) -> &str {
+    id.split(OTRA).next().unwrap_or(id)
+}
+
+/// El programa de un reproductor. Si no esta en el menu Inicio, la identidad suele ser el nombre de su .exe.
+fn programa(id: &str) -> App {
+    let mut a = apps::de_identidad(id);
+    if a.icono.is_none() {
+        let exe = id.rsplit('\\').next().unwrap_or(id).to_lowercase();
+        let ruta = crate::tema::ruta_de_proceso(&[&exe, &format!("{exe}.exe")]);
+        if let Some(b) = ruta.and_then(|r| apps::de_ruta(&r.to_string_lossy())) {
+            a = b;
+        }
+    }
+    if a.nombre.is_empty() {
+        a.nombre = id.to_string();
+    }
+    a
 }
 
 /// Por donde va y cuanto dura, en segundos. Los programas lo informan cada tanto: se suma lo que paso desde ahi.
@@ -317,7 +427,7 @@ fn hacer(s: &Sesion, p: Pedido) -> windows::core::Result<()> {
             let sigue = [Repetir::List, Repetir::Track, Repetir::None];
             s.TryChangeAutoRepeatModeAsync(sigue[repeticion(&s.GetPlaybackInfo()?) as usize])?
         }
-        Pedido::Cambio | Pedido::Otra | Pedido::Elegir(_) => return Ok(()),
+        Pedido::Cambio | Pedido::Otra | Pedido::Elegir(_) | Pedido::PausaDe(_) => return Ok(()),
     };
     r.join()?;
     Ok(())
@@ -370,6 +480,54 @@ fn esquina((x, y): (u32, u32), (ancho, alto): (u32, u32), r: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cuenta lo que avisaria la isla y los reproductores que ve el tablero, con lo que suene de verdad (CAE-134):
+    /// `cargo test medios_en_vivo -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn medios_en_vivo() {
+        let desde = Instant::now();
+        let _isla = arrancar(move |c, nueva| {
+            if let (true, Some(c)) = (nueva, c) {
+                println!("{:?} AVISA {} / {}", desde.elapsed(), c.titulo, c.artista);
+            }
+        });
+        let antes = std::sync::Mutex::new(String::new());
+        let tablero = mirar(String::new(), [16, 16], 0.5, move |a| {
+            let uno = |l: &Lector| format!("[{} {} suena {}]", l.app.nombre, l.titulo, l.suena);
+            let todos: String = a.lectores.iter().map(uno).collect();
+            let ve = format!("elegido {:?}: {todos}", a.id);
+            let mut antes = antes.lock().unwrap();
+            if *antes != ve {
+                println!("{:?} {ve}", desde.elapsed());
+                *antes = ve;
+            }
+        });
+        let segundos = |v: &str| std::env::var(v).ok().and_then(|s| s.parse().ok());
+        std::thread::sleep(Duration::from_secs(segundos("SEGUNDOS").unwrap_or(30)));
+        if let Ok(id) = std::env::var("PAUSAR") {
+            tablero.send(Pedido::PausaDe(id.clone())).unwrap();
+            std::thread::sleep(Duration::from_secs(2));
+            tablero.send(Pedido::Elegir(id)).unwrap();
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    }
+
+    #[test]
+    fn un_short_no_es_una_cancion() {
+        let c = |artista: &str| Cancion {
+            titulo: "x".into(),
+            artista: artista.into(),
+            suena: true,
+            ..Cancion::default()
+        };
+        assert!(es_cancion(&c("Rick Astley"), 213.0));
+        assert!(!es_cancion(&c("El Stan18"), 20.7), "un Short");
+        assert!(!es_cancion(&c(""), 180.0), "un Reel no dice de quien es");
+        assert!(!es_cancion(&c("Rick Astley"), 0.0), "todavia no se sabe");
+        assert!(del_navegador("MSEdge") && !del_navegador("spotifast.exe"));
+        assert_eq!(de_quien("MSEdge\n1"), "MSEdge");
+    }
 
     #[test]
     fn la_tapa_tiene_esquinas_redondas() {

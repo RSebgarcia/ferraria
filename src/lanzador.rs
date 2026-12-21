@@ -220,6 +220,74 @@ pub fn numero(v: f64) -> String {
     if t == "-0" { "0" } else { t }.into()
 }
 
+/// Lo que pide una palabra con "/" (CAE-127): solo apps, solo carpetas o archivos de esas extensiones.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Filtro {
+    Apps,
+    /// Los juegos de Steam
+    Juegos,
+    /// La configuracion y las herramientas de Windows (CAE-129)
+    Ajustes,
+    Carpetas,
+    /// Buscar en YouTube Music (CAE-136)
+    YouTube,
+    Extensiones(Vec<String>),
+}
+
+/// Los grupos que tienen nombre; cualquier otra palabra es una extension ("/rpp").
+const GRUPOS: [(&[&str], &[&str]); 10] = [
+    (&["pdf"], &["pdf"]),
+    (&["xls", "excel"], &["xlsx", "xlsm", "xlsb", "xls", "csv"]),
+    (
+        &["doc", "word"],
+        &["docx", "doc", "odt", "rtf", "txt", "md"],
+    ),
+    (&["ppt", "powerpoint"], &["pptx", "ppt", "odp"]),
+    (&["pbi", "powerbi"], &["pbix", "pbit", "pbip"]),
+    (
+        &["img", "image", "foto", "imagen", "pic"],
+        &["jpg", "jpeg", "png", "gif", "webp", "heic", "bmp", "svg"],
+    ),
+    (&["video", "vid"], &["mp4", "mkv", "mov", "avi", "webm"]),
+    (
+        &["music", "audio", "musica", "song"],
+        &["mp3", "flac", "wav", "ogg", "m4a"],
+    ),
+    (&["zip", "comprimido"], &["zip", "rar", "7z"]),
+    (&["txt", "texto", "text"], &["txt", "md", "log"]),
+];
+
+/// Separa la palabra con "/" de lo demas: "/pdf ventas" -> (Some(pdf), "ventas"). Va en cualquier lugar.
+pub fn filtro(t: &str) -> (Option<Filtro>, String) {
+    let mut filtro = None;
+    let mut resto = Vec::new();
+    for p in t.split_whitespace() {
+        match p.strip_prefix('/').map(normal) {
+            Some(w)
+                if filtro.is_none() && !w.is_empty() && w.chars().all(char::is_alphanumeric) =>
+            {
+                filtro = Some(match w.as_str() {
+                    "app" | "apps" | "programa" => Filtro::Apps,
+                    "game" | "games" | "juego" | "juegos" | "steam" => Filtro::Juegos,
+                    "settings" | "setting" | "config" | "configuracion" | "ajustes" | "windows" => {
+                        Filtro::Ajustes
+                    }
+                    "folder" | "folders" | "dir" | "carpeta" | "carpetas" => Filtro::Carpetas,
+                    "yt" | "ytm" | "youtube" | "ytmusic" => Filtro::YouTube,
+                    _ => Filtro::Extensiones(
+                        (GRUPOS.iter().find(|(n, _)| n.contains(&w.as_str()))).map_or_else(
+                            || vec![w.clone()],
+                            |(_, e)| e.iter().map(|e| e.to_string()).collect(),
+                        ),
+                    ),
+                });
+            }
+            _ => resto.push(p),
+        }
+    }
+    (filtro, resto.join(" "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,5 +336,39 @@ mod tests {
         }
         assert_eq!(calcular(&"(".repeat(90_000)), None);
         assert_eq!(calcular(&format!("{}1+1", "(".repeat(90_000))), None);
+    }
+
+    #[test]
+    fn filtros() {
+        let f = |t| filtro(t);
+        assert_eq!(f("ventas"), (None, "ventas".into()));
+        assert_eq!(f("/app reap"), (Some(Filtro::Apps), "reap".into()));
+        assert_eq!(f("/config red"), (Some(Filtro::Ajustes), "red".into()));
+        assert_eq!(f("/games"), (Some(Filtro::Juegos), "".into()));
+        assert_eq!(
+            f("/yt daft punk"),
+            (Some(Filtro::YouTube), "daft punk".into())
+        );
+        assert_eq!(f("reap /folder"), (Some(Filtro::Carpetas), "reap".into()));
+        assert_eq!(
+            f("/PDF ventas e:"),
+            (
+                Some(Filtro::Extensiones(vec!["pdf".into()])),
+                "ventas e:".into()
+            )
+        );
+        assert_eq!(
+            f("moron /rpp"),
+            (
+                Some(Filtro::Extensiones(vec!["rpp".into()])),
+                "moron".into()
+            )
+        );
+        assert!(
+            matches!(f("/xls a").0, Some(Filtro::Extensiones(e)) if e.contains(&"csv".to_string()))
+        );
+        // Una barra sola o una fecha no son filtros
+        assert_eq!(f("/ a").0, None);
+        assert_eq!(f("1/2").0, None);
     }
 }

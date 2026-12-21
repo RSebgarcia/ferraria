@@ -1,5 +1,6 @@
 // El tablero (CAE-57), el "dashboard" de Stellaria: sale de arriba, al centro, con cuatro pestanas. La ventana
 // tiene siempre el tamano de la pestana mas grande; adentro, el cajon se estira de una a otra.
+import { Icono } from "icono.slint";
 import { Cajon } from "cajon.slint";
 import { Toque } from "ayuda.slint";
 import { TintaMini } from "panel-mini.slint";
@@ -10,7 +11,16 @@ export struct DiaClima { nombre: string, fecha: string, icono: string, rango: st
 export struct NotaTablero { texto: string, hace: string, mia: bool, entregada: bool }
 // Un widget del inicio: si se ve y donde (CAE-96)
 export struct SitioWidget { ve: bool, x: length, y: length, ancho: length, alto: length }
-export struct LectorTablero { id: string, titulo: string, artista: string, suena: bool, elegido: bool }
+export struct LectorTablero {
+    id: string,
+    app: string,
+    icono: image,
+    icono-chico: image,
+    titulo: string,
+    artista: string,
+    suena: bool,
+    elegido: bool,
+}
 
 export component Simbolo inherits Text {
     in property <bool> lleno;
@@ -452,6 +462,9 @@ component UltimaNota inherits Rectangle {
     // En una reunion (CAE-99): la otra persona y uno
     in property <bool> reunida;
     in property <bool> yo-reunido;
+    // Hace rato que nadie toca la PC (CAE-123)
+    in property <bool> ausente;
+    in property <bool> yo-ausente;
     in property <image> retrato;
     callback clic();
     callback llamar();
@@ -517,7 +530,8 @@ component UltimaNota inherits Rectangle {
         border-radius: 4px;
         // Con el mouse sobre mi estado, habla de mi
         property <bool> llena: conectada || yo.has-hover;
-        background: !self.llena ? transparent : (yo.has-hover ? yo-reunido : reunida) ? TintaMini.error : TintaMini.terciario;
+        background: !self.llena ? transparent : (yo.has-hover ? yo-reunido : reunida) ? TintaMini.error
+            : (yo.has-hover ? yo-ausente : ausente) ? TintaMini.contorno : TintaMini.terciario;
         border-width: self.llena ? 0px : 1.5px;
         border-color: TintaMini.contorno;
     }
@@ -526,8 +540,8 @@ component UltimaNota inherits Rectangle {
         y: 66px;
         width: root.width - self.x - (conectada ? 82px : 49px);
         height: 20px;
-        text: yo.has-hover ? (yo-reunido ? "You: meeting" : "You: free")
-            : conectada ? otro + "  ·  " + (reunida ? "meeting" : "free")
+        text: yo.has-hover ? (yo-reunido ? "You: meeting" : yo-ausente ? "You: away" : "You: free")
+            : conectada ? otro + "  ·  " + (reunida ? "meeting" : ausente ? "away" : "free")
             : hace != "" ? otro + "  ·  " + hace : otro;
         font-size: 12.5px;
         color: yo.has-hover ? TintaMini.texto : TintaMini.texto-suave;
@@ -828,6 +842,8 @@ export component PanelTablero inherits Window {
     in property <bool> nota-conectada;
     in property <bool> nota-reunida;
     in property <bool> yo-reunido;
+    in property <bool> nota-ausente;
+    in property <bool> yo-ausente;
     callback alternar-reunido();
     in property <string> nota-ultima;
     in property <string> nota-hace;
@@ -887,6 +903,7 @@ export component PanelTablero inherits Window {
     in property <[LectorTablero]> lectores;
     callback control(string);
     callback elegir-lector(string);
+    callback pausar-lector(string);
     in property <bool> con-letra: true;
     in property <string> letra-aviso;
     in property <[string]> letra;
@@ -912,7 +929,9 @@ export component PanelTablero inherits Window {
 
     // El tamano de cada pagina (src/ui_tablero.rs usa los mismos)
     property <[length]> anchos: [ancho-inicio, 1000px, 940px, 840px];
-    property <[length]> altos: [alto-inicio, 320px, 382px, 462px];
+    property <[length]> altos: [alto-inicio, alto-medios, 382px, 462px];
+    // Con la letra, mas lugar para leerla (CAE-139)
+    property <length> alto-medios: con-letra ? 400px : 320px;
     property <length> ancho: anchos[pestana];
     property <length> alto: altos[pestana];
     // Recien abierto no se estira: aparece ya del tamano justo
@@ -1210,6 +1229,8 @@ export component PanelTablero inherits Window {
                                     conectada: nota-conectada;
                                     reunida: nota-reunida;
                                     yo-reunido: root.yo-reunido;
+                                    ausente: nota-ausente;
+                                    yo-ausente: root.yo-ausente;
                                     alternar-reunido => { root.alternar-reunido(); }
                                     ultima: nota-ultima;
                                     hace: nota-hace;
@@ -1464,6 +1485,40 @@ export component PanelTablero inherits Window {
                                     width: 144px;
                                     tapa: tapa-chica;
                                 }
+                                // Con mas de un programa sonando, de cual se muestra (CAE-134)
+                                if lectores.length > 1: HorizontalLayout {
+                                    y: 164px;
+                                    height: 30px;
+                                    alignment: center;
+                                    spacing: 4px;
+                                    for l[i] in lectores: Rectangle {
+                                        // Entran cinco; los demas, en Media
+                                        visible: i < 5;
+                                        width: i < 5 ? 30px : 0px;
+                                        border-radius: 15px;
+                                        background: l.elegido ? TintaMini.primario : TintaMini.contenedor-alto;
+                                        animate background { duration: 200ms; }
+                                        accessible-role: button;
+                                        accessible-label: toque-i.ayuda;
+                                        Rectangle {
+                                            border-radius: 15px;
+                                            background: TintaMini.texto.transparentize(toque-i.pressed ? 0.8 : toque-i.has-hover ? 0.88 : 1);
+                                        }
+                                        Icono {
+                                            source: l.icono-chico;
+                                        }
+                                        if l.icono-chico.width == 0: Simbolo {
+                                            text: "\u{e405}";
+                                            font-size: 18px;
+                                            color: l.elegido ? TintaMini.sobre-primario : TintaMini.texto-suave;
+                                        }
+                                        toque-i := Toque {
+                                            ayuda: l.app + (l.suena ? "" : " (paused)");
+                                            mouse-cursor: pointer;
+                                            clicked => { root.elegir-lector(l.id); }
+                                        }
+                                    }
+                                }
                                 Linea {
                                     x: 16px;
                                     y: 200px;
@@ -1552,7 +1607,9 @@ export component PanelTablero inherits Window {
                         x: 843px;
                         y: 0px;
                         width: 1000px;
-                        height: 320px;
+                        height: alto-medios;
+                        // Lo que no es la lista queda centrado
+                        property <length> baja: (self.height - 320px) / 2;
                         border-radius: 16px;
                         clip: true;
                         Rectangle {
@@ -1563,7 +1620,7 @@ export component PanelTablero inherits Window {
                         }
                         Forma {
                             x: 32px;
-                            y: 26px;
+                            y: 26px + baja;
                             width: 268px;
                             height: 268px;
                             forma: Formas.galleta;
@@ -1571,7 +1628,7 @@ export component PanelTablero inherits Window {
                         }
                         Caratula {
                             x: 52px;
-                            y: 46px;
+                            y: 46px + baja;
                             width: 228px;
                             letra: 72px;
                             tapa: tapa-grande;
@@ -1612,7 +1669,7 @@ export component PanelTablero inherits Window {
 
                         if hay: Rectangle {
                             x: 344px;
-                            y: 0px;
+                            y: baja;
                             width: 312px;
                             height: 320px;
                             Linea {
@@ -1727,7 +1784,7 @@ export component PanelTablero inherits Window {
                             x: 684px;
                             y: 16px;
                             width: 300px;
-                            height: 288px;
+                            height: parent.height - 32px;
                             property <length> alto-lista: min(136px, max(24px, lectores.length * 60px - 6px));
                             Linea {
                                 x: 4px;
@@ -1762,10 +1819,14 @@ export component PanelTablero inherits Window {
                                         border-radius: 20px;
                                         background: tinta.transparentize(toque-l.pressed ? 0.86 : toque-l.has-hover ? 0.92 : 1);
                                     }
-                                    Simbolo {
+                                    if l.icono.width > 0: Icono {
                                         x: 14px;
-                                        width: 22px;
-                                        text: l.suena ? "\u{e1b8}" : "\u{e405}";
+                                        source: l.icono;
+                                    }
+                                    if l.icono.width == 0: Simbolo {
+                                        x: 14px;
+                                        width: 24px;
+                                        text: "\u{e405}";
                                         lleno: true;
                                         font-size: 22px;
                                         color: TintaMini.primario;
@@ -1773,7 +1834,7 @@ export component PanelTablero inherits Window {
                                     Linea {
                                         x: 48px;
                                         y: 9px;
-                                        width: 238px;
+                                        width: 200px;
                                         text: l.titulo;
                                         font-size: 13.5px;
                                         font-weight: 500;
@@ -1782,8 +1843,8 @@ export component PanelTablero inherits Window {
                                     Linea {
                                         x: 48px;
                                         y: 28px;
-                                        width: 238px;
-                                        text: l.artista;
+                                        width: 200px;
+                                        text: l.app + (l.artista != "" ? " · " + l.artista : "");
                                         font-size: 12px;
                                         color: tinta;
                                         opacity: 0.75;
@@ -1791,6 +1852,28 @@ export component PanelTablero inherits Window {
                                     toque-l := TouchArea {
                                         mouse-cursor: pointer;
                                         clicked => { root.elegir-lector(l.id); }
+                                    }
+                                    // Se pausa sin elegirlo
+                                    Rectangle {
+                                        x: 256px;
+                                        width: 36px;
+                                        height: 36px;
+                                        border-radius: 18px;
+                                        background: tinta.transparentize(toque-p.pressed ? 0.8 : toque-p.has-hover ? 0.88 : 1);
+                                        animate background { duration: 200ms; }
+                                        accessible-role: button;
+                                        accessible-label: toque-p.ayuda;
+                                        Simbolo {
+                                            text: l.suena ? "\u{e034}" : "\u{e037}";
+                                            lleno: true;
+                                            font-size: 22px;
+                                            color: l.suena ? TintaMini.primario : tinta;
+                                        }
+                                        toque-p := Toque {
+                                            ayuda: (l.suena ? "Pause " : "Play ") + l.app;
+                                            mouse-cursor: pointer;
+                                            clicked => { root.pausar-lector(l.id); }
+                                        }
                                     }
                                 }
                             }
@@ -1815,30 +1898,38 @@ export component PanelTablero inherits Window {
                                     opacity: 0.7;
                                     wrap: word-wrap;
                                 }
-                                // Cada linea mide 30 px: la que se canta queda en el medio
+                                // Las largas ocupan varios renglones: cada una avisa donde quedo, y la que se canta
+                                // va al medio (CAE-139)
                                 hoja := Rectangle {
                                     x: 4px;
                                     y: 24px;
                                     width: 292px;
                                     height: parent.height - 24px;
                                     clip: true;
-                                    property <length> corrida: self.height / 2 - 15px - max(0, letra-va) * 30px;
+                                    property <length> medio;
+                                    property <length> corrida: self.height / 2 - medio;
                                     animate corrida { duration: 400ms; easing: cubic-bezier(0.34, 0.8, 0.34, 1); }
-                                    for t[i] in letra: Text {
-                                        // Solo se dibujan las que entran
-                                        visible: abs(i - max(0, letra-va)) < 8;
-                                        x: 0px;
-                                        y: hoja.corrida + i * 30px;
+                                    VerticalLayout {
+                                        y: hoja.corrida;
                                         width: 292px;
-                                        height: 30px;
-                                        text: t;
-                                        font-size: i == letra-va ? 15px : 14.5px;
-                                        font-weight: i == letra-va ? 600 : 400;
-                                        color: i == letra-va ? TintaMini.primario : TintaMini.texto-suave;
-                                        opacity: i == letra-va ? 1 : i < letra-va ? 0.35 : 0.6;
-                                        overflow: elide;
-                                        vertical-alignment: center;
-                                        animate opacity { duration: 300ms; }
+                                        height: self.preferred-height;
+                                        spacing: 10px;
+                                        for t[i] in letra: renglon := Text {
+                                            property <length> medio: self.y + self.height / 2;
+                                            property <bool> va: i == max(0, letra-va);
+                                            init => { if (va) { hoja.medio = medio; } }
+                                            changed va => { if (va) { hoja.medio = medio; } }
+                                            changed medio => { if (va) { hoja.medio = medio; } }
+                                            // Solo se dibujan las que entran
+                                            visible: abs(i - max(0, letra-va)) < 8;
+                                            text: t;
+                                            font-size: 15px;
+                                            font-weight: i == letra-va ? 600 : 400;
+                                            color: i == letra-va ? TintaMini.primario : TintaMini.texto-suave;
+                                            opacity: i == letra-va ? 1 : i < letra-va ? 0.35 : 0.6;
+                                            wrap: word-wrap;
+                                            animate opacity { duration: 300ms; }
+                                        }
                                     }
                                 }
                             }

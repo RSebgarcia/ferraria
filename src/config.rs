@@ -51,7 +51,7 @@ pub struct Config {
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 pub struct Medidas {
-    /// Ancho de la barra izquierda, en px a 96 ppp.
+    /// Grosor de la barra, en px a 96 ppp.
     pub barra: f32,
     /// Grosor del marco en los otros tres bordes.
     pub borde: f32,
@@ -60,6 +60,29 @@ pub struct Medidas {
     /// Radio de las curvas y esquinas de los cajones (CAE-51); el de Stellaria.
     #[serde(default = "radio_cajones")]
     pub cajones: f32,
+    /// La barra va acostada en el borde de abajo, y no a la izquierda (CAE-130).
+    #[serde(default)]
+    pub abajo: bool,
+}
+
+impl Medidas {
+    /// Lo que ocupa Ferraria a la izquierda: la barra o el marco.
+    pub fn izquierda(&self) -> f32 {
+        if self.abajo {
+            self.borde
+        } else {
+            self.barra
+        }
+    }
+
+    /// Lo que ocupa abajo.
+    pub fn pie(&self) -> f32 {
+        if self.abajo {
+            self.barra
+        } else {
+            self.borde
+        }
+    }
 }
 
 /// El de la interfaz y el de lo que se despliega, cada uno por su lado.
@@ -83,17 +106,19 @@ fn radio_cajones() -> f32 {
     25.0
 }
 
-/// La barra de tareas de Windows (CAE-61).
+/// La barra de tareas de Windows (CAE-61) y las versiones nuevas (CAE-131).
 #[derive(Deserialize, Clone)]
 #[serde(default)]
 pub struct DeWindows {
     pub esconder_barra: bool,
+    pub actualizar: bool,
 }
 
 impl Default for DeWindows {
     fn default() -> Self {
         DeWindows {
             esconder_barra: true,
+            actualizar: true,
         }
     }
 }
@@ -162,6 +187,8 @@ impl Default for BarraOrden {
 #[serde(default)]
 pub struct Avisos {
     pub isla: bool,
+    /// Que la isla reemplace al cartel de Windows (CAE-118).
+    pub solo_isla: bool,
     pub confirmaciones: bool,
     /// Avisar los cambios de audio, teclado y cargador.
     pub sistema: bool,
@@ -174,6 +201,7 @@ impl Default for Avisos {
     fn default() -> Self {
         Avisos {
             isla: true,
+            solo_isla: true,
             confirmaciones: true,
             sistema: true,
             bateria: true,
@@ -337,6 +365,15 @@ pub fn carpeta() -> PathBuf {
         .unwrap_or_default()
 }
 
+/// El ferraria.toml que se usa. El instalador no lo pone: si no hay, se crea con los valores de fabrica.
+pub fn archivo() -> PathBuf {
+    let ruta = carpeta().join("ferraria.toml");
+    if !ruta.exists() {
+        let _ = std::fs::write(&ruta, POR_DEFECTO);
+    }
+    ruta
+}
+
 fn buscar() -> Option<PathBuf> {
     // Para probar sin tocar lo de verdad: FERRARIA_ENSAYO puede ser una carpeta con su propio ferraria.toml
     let ensayo =
@@ -344,7 +381,16 @@ fn buscar() -> Option<PathBuf> {
     if let Some(t) = ensayo.filter(|t| t.is_file()) {
         return Some(t);
     }
-    let exe = std::env::current_exe().ok()?;
+    del_programa(&std::env::current_exe().ok()?)
+}
+
+/// La carpeta donde guarda lo suyo la Ferraria de ese programa.
+pub fn carpeta_de(exe: &std::path::Path) -> PathBuf {
+    let toml = del_programa(exe);
+    (toml.as_deref().unwrap_or(exe).parent()).map_or_else(PathBuf::new, |d| d.to_path_buf())
+}
+
+fn del_programa(exe: &std::path::Path) -> Option<PathBuf> {
     exe.ancestors()
         .skip(1)
         .take(4)

@@ -32,7 +32,7 @@ pub const TIEMPO: i32 = 3;
 /// La del inicio es la mas grande que puede ser: depende de los widgets (CAE-96).
 const PAGINAS: [(f32, f32); 4] = [
     (827.0, 367.0),
-    (1000.0, 320.0),
+    (1000.0, 400.0),
     (940.0, 382.0),
     (840.0, 462.0),
 ];
@@ -73,6 +73,8 @@ struct Musica {
     letra_de: Option<(String, String)>,
     letra: Vec<Linea>,
     elegido: String,
+    /// Los reproductores que ya se dibujaron: programa, titulo, autor, si suena y si es el elegido
+    lectores: Vec<(String, String, String, bool, bool)>,
 }
 
 struct Tablero {
@@ -268,7 +270,7 @@ impl Tablero {
         let escala = self.mons[self.donde.get()].escala;
         let lados = TAPAS.map(|l| (l * escala).round() as u32);
         let elegido = self.musica.borrow().elegido.clone();
-        a.a_medios = Some(medios::mirar(elegido, lados, |a| {
+        a.a_medios = Some(medios::mirar(elegido, lados, 0.5, |a| {
             con_el_tablero(move |t| t.ahora(a))
         }));
     }
@@ -303,6 +305,8 @@ impl Tablero {
             let (x, y) = monitores::mouse();
             let (ancho, alto) = match self.panel.get_pestana() {
                 INICIO => self.inicio.get(),
+                // Sin la letra es mas baja
+                MULTIMEDIA if !self.panel.get_con_letra() => (1000.0, 320.0),
                 p => PAGINAS[p as usize],
             };
             let medio = (ancho + DE_MAS.0) / 2.0 + self.radio;
@@ -359,6 +363,8 @@ impl Tablero {
         p.set_nota_conectada(v.ahora.conectada);
         p.set_nota_reunida(v.ahora.otro_reunido);
         p.set_yo_reunido(v.ahora.yo_reunido);
+        p.set_nota_ausente(v.ahora.otro_ausente);
+        p.set_yo_ausente(v.ahora.yo_ausente);
         p.set_nota_ultima(texto.into());
         p.set_nota_hace(hace.into());
         p.set_notas(ModelRc::new(VecModel::from(v.notas)));
@@ -529,22 +535,31 @@ impl Tablero {
             p.set_tapa_chica(chica.map(Image::from_rgba8).unwrap_or_default());
             p.set_tapa_grande(grande.map(Image::from_rgba8).unwrap_or_default());
         }
-        let lectores: Vec<LectorTablero> = (a.lectores.into_iter())
-            .map(|l| LectorTablero {
-                elegido: l.id == a.id,
-                id: l.id.into(),
-                titulo: l.titulo.into(),
-                artista: l.artista.into(),
-                suena: l.suena,
+        let claves: Vec<_> = (a.lectores.iter())
+            .map(|l| {
+                let (t, de) = (l.titulo.clone(), l.artista.clone());
+                (l.id.clone(), t, de, l.suena, l.id == a.id)
             })
             .collect();
         // Rehacer la lista cortaria un clic
-        use slint::Model;
-        if !p.get_lectores().iter().eq(lectores.iter().cloned()) {
+        if self.musica.borrow().lectores != claves {
+            let lectores: Vec<LectorTablero> = (a.lectores.into_iter())
+                .map(|l| LectorTablero {
+                    elegido: l.id == a.id,
+                    id: l.id.into(),
+                    app: l.app.nombre.into(),
+                    icono: crate::apps::para(l.app.icono.clone(), 24.0, p.window()),
+                    icono_chico: crate::apps::para(l.app.icono, 18.0, p.window()),
+                    titulo: l.titulo.into(),
+                    artista: l.artista.into(),
+                    suena: l.suena,
+                })
+                .collect();
             p.set_lectores(ModelRc::new(VecModel::from(lectores)));
         }
         {
             let mut m = self.musica.borrow_mut();
+            m.lectores = claves;
             m.tiempo = Some((a.posicion, Instant::now(), a.largo, c.suena));
             m.titulo = c.titulo;
             m.artista = c.artista;
@@ -662,7 +677,6 @@ pub fn notas(v: Option<ui_notas::Vista>) {
     }
 }
 
-/// Llego el clima (None = esta apagado).
 /// Se prendio o se apago la letra de las canciones.
 pub fn con_letra(v: bool) {
     if let Some(t) = tablero() {
@@ -670,6 +684,7 @@ pub fn con_letra(v: bool) {
     }
 }
 
+/// Llego el clima (None = esta apagado).
 pub fn clima(c: Option<&Clima>) {
     let Some(t) = tablero() else { return };
     let p = &t.panel;
@@ -726,7 +741,7 @@ pub fn armar(
     let t = Rc::new(Tablero {
         panel,
         mons: mons.to_vec(),
-        barra: cfg.medidas.barra,
+        barra: cfg.medidas.izquierda(),
         borde: cfg.medidas.borde,
         radio: cfg.medidas.cajones,
         inicio: Cell::new((PAGINAS[0].0, PAGINAS[0].1)),
@@ -772,6 +787,9 @@ pub fn armar(
         yo.musica.borrow_mut().elegido = id.to_string();
         yo.pedir(Pedido::Elegir(id.to_string()));
     });
+    let yo = t.clone();
+    t.panel
+        .on_pausar_lector(move |id| yo.pedir(Pedido::PausaDe(id.to_string())));
     t.acomodar();
     EL_TABLERO.set(Some(t));
     Ok(debil)
@@ -808,7 +826,7 @@ fn hoy() -> (i32, i32, i32) {
     (t.wYear as i32, t.wMonth as i32, t.wDay as i32)
 }
 
-fn ahora_local() -> SYSTEMTIME {
+pub fn ahora_local() -> SYSTEMTIME {
     unsafe {
         let mut t = std::mem::zeroed();
         GetLocalTime(&mut t);
@@ -909,6 +927,92 @@ fn curva(v: &[f64]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Dibuja Inicio y Media con uno y con varios reproductores, en la carpeta FERRARIA_VOLCAR (CAE-134):
+    /// `cargo test dibuja_los_medios -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_los_medios() {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+        // Los iconos salen del Explorador
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let ids = [
+            "MSEdge",
+            "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+            "sin-icono",
+        ];
+        let mut dibujos = Vec::new();
+        for (pestana, cuantos) in [(INICIO, 1), (INICIO, 3), (MULTIMEDIA, 3), (MULTIMEDIA, 1)] {
+            let p = PanelTablero::new().unwrap();
+            p.set_animar(false);
+            p.set_abierto(true);
+            p.set_pestana(pestana);
+            p.set_hay(true);
+            p.set_suena(true);
+            p.set_titulo("Never Gonna Give You Up".into());
+            p.set_artista("Rick Astley".into());
+            p.set_avance(0.4);
+            // Inventada, con renglones cortos y largos
+            let letra = [
+                "Primera linea corta",
+                "Esta otra es bastante mas larga y ocupa por lo menos dos renglones",
+                "♪",
+                "La que se canta ahora tambien es larga, y tiene que quedar en el medio y entera",
+                "Sigue una corta",
+                "Y al final una muy larga que se estira y se estira hasta pasar de los dos renglones que ocupan las otras",
+                "Fin",
+            ];
+            p.set_letra(ModelRc::new(VecModel::from_iter(letra.map(Into::into))));
+            p.set_letra_va(3);
+            let v = ["musica", "reloj", "calendario"].map(String::from);
+            let (sitios, ancho, alto) = widgets::tablero(&v, false, false);
+            p.set_sitios(ModelRc::new(VecModel::from(sitios.to_vec())));
+            p.set_ancho_inicio(ancho);
+            p.set_alto_inicio(alto);
+            let lector = |i: usize| {
+                let a = crate::apps::de_identidad(ids[i]);
+                LectorTablero {
+                    id: ids[i].into(),
+                    app: if a.nombre.is_empty() {
+                        ids[i].into()
+                    } else {
+                        a.nombre.into()
+                    },
+                    icono: crate::apps::para(a.icono.clone(), 24.0, p.window()),
+                    icono_chico: crate::apps::para(a.icono, 18.0, p.window()),
+                    titulo: "Never Gonna Give You Up (Official Video)".into(),
+                    artista: "Rick Astley".into(),
+                    suena: i != 1,
+                    elegido: i == 0,
+                }
+            };
+            p.set_lectores(ModelRc::new(VecModel::from_iter((0..cuantos).map(lector))));
+            p.window()
+                .set_position(slint::PhysicalPosition::new(-30000, -30000));
+            p.window().set_size(slint::PhysicalSize::new(1100, 520));
+            p.show().unwrap();
+            dibujos.push(p);
+        }
+        slint::Timer::single_shot(Duration::from_millis(1200), move || {
+            for (i, p) in dibujos.iter().enumerate() {
+                let f = p.window().take_snapshot().unwrap();
+                let (an, al) = (f.width(), f.height());
+                let color = image::ColorType::Rgba8;
+                image::save_buffer(
+                    format!("{carpeta}/medios-{i}.png"),
+                    f.as_bytes(),
+                    an,
+                    al,
+                    color,
+                )
+                .unwrap();
+            }
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop().unwrap();
+    }
 
     #[test]
     fn el_calendario_de_un_mes() {

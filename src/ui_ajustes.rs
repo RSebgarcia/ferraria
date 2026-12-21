@@ -1,4 +1,4 @@
-//! La ventana de ajustes (CAE-60), la de Stellaria: Win+Alt+S o el lanzador. Siete paginas que se arman aca como una
+//! La ventana de ajustes (CAE-60), la de Stellaria: Win+Alt+S o el lanzador. Ocho paginas que se arman aca como una
 //! lista de secciones y filas; ui/panel-ajustes.slint sabe dibujar cada tipo de fila.
 //!
 //! Casi todo se aplica en el momento. Las medidas y GlazeWM piden reiniciar Ferraria: hay un boton que lo hace y
@@ -14,9 +14,9 @@ use crate::ui_lanzador::{self, LISTA_ATAJOS, VARIANTES};
 use crate::ui_notas::Pareja;
 use crate::widgets::{self, Widget, DEL_TABLERO, UTILES};
 use crate::{
-    avisos, campanita, clima, estado, fondos, inicio, tecla_win, tema, ui_bandeja, ui_notas,
-    ui_reloj, ui_tablero, ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes,
-    SeccionAjuste,
+    actualizar, avisos, campanita, clima, estado, extras, fondos, inactividad, inicio, tecla_win,
+    tema, ui_bandeja, ui_inactividad, ui_notas, ui_reloj, ui_tablero, ui_utilidades, ventanas,
+    Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -40,6 +40,7 @@ const FONDO: usize = 2;
 const ESCRITORIO: usize = 3;
 const PANELES: usize = 4;
 const ATAJOS: usize = 5;
+const EXTRAS: usize = 6;
 
 /// Las partes de la barra: nombre, icono, como se llama y que muestra.
 const PARTES: [(&str, &str, &str, &str); 10] = [
@@ -171,12 +172,21 @@ pub fn esperar_a_la_anterior() -> Option<usize> {
 
 /// Ya estan las ventanas: vuelve a la pagina de antes de reiniciar o, la primera vez, da la bienvenida.
 pub fn al_arrancar(pagina: Option<usize>) {
+    let e = estado::leer();
+    if !e.bienvenida && pagina.is_none() {
+        // Una sola vez, se siga o no. Los extras son uno de sus pasos
+        estado::cambiar(|e| (e.bienvenida, e.extras_ofrecidos) = (true, true));
+        return abrir(Some(BIENVENIDA));
+    }
+    // A quien ya la tenia, al actualizar (CAE-137): tambien una sola vez, y solo si le falta alguno
+    if e.bienvenida && !e.extras_ofrecidos {
+        estado::cambiar(|e| e.extras_ofrecidos = true);
+        if extras::estan().contains(&false) {
+            return abrir(Some(EXTRAS));
+        }
+    }
     if pagina.is_some() {
         abrir(pagina);
-    } else if !estado::leer().bienvenida {
-        // Una sola vez, se siga o no
-        estado::cambiar(|e| e.bienvenida = true);
-        abrir(Some(BIENVENIDA));
     }
 }
 
@@ -216,6 +226,7 @@ fn llave(clave: &str, icono: &str, titulo: &str, detalle: &str) -> FilaAjuste {
         "vidrio" => tema::ajustes().vidrio,
         "juego" => ui_utilidades::juego(),
         "no_molestar" => avisos::no_molestar(),
+        "inactividad_musica" => ui_inactividad::diseno().con_musica,
         c => ajustes::por_nombre(c).is_some_and(si),
     };
     FilaAjuste {
@@ -297,7 +308,7 @@ fn chip(icono: &str, texto: &str) -> OpcionAjuste {
 impl Ventana {
     fn abrir(self: &Rc<Self>, pagina: Option<usize>) {
         if let Some(p) = pagina {
-            self.pagina.set(p.min(6));
+            self.pagina.set(p.min(7));
         }
         if !self.panel.get_abierto() {
             self.cierre.stop();
@@ -365,6 +376,7 @@ impl Ventana {
             ESCRITORIO => self.escritorio(),
             PANELES => self.paneles(),
             ATAJOS => self.atajos(),
+            EXTRAS => self.extras(),
             _ => self.acerca(),
         };
         p.set_heroe_icono(h.icono.into());
@@ -417,7 +429,7 @@ impl Ventana {
             forma: 0,
             titulo: "Welcome to Ferraria",
             texto:
-                "Four quick steps to make it yours. You can change everything later in this window.",
+                "Five quick steps to make it yours. You can change everything later in this window.",
             chips: Vec::new(),
         };
         let texto = |t: &str| fila(10, "", "", "", t);
@@ -457,6 +469,7 @@ impl Ventana {
                     ),
                 ],
             ),
+            seccion("Extras", de_extras(&extras::estan())),
             seccion(
                 "Ready",
                 vec![
@@ -661,6 +674,7 @@ impl Ventana {
     }
 
     fn escritorio(&self) -> (Heroe, Vec<SeccionAjuste>) {
+        let inactiva = ui_inactividad::diseno();
         let estado = |o, nombre| {
             let icono = if si(o) { "\u{f0be}" } else { "\u{f08f}" };
             chip(icono, nombre)
@@ -695,6 +709,12 @@ impl Ventana {
                         "New songs and notifications at the top of the screen",
                     ),
                     llave(
+                        "solo_isla",
+                        "\u{e7f6}",
+                        "Only the island",
+                        "Windows doesn't show its own pop-up: one notice per message",
+                    ),
+                    llave(
                         "esquina",
                         "\u{e6fa}",
                         "Hot corner",
@@ -721,12 +741,64 @@ impl Ventana {
                 ],
             ),
             seccion(
+                "Idle screen",
+                vec![
+                    con_opciones(
+                        fila(
+                            5,
+                            "inactividad_espera",
+                            "\u{e425}",
+                            "Appears after",
+                            "Without touching the PC; never over a video or a full-screen game",
+                        ),
+                        ["5 min", "10 min", "20 min", "Never"]
+                            .iter()
+                            .enumerate()
+                            .map(|(i, n)| opcion(&i.to_string(), "", n, i == inactiva.espera()))
+                            .collect(),
+                    ),
+                    llave(
+                        "inactividad_musica",
+                        "\u{e405}",
+                        "Even while music plays",
+                        "Off, it waits until the music stops",
+                    ),
+                    boton(
+                        "inactividad_editar",
+                        "\u{e429}",
+                        "How it looks",
+                        "Clock, background and what is around it",
+                        ("\u{f097}", "Customize"),
+                    ),
+                    boton(
+                        "inactividad_empezar",
+                        "\u{f6c4}",
+                        "See it now",
+                        "Also in the power menu and the launcher",
+                        ("\u{e037}", "Start"),
+                    ),
+                ],
+            ),
+            seccion(
                 "Frame",
                 vec![
+                    con_opciones(
+                        fila(
+                            5,
+                            "lugar_barra",
+                            "\u{e8d4}",
+                            "Bar position",
+                            "On the left edge or along the bottom",
+                        ),
+                        vec![
+                            opcion("izquierda", "\u{f7e5}", "Left", !m.abajo),
+                            opcion("abajo", "\u{f7e6}", "Bottom", m.abajo),
+                        ],
+                    ),
                     regla(
                         "barra",
                         "\u{f7e5}",
-                        "Bar width",
+                        "Bar thickness",
                         "Stellaria uses 48",
                         m.barra,
                         (44.0, 72.0),
@@ -828,7 +900,7 @@ impl Ventana {
                         "no_molestar",
                         "\u{e7f8}",
                         "Do not disturb",
-                        "Hides the island and the notices; the history stays complete",
+                        "The same switch as in Windows: nothing pops up, the history stays complete",
                     ),
                     llave(
                         "al_cambiar_volumen",
@@ -881,7 +953,7 @@ impl Ventana {
                         "letras",
                         "\u{ec0b}",
                         "Synced lyrics",
-                        "From LRCLIB, in the Media tab. Off, nothing is sent",
+                        "From LRCLIB, in Media and the idle screen. Off, nothing is sent",
                     ),
                 ],
             ),
@@ -981,6 +1053,22 @@ impl Ventana {
         (h, v)
     }
 
+    fn extras(&self) -> (Heroe, Vec<SeccionAjuste>) {
+        let estan = extras::estan();
+        let hay = estan.iter().filter(|e| **e).count();
+        let h = Heroe {
+            icono: "\u{e87b}",
+            forma: 2,
+            titulo: "Better together",
+            texto: "Free programs that Ferraria works with. Each one is optional and comes from its authors, checked before it opens.",
+            chips: vec![chip(
+                "\u{e86c}",
+                &format!("{hay} of {} installed", extras::EXTRAS.len()),
+            )],
+        };
+        (h, vec![seccion("Programs", de_extras(&estan))])
+    }
+
     fn acerca(&self) -> (Heroe, Vec<SeccionAjuste>) {
         let version = concat!("Version ", env!("CARGO_PKG_VERSION"));
         let h = Heroe {
@@ -1011,9 +1099,49 @@ impl Ventana {
                 "Made in Rust and Slint, without a browser inside.",
             ),
         ];
+        use actualizar::Paso;
+        let paso = actualizar::paso();
+        let detalle = match &paso {
+            _ if !actualizar::se_actualiza() => {
+                "This copy was built from its source folder and updates from there".into()
+            }
+            Paso::Nada => format!("Version {}", actualizar::VERSION),
+            Paso::Mirando => "Checking…".into(),
+            Paso::Bajando(v) => format!("Downloading version {v}…"),
+            Paso::AlDia => format!("Version {} is the latest", actualizar::VERSION),
+            Paso::Lista(v) => {
+                format!("Version {v} is ready: it starts the next time Ferraria opens")
+            }
+            Paso::Fallo(e) => (*e).into(),
+        };
+        let icono = "\u{e923}";
+        let mut versiones = vec![match paso {
+            _ if !actualizar::se_actualiza() => fila(2, "", icono, "Updates", &detalle),
+            Paso::Mirando | Paso::Bajando(_) => fila(2, "", icono, "Updates", &detalle),
+            Paso::Lista(_) => {
+                let b = ("\u{f053}", "Restart");
+                boton("reiniciar", icono, "Updates", &detalle, b)
+            }
+            _ => boton(
+                "buscar_version",
+                icono,
+                "Updates",
+                &detalle,
+                ("\u{e5d5}", "Check now"),
+            ),
+        }];
+        if actualizar::se_actualiza() {
+            versiones.push(llave(
+                "actualizar",
+                "\u{e8b5}",
+                "Download new versions",
+                "Checks GitHub every few hours. Your settings are kept",
+            ));
+        }
         let credito = |icono, titulo, detalle| fila(2, "", icono, titulo, detalle);
         let v = vec![
             seccion("", vec![con_opciones(fila(11, "", "", "", ""), tarjetas)]),
+            seccion("Updates", versiones),
             seccion(
                 "Credits",
                 vec![
@@ -1076,6 +1204,7 @@ impl Ventana {
                 avisos::poner_no_molestar(v);
                 let _ = self.tx.send(Orden::Avisos);
             }
+            "inactividad_musica" => ui_inactividad::cambiar(|d| d.con_musica = v),
             c => {
                 let Some(o) = ajustes::por_nombre(c) else {
                     return;
@@ -1134,6 +1263,16 @@ impl Ventana {
                 a.variante = id.into();
                 a.esquema.clear();
             }),
+            "inactividad_espera" => {
+                let i = id.parse().unwrap_or(1usize).min(3);
+                ui_inactividad::cambiar(|d| d.minutos = inactividad::ESPERAS[i]);
+            }
+            "lugar_barra" => {
+                let mut m = self.medidas.1.get();
+                m.abajo = id == "abajo";
+                self.medidas.1.set(m);
+                ajustes::poner_medidas(m);
+            }
             "estado" => {
                 let v = con_icono(ajustes::otros().estado, id);
                 let _ = self.tx.send(Orden::Partes(v.clone()));
@@ -1216,12 +1355,15 @@ impl Ventana {
     fn hacer(self: &Rc<Self>, que: &str) {
         match que {
             "reiniciar" => reiniciar(self.pagina.get()),
+            "buscar_version" => actualizar::buscar(),
             "empezar" => self.abrir(Some(APARIENCIA)),
             "ver_bienvenida" => self.abrir(Some(BIENVENIDA)),
             "elegir_fondo" => {
                 self.cerrar();
                 ui_lanzador::alternar(None, ui_lanzador::FONDOS);
             }
+            "inactividad_editar" => ui_inactividad::editar(),
+            "inactividad_empezar" => ui_inactividad::empezar(),
             "al_azar" => ui_lanzador::fondo_al_azar(),
             "notas_mostrar" => ui_notas::mostrar_codigo(),
             "notas_soltar" => ui_notas::soltar(),
@@ -1232,10 +1374,12 @@ impl Ventana {
             "llamada_de_siempre" => ui_notas::sonido_de_siempre(),
             "carpeta" => sistema::abrir(&config::expandir(&ajustes::otros().fondos)),
             "archivo" => {
-                sistema::abrir(&config::carpeta().join("ferraria.toml").to_string_lossy());
+                sistema::abrir(&config::archivo().to_string_lossy());
             }
             _ => {
-                if let Some(clave) = que.strip_prefix("mostrar_icono:") {
+                if let Some(nombre) = que.strip_prefix("extra:") {
+                    extras::instalar(nombre);
+                } else if let Some(clave) = que.strip_prefix("mostrar_icono:") {
                     ui_bandeja::ocultar(clave, false);
                     self.pintar(false);
                 } else if let Some(id) = que.strip_prefix("mostrar_app:") {
@@ -1258,6 +1402,37 @@ impl Ventana {
             .window()
             .set_position(slint::PhysicalPosition::new(x - dx, y - dy));
     }
+}
+
+/// Una fila por programa aparte, con lo que se puede hacer con el (CAE-137).
+fn de_extras(estan: &[bool]) -> Vec<FilaAjuste> {
+    use extras::Paso;
+    (extras::EXTRAS.iter().enumerate())
+        .map(|(i, e)| {
+            let quieta = |detalle: &str| fila(2, "", e.icono, e.nombre, detalle);
+            let que = format!("extra:{}", e.nombre);
+            let con = |detalle: &str, b| boton(&que, e.icono, e.nombre, detalle, b);
+            match extras::paso(i) {
+                Some(Paso::Espera) => quieta("Waiting for the other one to finish"),
+                Some(Paso::Bajando(p)) => quieta(&format!("Downloading… {p} %")),
+                Some(Paso::Instalando) => quieta("Installing… Windows may ask for permission"),
+                // Es el unico que Ferraria abre al arrancar
+                Some(Paso::Listo) if e.nombre == "GlazeWM" => FilaAjuste {
+                    clave: "reiniciar".into(),
+                    ..con(
+                        "Installed. Ferraria starts using it when it restarts",
+                        ("\u{f053}", "Restart"),
+                    )
+                },
+                _ if estan[i] => quieta(&format!("Installed · {}", e.que)),
+                Some(Paso::Fallo(m)) => con(m, ("\u{e5d5}", "Try again")),
+                _ => con(
+                    &format!("{} · {} MB", e.que, e.megas),
+                    ("\u{f090}", "Install"),
+                ),
+            }
+        })
+        .collect()
 }
 
 /// Con que PC se comparten las notitas (CAE-97).
@@ -1590,6 +1765,51 @@ pub fn armar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Dibuja los extras, instalados y sin instalar, y la bienvenida, afuera de la pantalla, en la carpeta
+    /// FERRARIA_VOLCAR (CAE-137): `cargo test dibuja_los_extras -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_los_extras() {
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let mut dibujos = Vec::new();
+        for (nombre, pagina) in [
+            ("hay", EXTRAS),
+            ("faltan", EXTRAS),
+            ("bienvenida", BIENVENIDA),
+        ] {
+            let (tx, _) = std::sync::mpsc::channel();
+            armar(&[], &config::interna(), tx, &[]).unwrap();
+            let v = ventana().unwrap();
+            let w = v.panel.window();
+            w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+            v.pagina.set(pagina);
+            v.pintar(true);
+            v.panel.set_abierto(true);
+            if nombre == "faltan" {
+                let filas = de_extras(&[true, false, false, false, false]);
+                v.secciones.set_vec(vec![seccion("Programs", filas)]);
+            }
+            if nombre == "bienvenida" {
+                let v = v.clone();
+                let ms = Duration::from_millis(500);
+                slint::Timer::single_shot(ms, move || v.panel.invoke_abajo());
+            }
+            dibujos.push((nombre, v));
+        }
+        slint::Timer::single_shot(Duration::from_secs(2), move || {
+            for (nombre, v) in &dibujos {
+                let f = v.panel.window().take_snapshot().unwrap();
+                let (an, al) = (f.width(), f.height());
+                let color = image::ColorType::Rgba8;
+                let ruta = format!("{carpeta}/extras-{nombre}.png");
+                image::save_buffer(ruta, f.as_bytes(), an, al, color).unwrap();
+            }
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop_until_quit().unwrap();
+    }
 
     fn v(t: &str) -> Vec<String> {
         t.split(' ').map(Into::into).collect()

@@ -66,6 +66,16 @@ pub fn ficha(escala: f32) -> Ficha {
     }
 }
 
+/// Como se llama quien usa la PC: el primer nombre de su cuenta, o su usuario.
+pub fn nombre() -> String {
+    const SESION: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI";
+    let cuenta = registro(SESION, "LastLoggedOnDisplayName").unwrap_or_default();
+    match cuenta.split_whitespace().next() {
+        Some(n) => n.to_string(),
+        None => std::env::var("USERNAME").unwrap_or_default(),
+    }
+}
+
 /// La foto de la cuenta de Windows.
 pub fn ruta_foto() -> Option<String> {
     let clave = format!(

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- La pestana nueva de Edge con la cara de Ferraria (CAE-119). Los colores y el fondo los escribe Ferraria en
+     colores.js cada vez que cambia su paleta. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>New tab</title>
+  <link rel="stylesheet" href="nueva.css">
+  <script src="colores.js"></script>
+</head>
+<body>
+  <div class="fondo"></div>
+  <main>
+    <section class="reloj" aria-label="Clock">
+      <div class="hora"><span id="horas">00</span><span class="dos">:</span><span id="minutos">00</span></div>
+      <div class="raya"></div>
+      <div class="fecha">
+        <span id="mes"></span>
+        <span id="dia"></span>
+        <span id="semana"></span>
+      </div>
+    </section>
+
+    <form class="buscador" id="buscador" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 3a6.5 6.5 0 0 1 5.2 10.4l5.4 5.4-1.4 1.4-5.4-5.4A6.5 6.5 0 1 1 9.5 3Zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z"/></svg>
+      <input id="texto" type="text" placeholder="Search or type a web address" autocomplete="off" spellcheck="false" aria-label="Search">
+    </form>
+
+    <nav class="accesos" id="accesos" aria-label="Most visited"></nav>
+  </main>
+  <script src="nueva.js"></script>
+</body>
+</html>

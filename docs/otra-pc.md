@@ -42,7 +42,7 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--quie
 El tercero es el compilador de C++ de Microsoft, que Rust necesita en Windows; tarda un rato. Después,
 abrí una terminal nueva para que tome las rutas y dejá Rust al día con `rustup update stable`.
 
-**El código** está en GitHub, en `RSebgarcia/ferraria`, que es privado. Para clonarlo, Rodrigo tiene que
+**El código** está en GitHub, en `RSebgarcia/ferraria`, que es público. Para **subir** cambios, Rodrigo tiene que
 sumar como colaboradora a la cuenta de GitHub de ella, con permiso de escritura. La primera vez que git pida iniciar sesión se abre el
 navegador: eso lo hace ella, no el agente.
 
@@ -74,6 +74,12 @@ $s.Save()
 Ferraria puede abrir [GlazeWM](https://github.com/glzr-io/glazewm), que acomoda las ventanas solo, con su
 propia configuración. **No hace falta.** Sin GlazeWM, Ferraria usa los escritorios de Windows. Si no está
 instalado, apagá la opción "GlazeWM" en los ajustes (Win+Alt+S).
+
+## Con el instalador (CAE-131)
+
+Desde la 0.2.0 hay un instalador en https://github.com/RSebgarcia/ferraria/releases/latest: pasa los ajustes de esta
+Ferraria, la saca del inicio de Windows y desde ahí se actualiza sola. **Una vez instalada, `actualizar.ps1` ya no hace
+falta**, y lo que sigue vale sólo si se vuelve a compilar desde la carpeta para probar un cambio propio.
 
 ## Actualizar (cuando ella lo pida)
 

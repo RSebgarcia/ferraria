@@ -38,19 +38,36 @@ export component Cajon inherits Rectangle {
     in property <bool> animar: true;
     in property <length> radio: 8px;
     in property <color> superficie: #1b1416;
+    // Donde va el cajon dentro de la ventana (CAE-121): la ventana ocupa la columna al lado de la barra y
+    // el cajon va donde toca, y de un globo a otro se desliza. Sin medidas (negativas) llena la ventana.
+    // `caja-desde`: donde empieza, a lo largo de la barra (desde arriba o, con la barra abajo, la izquierda)
+    in property <length> caja-desde: 0px;
+    in property <length> caja-ancho: -1px;
+    in property <length> caja-alto: -1px;
+    // Si los cambios de caja se animan
+    in property <bool> morfar;
+    // false un instante al cambiar el contenido: el nuevo aparece fundiendose
+    in property <bool> entra: true;
+    out property <length> caja-arriba: caja.y;
+    out property <length> caja-izquierda: caja.x;
+    out property <length> caja-ancho-real: caja.width;
+    out property <length> caja-alto-real: caja.height;
     // Donde quedo el panel dentro de la ventana, para que el contenido sepa su lugar
     out property <length> panel-x: lado == 1 || lado == 3 ? radio : 0px;
     out property <length> panel-y: lado == 0 || lado == 2 || esquina ? radio : 0px;
-    out property <length> panel-ancho: lado == 1 || lado == 3 ? (esquina ? self.width - radio : self.width - 2 * radio) : self.width;
-    out property <length> panel-alto: lado == 0 || lado == 2 ? self.height - 2 * radio : (esquina ? self.height - radio : self.height);
+    out property <length> panel-ancho: lado == 1 || lado == 3 ? (esquina ? caja.width - radio : caja.width - 2 * radio) : caja.width;
+    out property <length> panel-alto: lado == 0 || lado == 2 ? caja.height - 2 * radio : (esquina ? caja.height - radio : caja.height);
 
     // Cuanto esta corrido ahora y cuanto se ve el contenido, para lo que se dibuja por afuera (CAE-54)
     out property <length> corrido: mover.x;
+    out property <length> corrido-y: mover.y;
     out property <float> aparecido: contenido.opacity;
+    // Cuanto se ve el contenido nuevo en un pase (CAE-121)
+    out property <float> entrado: entra ? dentro.opacity : 0;
 
     // Cuanto se corre todo para quedar escondido detras del borde (5 px de mas, como en Stellaria)
     property <length> escondido-x: lado == 0 ? -(self.width + 5px) : lado == 2 ? self.width + 5px : 0px;
-    property <length> escondido-y: lado == 1 ? -(self.height + 5px) : lado == 3 ? self.height + 5px : 0px;
+    property <length> escondido-y: lado == 1 ? -(self.height + 5px) : lado == 3 ? (caja-alto < 0 ? self.height : caja-alto) + 5px : 0px;
 
     clip: true;
 
@@ -61,53 +78,84 @@ export component Cajon inherits Rectangle {
         height: root.height;
         opacity: 0;
 
-        // Lo que asoma del lado del borde mientras rebota: tapa el hueco que deja al pasarse
-        Rectangle {
-            x: lado == 0 ? -48px : lado == 2 ? parent.width : 0px;
-            y: lado == 1 ? -48px : lado == 3 ? parent.height : 0px;
-            width: lado == 0 || lado == 2 ? 48px : parent.width;
-            height: lado == 1 || lado == 3 ? 48px : parent.height;
-            background: superficie;
-        }
+        caja := Rectangle {
+            x: lado == 3 ? caja-desde : 0px;
+            // Abajo queda pegado a la barra y crece para arriba
+            y: lado != 3 ? caja-desde : caja-alto < 0 ? 0px : root.height - caja-alto;
+            width: caja-ancho < 0 ? root.width : caja-ancho;
+            height: caja-alto < 0 ? root.height : caja-alto;
+            // Sin rebote ni cola lenta: llega entero, y recien ahi entra el contenido (CAE-121)
+            // El ancho cambia de una (con el globo vacio casi no se nota): animado, el software de Slint deja
+            // las esquinas cuadradas mientras se angosta (CAE-121). Con la barra abajo, el que cambia de una es el alto
+            animate x, width {
+                duration: lado == 3 && morfar && animar ? 240ms : 0ms;
+                easing: cubic-bezier(0.4, 0, 0.2, 1);
+            }
+            animate y, height {
+                duration: lado != 3 && morfar && animar ? 240ms : 0ms;
+                easing: cubic-bezier(0.4, 0, 0.2, 1);
+            }
 
-        // Las dos curvas que unen el panel al marco
-        Curva {
-            r: radio;
-            tinta: superficie;
-            x: lado == 2 ? parent.width - radio : 0px;
-            y: lado == 3 ? parent.height - radio : 0px;
-            cx: lado == 0 ? radio : 0px;
-            cy: lado == 1 ? radio : 0px;
-        }
-        Curva {
-            r: radio;
-            tinta: superficie;
-            x: lado == 0 ? 0px : parent.width - radio;
-            y: lado == 1 || (lado == 3 && esquina) ? 0px : parent.height - radio;
-            cx: lado == 2 || esquina ? 0px : radio;
-            cy: lado == 3 ? 0px : radio;
-        }
+            // Lo que asoma del lado del borde mientras rebota: tapa el hueco que deja al pasarse
+            Rectangle {
+                x: lado == 0 ? -48px : lado == 2 ? parent.width : 0px;
+                y: lado == 1 ? -48px : lado == 3 ? parent.height : 0px;
+                width: lado == 0 || lado == 2 ? 48px : parent.width;
+                height: lado == 1 || lado == 3 ? 48px : parent.height;
+                background: superficie;
+            }
 
-        // El panel
-        Rectangle {
-            x: panel-x;
-            y: panel-y;
-            width: panel-ancho;
-            height: panel-alto;
-            background: superficie;
-            border-top-left-radius: lado == 2 || lado == 3 ? radio : 0px;
-            border-top-right-radius: lado == 0 || (lado == 3 && !esquina) ? radio : 0px;
-            border-bottom-left-radius: lado == 1 || lado == 2 ? radio : 0px;
-            border-bottom-right-radius: lado == 0 || lado == 1 ? radio : 0px;
-        }
+            // Las dos curvas que unen el panel al marco
+            Curva {
+                r: radio;
+                tinta: superficie;
+                x: lado == 2 ? parent.width - radio : 0px;
+                y: lado == 3 ? parent.height - radio : 0px;
+                cx: lado == 0 ? radio : 0px;
+                cy: lado == 1 ? radio : 0px;
+            }
+            Curva {
+                r: radio;
+                tinta: superficie;
+                x: lado == 0 ? 0px : parent.width - radio;
+                y: lado == 1 || (lado == 3 && esquina) ? 0px : parent.height - radio;
+                cx: lado == 2 || esquina ? 0px : radio;
+                cy: lado == 3 ? 0px : radio;
+            }
 
-        contenido := Rectangle {
-            x: panel-x;
-            y: panel-y;
-            width: panel-ancho;
-            height: panel-alto;
-            opacity: 0;
-            @children
+            // El panel
+            Rectangle {
+                x: panel-x;
+                y: panel-y;
+                width: panel-ancho;
+                height: panel-alto;
+                background: superficie;
+                border-top-left-radius: lado == 2 || lado == 3 ? radio : 0px;
+                border-top-right-radius: lado == 0 || (lado == 3 && !esquina) ? radio : 0px;
+                border-bottom-left-radius: lado == 1 || lado == 2 ? radio : 0px;
+                border-bottom-right-radius: lado == 0 || lado == 1 ? radio : 0px;
+            }
+
+            contenido := Rectangle {
+                x: panel-x;
+                y: panel-y;
+                width: panel-ancho;
+                height: panel-alto;
+                opacity: 0;
+                // Lo de un globo no se sale del otro mientras pasa
+                clip: true;
+                dentro := Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    opacity: entra ? 1 : 0;
+                    animate opacity {
+                        duration: entra && animar ? 180ms : 0ms;
+                        delay: entra && animar ? (morfar ? 230ms : 60ms) : 0ms;
+                        easing: cubic-bezier(0.34, 0.8, 0.34, 1);
+                    }
+                    @children
+                }
+            }
         }
     }
 

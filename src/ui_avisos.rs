@@ -1,13 +1,14 @@
 //! La isla y los avisos (CAE-55). La isla sale de arriba al centro con cada notificacion y cada cancion
 //! nueva; los avisos salen abajo a la derecha para confirmar algo. Hay una ventana de cada una, que va al
-//! monitor donde esta el mouse. Con No molestar, o un juego en pantalla completa, no salen.
+//! monitor donde esta el mouse. La notificacion se puede tocar (CAE-117).
+//! Con No molestar, o un juego en pantalla completa, no salen.
 
 use crate::ajustes::{si, Opcion};
 use crate::avisos::{self, Aviso};
 use crate::config::Config;
 use crate::medios::{self, Cancion, Pedido};
 use crate::monitores::{self, Monitor};
-use crate::{ui_tablero, PanelAvisos, PanelIsla, Tostada};
+use crate::{carteles, novedades, ui_tablero, PanelAvisos, PanelIsla, Tostada};
 use slint::{ComponentHandle, Image, Model, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -87,6 +88,7 @@ struct Pila {
     modelo: Rc<VecModel<Tostada>>,
     mons: Vec<Monitor>,
     borde: f32,
+    pie: f32,
     numero: Cell<i32>,
 }
 
@@ -110,7 +112,7 @@ impl Pila {
             let b = (self.borde * m.escala) as i32;
             w.set_position(slint::PhysicalPosition::new(
                 m.x + m.ancho - b - t.width as i32,
-                m.y + m.alto - b - t.height as i32,
+                m.y + m.alto - (self.pie * m.escala) as i32 - t.height as i32,
             ));
             monitores::mostrar(AVISOS, true);
         }
@@ -164,6 +166,8 @@ struct Isla {
     barra: f32,
     radio: f32,
     espera: slint::Timer,
+    /// La notificacion que muestra
+    actual: RefCell<Option<Aviso>>,
 }
 
 impl Isla {
@@ -245,13 +249,39 @@ impl Isla {
         }
     }
 
-    fn aviso(self: &Rc<Self>, a: Aviso) {
+    /// true = salio.
+    fn aviso(self: &Rc<Self>, a: Aviso) -> bool {
         let p = &self.panel;
+        *self.actual.borrow_mut() = Some(a.clone());
         p.set_app(a.app.nombre.to_uppercase().into());
         p.set_app_icono(crate::apps::para(a.app.icono, 40.0, p.window()));
         p.set_titulo_aviso(a.titulo.into());
         p.set_cuerpo(a.cuerpo.into());
-        self.abrir("aviso", ALTO_AVISO);
+        self.abrir("aviso", ALTO_AVISO).is_some()
+    }
+}
+
+impl Isla {
+    /// Lo que se toco en la notificacion: "abrir" su programa, "descartar"la o "callar" todo (CAE-117).
+    fn tocar(self: &Rc<Self>, que: &str) {
+        let Some(a) = self.actual.borrow_mut().take() else {
+            return;
+        };
+        match que {
+            "abrir" => novedades::abrir(&a.app),
+            "callar" => avisos::poner_no_molestar(true),
+            _ => {}
+        }
+        // Ya se atendio; si se callo, sigue en el historial para despues
+        if que != "callar" {
+            avisos::descartar(Some(a.hora));
+        }
+        self.cerrar();
+        if let Some(c) = CAMBIO.with_borrow(|c| c.clone()) {
+            c();
+        }
+        // El punto de la barra
+        crate::ventanas::avisar();
     }
 }
 
@@ -320,6 +350,7 @@ pub fn armar(
         modelo,
         mons: mons.to_vec(),
         borde: cfg.medidas.borde,
+        pie: cfg.medidas.pie(),
         numero: Cell::new(0),
     })));
 
@@ -340,19 +371,35 @@ pub fn armar(
         panel,
         mons: mons.to_vec(),
         borde: cfg.medidas.borde,
-        barra: cfg.medidas.barra,
+        barra: cfg.medidas.izquierda(),
         radio: cfg.medidas.cajones,
         espera: slint::Timer::default(),
+        actual: RefCell::default(),
     });
     let i = isla.clone();
     isla.panel.on_encima(move |v| i.encima(v));
     isla.panel.on_contestar(crate::ui_notas::contestar);
+    let i = isla.clone();
+    isla.panel.on_tocar_aviso(move |que| i.tocar(&que));
+    // Si la isla va a mostrar la notificacion, Windows no muestra la suya (CAE-118)
+    let donde = mons.to_vec();
+    carteles::arrancar(move || {
+        si(Opcion::Isla)
+            && si(Opcion::SoloIsla)
+            && !avisos::no_molestar()
+            && monitor_libre(&donde).is_some()
+    });
     LA_ISLA.set(Some(isla));
 
     avisos::arrancar(
         |a| {
             if si(Opcion::Isla) && !avisos::no_molestar() {
-                con_la_isla(move |i| i.aviso(a));
+                con_la_isla(move |i| match i.aviso(a) {
+                    true => carteles::atendido(),
+                    false => carteles::devolver(),
+                });
+            } else {
+                carteles::devolver();
             }
         },
         || {

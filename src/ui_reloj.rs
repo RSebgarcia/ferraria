@@ -2,6 +2,7 @@
 //! sobre el fondo y detras de las ventanas. Se apaga en los ajustes ("Desktop clock").
 
 use crate::ajustes::{si, Opcion};
+use crate::config::Medidas;
 use crate::monitores::Monitor;
 use crate::PanelReloj;
 use slint::ComponentHandle;
@@ -47,10 +48,10 @@ pub fn titulo(i: usize) -> String {
     format!("ferraria-reloj-{i}")
 }
 
-/// Crea los relojes; `borde`: lo que reserva Ferraria abajo y a la derecha (px logicos).
+/// Crea los relojes, arriba de lo que reserva Ferraria abajo y a la derecha.
 pub fn armar(
     mons: &[Monitor],
-    borde: f32,
+    med: &Medidas,
 ) -> Result<Vec<slint::Weak<PanelReloj>>, slint::PlatformError> {
     let mut v = Vec::new();
     for (i, m) in mons.iter().enumerate() {
@@ -58,8 +59,8 @@ pub fn armar(
         p.set_nombre(titulo(i).into());
         let k = m.escala;
         p.window().set_position(slint::PhysicalPosition::new(
-            m.x + m.ancho - ((ANCHO + borde) * k).round() as i32,
-            m.y + m.alto - ((ALTO + borde) * k).round() as i32,
+            m.x + m.ancho - ((ANCHO + med.borde) * k).round() as i32,
+            m.y + m.alto - ((ALTO + med.pie()) * k).round() as i32,
         ));
         p.show()?;
         v.push(p);

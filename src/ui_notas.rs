@@ -2,6 +2,7 @@
 //! y los ajustes. Sin otra PC emparejada no corre nada.
 
 use crate::ajustes::{si, Opcion};
+use crate::inactividad;
 use crate::notas::{Ahora, Cambio, Cuaderno};
 use crate::notas_red::{self as red, Enlace};
 use crate::ui_avisos::{self, avisar, avisar_de, Tipo};
@@ -431,6 +432,24 @@ pub fn microfono(en_uso: bool) {
     if let Some(si) = cambio {
         poner_reunido(|_| si);
     }
+}
+
+/// Cada dos segundos, del hilo de `sistema` (CAE-123): sin tocar la PC un buen rato, y sin un video andando, la
+/// otra PC ve "away".
+pub fn inactividad() {
+    let Some(c) = CUADERNO.get() else { return };
+    let si = ausente();
+    if c.ahora().yo_ausente != si {
+        c.poner_ahora(|a| a.yo_ausente = si);
+        despertar();
+    }
+}
+
+/// Cuanto sin mouse ni teclado para estar "away".
+const AUSENTE_MS: u32 = 10 * 60 * 1000;
+
+fn ausente() -> bool {
+    inactividad::quieta() >= AUSENTE_MS && !inactividad::con_video()
 }
 
 /// A mano, desde la tarjeta.

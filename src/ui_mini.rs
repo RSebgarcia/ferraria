@@ -9,8 +9,8 @@ use crate::sistema::{self, Detalle, Mirada, Orden};
 use crate::sonido::{Nivel, Opcion};
 use crate::ui_tareas::Lugar;
 use crate::{
-    apps, avisos, red, ventanas, AppMini, AvisoMini, Barra, DatoMini, GrupoAvisos, OpcionMini,
-    PanelMini,
+    apps, avisos, novedades, red, ventanas, AppMini, AvisoMini, Barra, DatoMini, GrupoAvisos,
+    OpcionMini, PanelMini,
 };
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::cell::{Cell, RefCell};
@@ -30,6 +30,7 @@ pub fn crear(mons: &[Monitor], cfg: &Config) -> Result<Vec<PanelMini>, slint::Pl
             p.set_nombre(titulo(i).into());
             p.set_radio(cfg.medidas.cajones);
             p.set_animar(cfg.movimiento.animaciones);
+            p.set_lado(if cfg.medidas.abajo { 3 } else { 0 });
             p.window()
                 .set_position(slint::PhysicalPosition::new(m.x, m.y));
             p.show()?;
@@ -241,7 +242,7 @@ struct Mini {
     /// El icono que tiene el mouse encima ("" ninguno), y si esta sobre el cajon.
     icono: RefCell<String>,
     en_cajon: Cell<bool>,
-    /// Lo que se pidio ("" = cerrado) y la altura de su icono.
+    /// Lo que se pidio ("" = cerrado) y donde esta su icono, a lo largo de la barra.
     tipo: RefCell<String>,
     y: Cell<f32>,
     /// La ventana que se mira y su vista previa.
@@ -378,6 +379,10 @@ impl Mini {
         if tipo != "ventana" {
             self.previa.borrow_mut().take();
         }
+        // Si pasa desde otro globo, el contenido viejo se va antes de cambiar (CAE-121)
+        if p.get_abierto() {
+            p.set_entra(false);
+        }
         p.set_tipo(tipo.into());
         // Un cuadro, para que Slint mida el contenido nuevo
         self.despues(16, |yo| {
@@ -391,8 +396,16 @@ impl Mini {
 
     fn acomodar(&self) {
         if let Some(p) = self.panel.upgrade() {
-            self.lugar
-                .poner(p.window(), p.get_ancho(), p.get_alto(), self.y.get());
+            let y = self.y.get();
+            let caja = self.lugar.caja(p.get_ancho(), p.get_alto(), y);
+            crate::pase::ir(
+                &titulo(self.indice),
+                &p,
+                self.lugar,
+                caja,
+                y,
+                p.get_abierto(),
+            );
         }
     }
 
@@ -404,6 +417,7 @@ impl Mini {
         }
         // El cajon tarda 350 ms en esconderse; recien ahi se va la ventana
         self.despues(360, |yo| {
+            crate::pase::olvidar(&titulo(yo.indice));
             yo.previa.borrow_mut().take();
             yo.en_cajon.set(false);
             monitores::mostrar(&titulo(yo.indice), false);
@@ -469,6 +483,12 @@ pub fn conectar(
         });
         let m = mini.clone();
         p.on_previa_movio(move || m.mover_previa());
+        let pw = p.as_weak();
+        p.on_caja_movio(move || {
+            if let Some(p) = pw.upgrade() {
+                crate::pase::recortar(&titulo(i), &p);
+            }
+        });
         let m = mini.clone();
         p.on_ventana_hacer(move |que| m.en_ventana(&que));
         let m = mini.clone();
@@ -492,7 +512,9 @@ pub fn conectar(
         });
         let m = mini.clone();
         p.on_aviso_abrir(move |app| {
-            sistema::abrir(&format!(r"shell:AppsFolder\{app}"));
+            if let Some(a) = avisos::lista().iter().find(|a| a.app.clave == app.as_str()) {
+                novedades::abrir(&a.app);
+            }
             m.cerrar();
         });
         let (m, t) = (mini.clone(), tx.clone());
