@@ -1,6 +1,7 @@
 // El Inicio de la agenda (CAE-90): widgets sobre el escritorio del segundo monitor, detras de las ventanas, como el
-// Inicio de la "Mesa de trabajo". Hoy, el mes, las notas, el entreno y el foco, y abajo el boton que abre la agenda
-// entera. Va arriba del reloj de escritorio, con su mismo ancho. Las medidas estan tambien en src/ui_inicio.rs.
+// Inicio de la "Mesa de trabajo". Arriba a la izquierda la hora, el dia, el entreno y el foco (CabeceraInicio); a la
+// derecha una columna con hoy, el mes, las notas y el boton que abre la agenda entera (PanelInicio). Lo demas queda
+// libre para los videos. Las medidas estan tambien en src/ui_inicio.rs.
 import { TintaMini } from "panel-mini.slint";
 import { Simbolo, Linea } from "panel-tablero.slint";
 import { FilaAgenda, Pildora, Campo, TareaAgenda } from "panel-agenda.slint";
@@ -66,13 +67,6 @@ export component PanelInicio inherits Window {
     // Hoy
     in property <[FilaAgenda]> hoy;
     in property <string> hoy-detalle;
-    // El entreno de la semana y el foco (el pomodoro de las utilidades)
-    in property <[bool]> entreno: [false, false, false];
-    in property <int> entreno-hoy: -1;
-    in property <string> entreno-detalle;
-    in property <bool> foco-anda;
-    in property <bool> foco-pausa;
-    in property <string> foco-reloj;
     // El mes
     in property <string> mes;
     in property <[DiaInicio]> dias;
@@ -85,8 +79,6 @@ export component PanelInicio inherits Window {
     callback tildar(string);
     callback editar(string);
     callback borrar(string);
-    callback entrenar(int);
-    callback foco();
     callback mover-mes(int);
     callback elegir-dia(string);
     callback anotar-nota(string);
@@ -113,12 +105,12 @@ export component PanelInicio inherits Window {
         opacity: root.prendido ? 1 : 0;
         animate opacity { duration: 400ms; }
 
-        // A la izquierda: hoy, y abajo el entreno y el foco
-        Tarjeta {
+        // Una sola columna, como en la Mesa: hoy, el mes, las notas y el boton
+        hoy := Tarjeta {
             x: 0px;
             y: 0px;
-            width: (parent.width - 12px) / 2;
-            height: parent.height - 12px - 56px - 12px - 128px;
+            width: parent.width;
+            height: parent.height - 3 * 14px - mes.height - notas.height - 56px;
             titulo: "Hoy";
             detalle: root.hoy-detalle;
             if root.hoy.length == 0: Text {
@@ -158,51 +150,11 @@ export component PanelInicio inherits Window {
             }
         }
 
-        Tarjeta {
-            x: 0px;
-            y: parent.height - 56px - 12px - self.height;
-            width: (parent.width - 12px) / 2;
-            height: 128px;
-            titulo: "Entreno";
-            detalle: root.entreno-detalle;
-            HorizontalLayout {
-                x: 20px;
-                y: 50px;
-                width: parent.width - 40px;
-                height: 30px;
-                spacing: 6px;
-                alignment: start;
-                for n[i] in ["Lun", "Mié", "Vie"]: Pildora {
-                    texto: n;
-                    icono: root.entreno[i] ? "\u{e5ca}" : "";
-                    prendido: root.entreno[i];
-                    marcada: root.entreno-hoy == i;
-                    clic => { root.entrenar(i); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                Pildora {
-                    texto: root.foco-anda ? (root.foco-pausa ? "Pausa · " : "Foco · ") + root.foco-reloj : "Bloque de foco";
-                    icono: root.foco-anda ? "\u{e034}" : "\u{e425}";
-                    prendido: root.foco-anda;
-                    clic => { root.foco(); }
-                }
-            }
-            Text {
-                x: 20px;
-                y: 88px;
-                width: parent.width - 40px;
-                text: root.foco-anda ? "Clic en el reloj para frenarlo" : "Lunes, miércoles y viernes. El foco usa el pomodoro de Ferraria";
-                font-size: 11.5px;
-                color: TintaMini.contorno;
-                overflow: elide;
-            }
-        }
-
         // A la derecha: el mes y las notas
         mes := Tarjeta {
-            x: parent.width - self.width;
-            y: 0px;
-            width: (parent.width - 12px) / 2;
+            x: 0px;
+            y: hoy.height + 14px;
+            width: parent.width;
             height: 400px;
             titulo: root.mes;
             Flecha {
@@ -336,11 +288,11 @@ export component PanelInicio inherits Window {
         }
 
         // Las notas: una nota adhesiva
-        Rectangle {
-            x: parent.width - self.width;
-            y: mes.height + 12px;
-            width: (parent.width - 12px) / 2;
-            height: parent.height - self.y - 56px - 12px;
+        notas := Rectangle {
+            x: 0px;
+            y: mes.y + mes.height + 14px;
+            width: parent.width;
+            height: 300px;
             border-radius: 24px;
             background: TintaMini.contenedor-terciario;
             clip: true;
@@ -434,9 +386,9 @@ export component PanelInicio inherits Window {
 
         // Abajo: la agenda entera
         Rectangle {
-            x: parent.width - self.width;
+            x: 0px;
             y: parent.height - 56px;
-            width: boton.preferred-width + 40px;
+            width: parent.width;
             height: 56px;
             border-radius: 28px;
             background: TintaMini.primario;
@@ -466,6 +418,137 @@ export component PanelInicio inherits Window {
             abrir := TouchArea {
                 mouse-cursor: pointer;
                 clicked => { root.abrir-agenda(); }
+            }
+        }
+    }
+}
+
+// Arriba a la izquierda, como el reloj de la Mesa: la hora grande (con los colores del reloj de escritorio), el dia, y
+// el entreno y el foco en una tarjeta.
+export component CabeceraInicio inherits Window {
+    in property <bool> prendido;
+    in property <string> horas: "00";
+    in property <string> minutos: "00";
+    in property <string> fecha;
+    in property <string> debajo;
+    in property <[bool]> entreno: [false, false, false];
+    in property <int> entreno-hoy: -1;
+    in property <string> entreno-detalle;
+    in property <bool> foco-anda;
+    in property <bool> foco-pausa;
+    in property <string> foco-reloj;
+    callback entrenar(int);
+    callback foco();
+
+    title: "ferraria-inicio-arriba";
+    default-font-family: "Rubik";
+    no-frame: true;
+    background: transparent;
+
+    Rectangle {
+        y: root.prendido ? 0px : 12px;
+        opacity: root.prendido ? 1 : 0;
+        animate y { duration: 500ms; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
+        animate opacity { duration: 400ms; }
+
+        VerticalLayout {
+            alignment: start;
+            spacing: 4px;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Text {
+                    text: root.horas;
+                    font-size: 168px;
+                    font-weight: 700;
+                    color: TintaMini.primario;
+                }
+                Text {
+                    y: -10px;
+                    text: ":";
+                    font-size: 168px;
+                    color: TintaMini.terciario;
+                    opacity: 0.8;
+                }
+                Text {
+                    text: root.minutos;
+                    font-size: 168px;
+                    font-weight: 700;
+                    color: TintaMini.secundario;
+                }
+            }
+            Text {
+                text: root.fecha;
+                font-size: 30px;
+                font-weight: 700;
+                letter-spacing: 3px;
+                color: TintaMini.primario;
+            }
+            Text {
+                text: root.debajo;
+                font-size: 17px;
+                letter-spacing: 1px;
+                color: TintaMini.secundario;
+            }
+            Rectangle { height: 22px; }
+            Rectangle {
+                height: 128px;
+                border-radius: 24px;
+                background: TintaMini.superficie.transparentize(0.08);
+                HorizontalLayout {
+                    x: 20px;
+                    y: 14px;
+                    width: parent.width - 40px;
+                    height: 28px;
+                    spacing: 10px;
+                    Text {
+                        text: "Entreno";
+                        font-size: 17px;
+                        font-weight: 600;
+                        color: TintaMini.texto;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.entreno-detalle;
+                        font-family: "Google Sans Flex";
+                        font-size: 12.5px;
+                        color: TintaMini.texto-suave;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+                HorizontalLayout {
+                    x: 20px;
+                    y: 50px;
+                    width: parent.width - 40px;
+                    height: 30px;
+                    spacing: 6px;
+                    alignment: start;
+                    for n[i] in ["Lun", "Mié", "Vie"]: Pildora {
+                        texto: n;
+                        icono: root.entreno[i] ? "\u{e5ca}" : "";
+                        prendido: root.entreno[i];
+                        marcada: root.entreno-hoy == i;
+                        clic => { root.entrenar(i); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Pildora {
+                        texto: root.foco-anda ? (root.foco-pausa ? "Pausa · " : "Foco · ") + root.foco-reloj : "Bloque de foco";
+                        icono: root.foco-anda ? "\u{e034}" : "\u{e425}";
+                        prendido: root.foco-anda;
+                        clic => { root.foco(); }
+                    }
+                }
+                Text {
+                    x: 20px;
+                    y: 92px;
+                    width: parent.width - 40px;
+                    text: root.foco-anda ? "Clic en el reloj para frenarlo" : "Lunes, miércoles y viernes. El foco usa el pomodoro de Ferraria";
+                    font-family: "Google Sans Flex";
+                    font-size: 11.5px;
+                    color: TintaMini.contorno;
+                    overflow: elide;
+                }
             }
         }
     }

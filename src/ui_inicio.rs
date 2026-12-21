@@ -1,6 +1,8 @@
 //! El Inicio de la agenda (CAE-90): los widgets del segundo monitor, sobre el escritorio y detras de las ventanas,
-//! como el Inicio de la "Mesa de trabajo": hoy, el mes, las notas, el entreno y el foco, y el boton que abre la agenda
-//! entera. Va arriba del reloj de escritorio, con su mismo ancho.
+//! acomodados como el Inicio de la "Mesa de trabajo": arriba a la izquierda la hora, el dia, el entreno y el foco; a
+//! la derecha una columna con hoy, el mes, las notas y el boton que abre la agenda entera. El resto del monitor queda
+//! libre (para los videos). Son dos ventanas, asi lo de en medio no ataja clics. En ese monitor no va el reloj de
+//! escritorio: la hora ya esta aca.
 //!
 //! Solo existe donde existe la agenda (ver ui_agenda). Mira cada 2 s si el archivo cambio (lo cambian el panel
 //! express y Claude) y cada minuto si cambio el dia.
@@ -10,7 +12,7 @@ use crate::config::Medidas;
 use crate::monitores::{self, Monitor};
 use crate::ui_agenda::{self, arriba, fila, hoy};
 use crate::ui_avisos::{avisar, Tipo};
-use crate::{DiaInicio, NotaInicio, PanelInicio};
+use crate::{CabeceraInicio, DiaInicio, NotaInicio, PanelInicio};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -20,9 +22,11 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
 
 pub const TITULO: &str = "ferraria-inicio";
-/// El ancho, como el del reloj de escritorio (ui_reloj), y lo que el reloj ocupa abajo.
-const ANCHO: f32 = 720.0;
-const RELOJ: f32 = 230.0;
+pub const ARRIBA: &str = "ferraria-inicio-arriba";
+/// El ancho de la columna, el tamano de la cabecera y lo que queda libre contra los bordes (px logicos).
+const ANCHO: f32 = 440.0;
+const CABECERA: (f32, f32) = (640.0, 470.0);
+const MARGEN: f32 = 36.0;
 const MESES: [&str; 12] = [
     "Enero",
     "Febrero",
@@ -49,6 +53,7 @@ const DIAS: [&str; 7] = [
 
 struct Inicio {
     panel: PanelInicio,
+    cabecera: CabeceraInicio,
     ruta: PathBuf,
     /// En que monitor esta (el indice, para abrir ahi el panel express)
     monitor: usize,
@@ -149,11 +154,14 @@ impl Inicio {
             .into(),
         );
         p.set_hoy(ModelRc::new(VecModel::from(de_hoy)));
-        let (_, _, entreno, toca) = arriba(&hoy, &a);
+        let (dia, debajo, entreno, toca) = arriba(&hoy, &a);
         let hechos = entreno.iter().filter(|e| **e).count();
-        p.set_entreno(ModelRc::new(VecModel::from(entreno.to_vec())));
-        p.set_entreno_hoy(toca);
-        p.set_entreno_detalle(format!("{hechos} de 3 esta semana").into());
+        let c = &self.cabecera;
+        c.set_fecha(dia.to_uppercase().into());
+        c.set_debajo(debajo.into());
+        c.set_entreno(ModelRc::new(VecModel::from(entreno.to_vec())));
+        c.set_entreno_hoy(toca);
+        c.set_entreno_detalle(format!("{hechos} de 3 esta semana").into());
         // El mes y el dia elegido
         let mes = self.mes.borrow().clone();
         let n: usize = mes.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(1);
@@ -196,12 +204,17 @@ impl Inicio {
             })
             .collect();
         p.set_notas(ModelRc::new(VecModel::from(notas)));
-        self.pintar_foco();
+        self.pintar_hora();
     }
 
-    fn pintar_foco(&self) {
+    /// La hora y como va el foco (cada 2 s).
+    fn pintar_hora(&self) {
+        let c = &self.cabecera;
+        let (h, m) = crate::ui_reloj::horas_y_minutos();
+        c.set_horas(h.into());
+        c.set_minutos(m.into());
         let (anda, pausa, reloj) = crate::ui_utilidades::como_va_pomodoro();
-        let p = &self.panel;
+        let p = c;
         p.set_foco_anda(anda);
         p.set_foco_pausa(pausa);
         p.set_foco_reloj(reloj.into());
@@ -220,27 +233,39 @@ impl Inicio {
 pub fn armar(
     mons: &[Monitor],
     med: &Medidas,
-) -> Result<slint::Weak<PanelInicio>, slint::PlatformError> {
+) -> Result<(slint::Weak<PanelInicio>, slint::Weak<CabeceraInicio>), slint::PlatformError> {
     let ruta = agenda::carpeta_personal().map(|c| agenda::ruta(&c));
     let (Some(ruta), true) = (ruta, ui_agenda::prendida()) else {
-        return Ok(slint::Weak::default());
+        return Ok((slint::Weak::default(), slint::Weak::default()));
     };
     let i = segundo(mons);
     let m = mons[i];
     let k = m.escala;
-    let alto = m.alto as f32 / k - med.arriba() - med.pie() - RELOJ - 12.0;
+    let px = |v: f32| (v * k).round() as i32;
+    // La columna, contra el borde derecho, de arriba a abajo
+    let alto = m.alto as f32 / k - med.arriba() - med.pie() - 2.0 * MARGEN;
     let panel = PanelInicio::new()?;
     crate::tamano::medir(panel.window(), ANCHO, alto);
     panel.window().set_position(slint::PhysicalPosition::new(
-        m.x + m.ancho - ((ANCHO + med.derecha()) * k).round() as i32,
-        m.y + (med.arriba() * k).round() as i32,
+        m.x + m.ancho - px(ANCHO + med.derecha() + MARGEN),
+        m.y + px(med.arriba() + MARGEN),
+    ));
+    // La cabecera, arriba a la izquierda
+    let cabecera = CabeceraInicio::new()?;
+    crate::tamano::medir(cabecera.window(), CABECERA.0, CABECERA.1);
+    cabecera.window().set_position(slint::PhysicalPosition::new(
+        m.x + px(med.izquierda() + MARGEN + 8.0),
+        m.y + px(med.arriba() + MARGEN - 24.0),
     ));
     let hoy = hoy();
     panel.set_dia_elegido(hoy.as_str().into());
     panel.show()?;
-    let debil = panel.as_weak();
+    cabecera.show()?;
+    crate::ui_reloj::sacar_de(i);
+    let debiles = (panel.as_weak(), cabecera.as_weak());
     let s = Rc::new(Inicio {
         panel,
+        cabecera,
         ruta,
         monitor: i,
         agenda: RefCell::new(Agenda::default()),
@@ -256,8 +281,9 @@ pub fn armar(
     p.on_borrar(move |id| yo.cambiar(|a, _| a.borrar_tarea(&id).map(|_| ())));
     let yo = s.clone();
     p.on_editar(move |id| ui_agenda::editar_en(yo.monitor, &id));
+    let c = &s.cabecera;
     let yo = s.clone();
-    p.on_entrenar(move |i| {
+    c.on_entrenar(move |i| {
         let dia = ["lun", "mie", "vie"][(i as usize).min(2)];
         yo.cambiar(|a, hoy| {
             let e = a.entreno_de(hoy);
@@ -266,9 +292,9 @@ pub fn armar(
         });
     });
     let yo = s.clone();
-    p.on_foco(move || {
+    c.on_foco(move || {
         crate::ui_utilidades::alternar_pomodoro();
-        yo.pintar_foco();
+        yo.pintar_hora();
     });
     let yo = s.clone();
     p.on_mover_mes(move |n| {
@@ -303,12 +329,13 @@ pub fn armar(
         Duration::from_secs(2),
         move || {
             yo.repasar(false);
-            yo.pintar_foco();
+            yo.pintar_hora();
         },
     );
     s.panel.set_prendido(true);
+    s.cabecera.set_prendido(true);
     EL_INICIO.set(Some(s));
-    Ok(debil)
+    Ok(debiles)
 }
 
 #[cfg(test)]
@@ -359,6 +386,7 @@ mod tests {
         p.set_dia_elegido(hoy.as_str().into());
         let s = Inicio {
             panel: p,
+            cabecera: CabeceraInicio::new().unwrap(),
             ruta,
             monitor: 0,
             agenda: RefCell::new(Agenda::default()),
@@ -369,16 +397,27 @@ mod tests {
         };
         s.repasar(true);
         s.panel.set_prendido(true);
+        s.cabecera.set_prendido(true);
         let w = s.panel.window();
         w.set_position(slint::PhysicalPosition::new(-30000, -30000));
-        w.set_size(slint::LogicalSize::new(ANCHO, 826.0));
+        w.set_size(slint::LogicalSize::new(ANCHO, 1260.0));
         s.panel.show().unwrap();
+        let w = s.cabecera.window();
+        w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+        w.set_size(slint::LogicalSize::new(CABECERA.0, CABECERA.1));
+        s.cabecera.show().unwrap();
         slint::Timer::single_shot(Duration::from_millis(1200), move || {
-            let f = s.panel.window().take_snapshot().unwrap();
-            if let Ok(c) = std::env::var("FERRARIA_VOLCAR") {
-                let color = image::ColorType::Rgba8;
-                let ruta = format!("{c}/inicio.png");
-                image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+            let ventanas = [
+                ("inicio", s.panel.window()),
+                ("inicio-arriba", s.cabecera.window()),
+            ];
+            for (nombre, v) in ventanas {
+                let f = v.take_snapshot().unwrap();
+                if let Ok(c) = std::env::var("FERRARIA_VOLCAR") {
+                    let color = image::ColorType::Rgba8;
+                    let ruta = format!("{c}/{nombre}.png");
+                    image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+                }
             }
             slint::quit_event_loop().unwrap();
         });
