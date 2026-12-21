@@ -1,5 +1,6 @@
 // El tablero (CAE-57), el "dashboard" de Stellaria: sale de arriba, al centro, con cuatro pestanas. La ventana
 // tiene siempre el tamano de la pestana mas grande; adentro, el cajon se estira de una a otra.
+import { Icono } from "icono.slint";
 import { Cajon } from "cajon.slint";
 import { Toque } from "ayuda.slint";
 import { TintaMini } from "panel-mini.slint";
@@ -10,7 +11,16 @@ export struct DiaClima { nombre: string, fecha: string, icono: string, rango: st
 export struct NotaTablero { texto: string, hace: string, mia: bool, entregada: bool }
 // Un widget del inicio: si se ve y donde (CAE-96)
 export struct SitioWidget { ve: bool, x: length, y: length, ancho: length, alto: length }
-export struct LectorTablero { id: string, titulo: string, artista: string, suena: bool, elegido: bool }
+export struct LectorTablero {
+    id: string,
+    app: string,
+    icono: image,
+    icono-chico: image,
+    titulo: string,
+    artista: string,
+    suena: bool,
+    elegido: bool,
+}
 
 export component Simbolo inherits Text {
     in property <bool> lleno;
@@ -893,6 +903,7 @@ export component PanelTablero inherits Window {
     in property <[LectorTablero]> lectores;
     callback control(string);
     callback elegir-lector(string);
+    callback pausar-lector(string);
     in property <bool> con-letra: true;
     in property <string> letra-aviso;
     in property <[string]> letra;
@@ -1472,6 +1483,40 @@ export component PanelTablero inherits Window {
                                     width: 144px;
                                     tapa: tapa-chica;
                                 }
+                                // Con mas de un programa sonando, de cual se muestra (CAE-134)
+                                if lectores.length > 1: HorizontalLayout {
+                                    y: 164px;
+                                    height: 30px;
+                                    alignment: center;
+                                    spacing: 4px;
+                                    for l[i] in lectores: Rectangle {
+                                        // Entran cinco; los demas, en Media
+                                        visible: i < 5;
+                                        width: i < 5 ? 30px : 0px;
+                                        border-radius: 15px;
+                                        background: l.elegido ? TintaMini.primario : TintaMini.contenedor-alto;
+                                        animate background { duration: 200ms; }
+                                        accessible-role: button;
+                                        accessible-label: toque-i.ayuda;
+                                        Rectangle {
+                                            border-radius: 15px;
+                                            background: TintaMini.texto.transparentize(toque-i.pressed ? 0.8 : toque-i.has-hover ? 0.88 : 1);
+                                        }
+                                        Icono {
+                                            source: l.icono-chico;
+                                        }
+                                        if l.icono-chico.width == 0: Simbolo {
+                                            text: "\u{e405}";
+                                            font-size: 18px;
+                                            color: l.elegido ? TintaMini.sobre-primario : TintaMini.texto-suave;
+                                        }
+                                        toque-i := Toque {
+                                            ayuda: l.app + (l.suena ? "" : " (paused)");
+                                            mouse-cursor: pointer;
+                                            clicked => { root.elegir-lector(l.id); }
+                                        }
+                                    }
+                                }
                                 Linea {
                                     x: 16px;
                                     y: 200px;
@@ -1770,10 +1815,14 @@ export component PanelTablero inherits Window {
                                         border-radius: 20px;
                                         background: tinta.transparentize(toque-l.pressed ? 0.86 : toque-l.has-hover ? 0.92 : 1);
                                     }
-                                    Simbolo {
+                                    if l.icono.width > 0: Icono {
                                         x: 14px;
-                                        width: 22px;
-                                        text: l.suena ? "\u{e1b8}" : "\u{e405}";
+                                        source: l.icono;
+                                    }
+                                    if l.icono.width == 0: Simbolo {
+                                        x: 14px;
+                                        width: 24px;
+                                        text: "\u{e405}";
                                         lleno: true;
                                         font-size: 22px;
                                         color: TintaMini.primario;
@@ -1781,7 +1830,7 @@ export component PanelTablero inherits Window {
                                     Linea {
                                         x: 48px;
                                         y: 9px;
-                                        width: 238px;
+                                        width: 200px;
                                         text: l.titulo;
                                         font-size: 13.5px;
                                         font-weight: 500;
@@ -1790,8 +1839,8 @@ export component PanelTablero inherits Window {
                                     Linea {
                                         x: 48px;
                                         y: 28px;
-                                        width: 238px;
-                                        text: l.artista;
+                                        width: 200px;
+                                        text: l.app + (l.artista != "" ? " · " + l.artista : "");
                                         font-size: 12px;
                                         color: tinta;
                                         opacity: 0.75;
@@ -1799,6 +1848,28 @@ export component PanelTablero inherits Window {
                                     toque-l := TouchArea {
                                         mouse-cursor: pointer;
                                         clicked => { root.elegir-lector(l.id); }
+                                    }
+                                    // Se pausa sin elegirlo
+                                    Rectangle {
+                                        x: 256px;
+                                        width: 36px;
+                                        height: 36px;
+                                        border-radius: 18px;
+                                        background: tinta.transparentize(toque-p.pressed ? 0.8 : toque-p.has-hover ? 0.88 : 1);
+                                        animate background { duration: 200ms; }
+                                        accessible-role: button;
+                                        accessible-label: toque-p.ayuda;
+                                        Simbolo {
+                                            text: l.suena ? "\u{e034}" : "\u{e037}";
+                                            lleno: true;
+                                            font-size: 22px;
+                                            color: l.suena ? TintaMini.primario : tinta;
+                                        }
+                                        toque-p := Toque {
+                                            ayuda: (l.suena ? "Pause " : "Play ") + l.app;
+                                            mouse-cursor: pointer;
+                                            clicked => { root.pausar-lector(l.id); }
+                                        }
                                     }
                                 }
                             }

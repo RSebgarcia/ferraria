@@ -1031,11 +1031,8 @@ mod pruebas {
     use super::*;
     use slint::{ModelRc, VecModel};
 
-    /// Dibuja la barra en las dos posiciones, afuera de la pantalla, y la guarda en la carpeta FERRARIA_VOLCAR
-    /// (CAE-130): `cargo test dibuja_la_barra -- --ignored`
-    #[test]
-    #[ignore]
-    fn dibuja_la_barra() {
+    /// Para dibujar ventanas en una prueba, sin robarle el teclado a nadie.
+    pub fn motor_de_dibujo() {
         use slint::winit_030::winit::platform::windows::EventLoopBuilderExtWindows;
         let mut motor = slint::winit_030::winit::event_loop::EventLoop::with_user_event();
         motor.with_any_thread(true);
@@ -1044,6 +1041,14 @@ mod pruebas {
             .with_winit_window_attributes_hook(|a| a.with_active(false))
             .select()
             .unwrap();
+    }
+
+    /// Dibuja la barra en las dos posiciones, afuera de la pantalla, y la guarda en la carpeta FERRARIA_VOLCAR
+    /// (CAE-130): `cargo test dibuja_la_barra -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_la_barra() {
+        motor_de_dibujo();
         let mut barras = Vec::new();
         for abajo in [false, true] {
             let b = Barra::new().unwrap();

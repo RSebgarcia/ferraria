@@ -36,7 +36,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 const LADO: u32 = 96;
 
 /// Los navegadores de los que se sabe leer las pestanas (los de la familia de Chrome).
-const NAVEGADORES: [&str; 5] = ["msedge", "chrome", "brave", "vivaldi", "chromium"];
+pub const NAVEGADORES: [&str; 5] = ["msedge", "chrome", "brave", "vivaldi", "chromium"];
 
 #[derive(Clone)]
 pub struct App {
