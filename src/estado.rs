@@ -33,6 +33,9 @@ pub struct Estado {
     /// Los colores elegidos desde el lanzador (CAE-58).
     #[serde(default)]
     pub tema: Option<crate::tema::Elegido>,
+    /// Cuando se apaga sola (CAE-141), en ms desde 1970.
+    #[serde(default)]
+    pub apagado: Option<i64>,
     #[serde(default)]
     pub lanzador: Lanzador,
     /// Como es la pantalla de inactividad (CAE-62), y cuando sale.
