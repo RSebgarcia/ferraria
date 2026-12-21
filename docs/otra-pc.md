@@ -163,7 +163,7 @@ emparejan una sola vez:
 ## La agenda (CAE-90)
 
 La agenda personal de ella: proyectos, tareas, recordatorios, notas y entreno. Es la "Mesa de trabajo", la app web
-que usaba antes, pasada a Ferraria. Se hace por etapas; hoy está la primera: los datos y el conector de Claude.
+que usaba antes, pasada a Ferraria. Se hace por etapas; ya están los datos, el conector de Claude y el panel.
 
 - **Los datos** están en `ferraria-agenda.json`, al lado de `ferraria.toml`. Git no lo sigue y no viaja a la otra
   PC. **No se borra ni se edita a mano:** se cambia con el conector (o, más adelante, desde Ferraria). Una vez por
@@ -171,6 +171,11 @@ que usaba antes, pasada a Ferraria. Se hace por etapas; hoy está la primera: lo
 - **El conector de Claude** es `target\release\ferraria-agenda.exe`, un servidor MCP. Está registrado en Claude Code
   (alcance de usuario) con `claude mcp add --scope user ferraria-agenda -- C:\Ferraria\target\release\ferraria-agenda.exe --carpeta C:\Ferraria`.
   `actualizar.ps1` lo pone al día junto con Ferraria.
+- **El panel** sale del borde derecho con **Win+Alt+H**: hoy, los próximos 7 días, lo que hay para hacer y lo que
+  espera a alguien. Ahí se anota (con proyecto y fecha), se tilda, se cambia (clic en la tarea) y se borra (la X
+  y otro clic para confirmar). Si Claude la cambia con el panel abierto, se ve enseguida.
+- **Solo en esta PC:** Ferraria arma el panel y toma Win+Alt+H solo si existe `ferraria-agenda.json`. En la PC
+  de Rodrigo no hay archivo, así que no aparece nada.
 - **Pasar la Mesa de nuevo:** Claude exporta las colecciones de la Mesa (projects, tasks, notes, training) y
   `.\scripts\agenda-desde-mesa.ps1` las convierte. La agenda que había queda como `ferraria-agenda.antes.json`.
 

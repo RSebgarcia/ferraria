@@ -235,6 +235,114 @@ pub fn decir_fecha(f: &str, hora: Option<&str>, hoy: &str) -> String {
     s
 }
 
+/// Una fecha escrita a mano: "hoy", "mañana", "pasado mañana", un dia de la semana ("vie", "jueves": el proximo),
+/// "28/12" (este año, o el que viene si ya paso), "28/12/2027", "2027-01-04" o "en 3 dias". Vacio = sin fecha.
+pub fn entender_fecha(s: &str, hoy: &str) -> Result<Option<String>, String> {
+    const DIAS: [&str; 7] = ["lun", "mar", "mie", "jue", "vie", "sab", "dom"];
+    let t: String = s
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' => 'a',
+            'é' => 'e',
+            'í' => 'i',
+            'ó' => 'o',
+            'ú' => 'u',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect();
+    let t = t.trim_start_matches("el ").trim();
+    let no = || {
+        Err(format!(
+            "No entiendo la fecha «{}». Probá con mañana, vie, 28/12 o 2027-01-04.",
+            s.trim()
+        ))
+    };
+    if t.is_empty() || t == "sin fecha" {
+        return Ok(None);
+    }
+    let Some(h) = dia_de(hoy) else { return no() };
+    let en = |n: i64| Ok(Some(fecha(h + n)));
+    match t {
+        "hoy" => return en(0),
+        "manana" => return en(1),
+        "pasado manana" | "pasado" => return en(2),
+        _ => {}
+    }
+    if let Some(i) = DIAS.iter().position(|d| t.starts_with(d)) {
+        let hoy_es = (h + 3).rem_euclid(7);
+        let falta = (i as i64 - hoy_es).rem_euclid(7);
+        return en(if falta == 0 { 7 } else { falta });
+    }
+    if let Some(r) = t.strip_prefix("en ") {
+        let mut p = r.split_whitespace();
+        let n: i64 = match p.next().and_then(|n| n.parse().ok()) {
+            Some(n) if (0..=3660).contains(&n) => n,
+            _ => return no(),
+        };
+        return match p.next().unwrap_or("dias") {
+            u if u.starts_with("dia") => en(n),
+            u if u.starts_with("semana") => en(7 * n),
+            _ => no(),
+        };
+    }
+    if dia_de(t).is_some() {
+        return Ok(Some(t.to_string()));
+    }
+    let partes: Vec<&str> = t.split(['/', '-', '.']).collect();
+    let num = |x: &str| x.parse::<i64>().ok();
+    let (a, _, _) = civil(h);
+    let (d, m, anio) = match partes.as_slice() {
+        [d, m] => (num(d), num(m), None),
+        [d, m, y] => (
+            num(d),
+            num(m),
+            num(y).map(|y| if y < 100 { 2000 + y } else { y }),
+        ),
+        _ => return no(),
+    };
+    let (Some(d), Some(m)) = (d, m) else {
+        return no();
+    };
+    let armar = |y: i64| dia_de(&format!("{y:04}-{m:02}-{d:02}"));
+    match anio {
+        Some(y) => armar(y).map_or_else(no, |x| Ok(Some(fecha(x)))),
+        // Sin año: la proxima vez que llega esa fecha
+        None => match armar(a) {
+            Some(x) if x >= h => Ok(Some(fecha(x))),
+            _ => armar(a + 1).map_or_else(no, |x| Ok(Some(fecha(x)))),
+        },
+    }
+}
+
+/// Una hora escrita a mano: "18:30", "18.30", "18", "18 hs", "9:5". Vacio = sin hora.
+pub fn entender_hora(s: &str) -> Result<Option<String>, String> {
+    let t = s.trim().to_lowercase();
+    let t = t
+        .trim_end_matches("hs")
+        .trim_end_matches('h')
+        .trim_end_matches(" ")
+        .trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    let mut p = t.splitn(2, [':', '.']);
+    let h = p.next().and_then(|x| x.trim().parse::<u8>().ok());
+    let m = match p.next() {
+        Some(x) => x.trim().parse::<u8>().ok(),
+        None => Some(0),
+    };
+    match (h, m) {
+        (Some(h), Some(m)) if h < 24 && m < 60 => Ok(Some(format!("{h:02}:{m:02}"))),
+        _ => Err(format!(
+            "No entiendo la hora «{}». Va como 18:30.",
+            s.trim()
+        )),
+    }
+}
+
 pub fn decir_repetir(n: u32) -> String {
     match n {
         1 => "todos los días".into(),
@@ -1022,6 +1130,29 @@ mod tests {
         assert_eq!(decir_fecha("2026-12-22", None, HOY), "mañana");
         assert_eq!(decir_fecha("2026-12-16", None, HOY), "del miércoles");
         assert_eq!(decir_fecha("2027-01-04", None, HOY), "lun 4 ene");
+    }
+
+    #[test]
+    fn fechas_a_mano() {
+        let f = |s: &str| entender_fecha(s, HOY).unwrap();
+        assert_eq!(f(""), None);
+        assert_eq!(f("Mañana").as_deref(), Some("2026-12-22"));
+        assert_eq!(f("vie").as_deref(), Some("2026-12-25"));
+        assert_eq!(f("el lunes").as_deref(), Some("2026-12-28")); // hoy es lunes: el que viene
+        assert_eq!(f("Miércoles").as_deref(), Some("2026-12-23"));
+        assert_eq!(f("28/12").as_deref(), Some("2026-12-28"));
+        assert_eq!(f("3/1").as_deref(), Some("2027-01-03"));
+        assert_eq!(f("4/1/27").as_deref(), Some("2027-01-04"));
+        assert_eq!(f("2027-02-01").as_deref(), Some("2027-02-01"));
+        assert_eq!(f("en 2 semanas").as_deref(), Some("2027-01-04"));
+        assert!(entender_fecha("31/2", HOY).is_err());
+        assert!(entender_fecha("algún día", HOY).is_err());
+        let h = |s: &str| entender_hora(s).unwrap();
+        assert_eq!(h("18:30").as_deref(), Some("18:30"));
+        assert_eq!(h("9.5").as_deref(), Some("09:05"));
+        assert_eq!(h("18 hs").as_deref(), Some("18:00"));
+        assert_eq!(h(" "), None);
+        assert!(entender_hora("25:00").is_err());
     }
 
     #[test]
