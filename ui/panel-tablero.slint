@@ -239,7 +239,9 @@ component Heroe inherits Tarjeta {
     // De 0 a 1; menos que 0 = no se sabe
     in property <float> uso: -1;
     in property <string> detalle-icono: "\u{e846}";  // thermometer
+    // Vacio = no se sabe: su renglon no va, y lo de arriba queda al medio
     in property <string> detalle;
+    property <length> baja: detalle == "" ? 33px : 0px;
     in property <float> detalle-valor;
     in property <bool> detalle-alerta;
     height: 150px;
@@ -248,7 +250,7 @@ component Heroe inherits Tarjeta {
     animate va { duration: 600ms; easing: cubic-bezier(0.34, 0.8, 0.34, 1); }
     Anillo {
         x: 16px;
-        y: 16px;
+        y: 16px + baja;
         width: 52px;
         grosor: 4px;
         valor: max(0, uso);
@@ -261,7 +263,7 @@ component Heroe inherits Tarjeta {
     }
     Linea {
         x: 84px;
-        y: 20px;
+        y: 20px + baja;
         width: parent.width - 84px - 124px;
         text: nombre;
         font-size: 17px;
@@ -270,13 +272,13 @@ component Heroe inherits Tarjeta {
     }
     Linea {
         x: 84px;
-        y: 44px;
+        y: 44px + baja;
         width: parent.width - 84px - 124px;
         text: modelo;
         font-size: 12.5px;
         color: TintaMini.texto-suave;
     }
-    Simbolo {
+    if detalle != "": Simbolo {
         x: 16px;
         y: 94px;
         width: 22px;
@@ -286,7 +288,7 @@ component Heroe inherits Tarjeta {
         font-size: 22px;
         color: detalle-alerta ? TintaMini.error : root.tinta;
     }
-    Linea {
+    if detalle != "": Linea {
         x: 42px;
         y: 94px;
         width: 170px;
@@ -294,7 +296,7 @@ component Heroe inherits Tarjeta {
         text: detalle;
         font-size: 14px;
     }
-    Rectangle {
+    if detalle != "": Rectangle {
         x: 20px;
         y: 122px;
         width: 170px;
@@ -868,6 +870,8 @@ export component PanelTablero inherits Window {
     in property <float> gpu: -1;
     in property <string> gpu-modelo;
     // En grados; 0 = no se sabe
+    // En grados; 0 = no se sabe
+    in property <float> cpu-temp;
     in property <float> gpu-temp;
     in property <bool> con-bateria;
     in property <float> bateria;
@@ -1956,8 +1960,9 @@ export component PanelTablero inherits Window {
                             modelo: cpu-modelo;
                             tinta: TintaMini.primario;
                             uso: cpu;
-                            // Windows no da la temperatura del procesador sin un controlador propio
-                            detalle: "Temperature unavailable";
+                            detalle: cpu-temp > 0 ? round(cpu-temp) + " °C" : "";
+                            detalle-valor: cpu-temp / 100;
+                            detalle-alerta: cpu-temp > 90;
                         }
                         Heroe {
                             x: ancho-heroe + 12px;
@@ -1968,7 +1973,7 @@ export component PanelTablero inherits Window {
                             modelo: gpu-modelo;
                             tinta: TintaMini.secundario;
                             uso: gpu;
-                            detalle: gpu-temp > 0 ? round(gpu-temp) + " °C" : "Temperature unavailable";
+                            detalle: gpu-temp > 0 ? round(gpu-temp) + " °C" : "";
                             detalle-valor: gpu-temp / 100;
                             detalle-alerta: gpu-temp > 90;
                         }

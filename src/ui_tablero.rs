@@ -445,6 +445,7 @@ impl Tablero {
     fn lectura(&self, l: Lectura) {
         let p = &self.panel;
         p.set_cpu(l.cpu);
+        p.set_cpu_temp(l.cpu_temp.unwrap_or(0.0));
         p.set_gpu(l.gpu.unwrap_or(-1.0));
         p.set_gpu_temp(l.gpu_temp.unwrap_or(0.0));
         p.set_ram(l.ram.0 as f32 / l.ram.1.max(1) as f32);
