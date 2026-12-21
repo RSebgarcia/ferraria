@@ -2,7 +2,7 @@
 //! navegador, sale de la barra un cajon con la lista de ventanas o pestanas para elegir.
 //! Arriba va la vista previa de cada ventana, con maximizar y cerrar; sale tambien con una sola (CAE-84).
 
-use crate::config::{self, Config, Medidas};
+use crate::config::{self, Config, Lado, Medidas};
 use crate::miniatura::Miniatura;
 use crate::monitores::{self, Monitor};
 use crate::pestanas::{Fila, Pestanas, Ventana};
@@ -40,7 +40,7 @@ const VISTAS: usize = 3;
 const PREVIA: (f32, f32) = (288.0, 162.0);
 
 /// Donde queda un cajon, en px logicos: su tamano y donde empieza a lo largo de la barra, desde arriba o,
-/// con la barra abajo, desde la izquierda (CAE-121, CAE-130).
+/// con la barra acostada, desde la izquierda (CAE-121, CAE-130).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Caja {
     pub ancho: f32,
@@ -52,8 +52,8 @@ pub struct Caja {
 #[derive(Clone, Copy)]
 pub struct Lugar {
     pub m: Monitor,
-    /// La barra esta abajo (CAE-130)
-    pub abajo: bool,
+    /// En que borde esta la barra (CAE-130, CAE-142)
+    pub lado: Lado,
     barra: f32,
     borde: f32,
     radio: f32,
@@ -65,20 +65,11 @@ impl Lugar {
     pub fn nuevo(m: Monitor, cfg: &Config, b: &Barra) -> Lugar {
         Lugar {
             m,
-            abajo: cfg.medidas.abajo,
+            lado: cfg.medidas.lado,
             barra: cfg.medidas.barra,
             borde: cfg.medidas.borde,
             radio: cfg.medidas.cajones,
             de_barra: b.get_escala() / m.escala,
-        }
-    }
-
-    /// Para `Cajon` (ui/cajon.slint): de que borde sale.
-    pub fn lado(&self) -> i32 {
-        if self.abajo {
-            3
-        } else {
-            0
         }
     }
 
@@ -98,7 +89,7 @@ impl Lugar {
         let afuera = self.borde + self.radio;
         let (inicio, fin) = (afuera, self.largo() - afuera);
         let lugar = |mide: f32| (y - mide / 2.0).min(fin - mide).max(inicio) - self.radio;
-        if self.abajo {
+        if self.lado.acostado() {
             let ancho = ancho.min(fin - inicio);
             let pantalla = self.m.alto as f32 / self.m.escala;
             return Caja {
@@ -118,7 +109,12 @@ impl Lugar {
     /// Lo que mide la pantalla a lo largo de la barra.
     fn largo(&self) -> f32 {
         let m = &self.m;
-        (if self.abajo { m.ancho } else { m.alto }) as f32 / m.escala
+        (if self.lado.acostado() {
+            m.ancho
+        } else {
+            m.alto
+        }) as f32
+            / m.escala
     }
 
     /// Del borde de la pantalla al cajon: la barra y la costura del marco.
@@ -130,7 +126,7 @@ impl Lugar {
     /// dibuja con escala `sf`) (CAE-121). `grueso` es lo que se aleja de la barra.
     pub fn franja(&self, sf: f32, grueso: f32) -> Caja {
         let largo = (self.largo() - 2.0 * self.borde) * self.m.escala / sf;
-        let (ancho, alto) = if self.abajo {
+        let (ancho, alto) = if self.lado.acostado() {
             (largo, grueso)
         } else {
             (grueso, largo)
@@ -149,12 +145,16 @@ impl Lugar {
             (self.separa() * k).round() as i32,
             (c.desde * k).round() as i32,
         );
-        w.set_position(if self.abajo {
-            // Pegado a la barra: crece para arriba
-            let alto = (c.alto * w.scale_factor()).round() as i32;
-            slint::PhysicalPosition::new(m.x + desde, m.y + m.alto - separa - alto)
-        } else {
-            slint::PhysicalPosition::new(m.x + separa, m.y + desde)
+        // A la derecha y abajo queda pegado a la barra y crece para el otro lado
+        let sf = w.scale_factor();
+        let (ancho, alto) = ((c.ancho * sf).round() as i32, (c.alto * sf).round() as i32);
+        w.set_position(match self.lado {
+            Lado::Izquierda => slint::PhysicalPosition::new(m.x + separa, m.y + desde),
+            Lado::Arriba => slint::PhysicalPosition::new(m.x + desde, m.y + separa),
+            Lado::Derecha => {
+                slint::PhysicalPosition::new(m.x + m.ancho - separa - ancho, m.y + desde)
+            }
+            Lado::Abajo => slint::PhysicalPosition::new(m.x + desde, m.y + m.alto - separa - alto),
         });
     }
 }
@@ -353,23 +353,24 @@ fn espacio_bajo_el_mouse(
 ) -> Option<(usize, usize)> {
     let i = pantalla_bajo_el_mouse(mons).filter(|&i| en_la_barra(&mons[i], med))?;
     let b = barras[i].upgrade()?;
-    let e = b.invoke_espacio_en(a_lo_largo(&mons[i], med.abajo) / b.get_escala());
+    let e = b.invoke_espacio_en(a_lo_largo(&mons[i], med.lado) / b.get_escala());
     usize::try_from(e).ok().map(|e| (i, e))
 }
 
 /// Donde esta el mouse a lo largo de la barra de ese monitor, en pixeles.
-pub fn a_lo_largo(m: &Monitor, abajo: bool) -> f32 {
+pub fn a_lo_largo(m: &Monitor, lado: Lado) -> f32 {
     let (x, y) = monitores::mouse();
-    (if abajo { x - m.x } else { y - m.y }) as f32
+    (if lado.acostado() { x - m.x } else { y - m.y }) as f32
 }
 
 /// Si el mouse, que esta en ese monitor, esta sobre su barra.
 fn en_la_barra(m: &Monitor, med: &Medidas) -> bool {
     let (x, y) = monitores::mouse();
-    let del_borde = if med.abajo {
-        m.y + m.alto - 1 - y
-    } else {
-        x - m.x
+    let del_borde = match med.lado {
+        Lado::Izquierda => x - m.x,
+        Lado::Arriba => y - m.y,
+        Lado::Derecha => m.x + m.ancho - 1 - x,
+        Lado::Abajo => m.y + m.alto - 1 - y,
     };
     del_borde < (med.barra * m.escala) as i32
 }
@@ -455,7 +456,7 @@ pub fn armar(
         p.set_radio(cfg.medidas.cajones);
         p.set_animar(cfg.movimiento.animaciones);
         let lugar = Lugar::nuevo(*m, cfg, b);
-        p.set_lado(lugar.lado());
+        p.set_lado(lugar.lado as i32);
         lugar.aplicar(p.window(), lugar.medir(0, 1, 0.0));
         p.show()?;
 

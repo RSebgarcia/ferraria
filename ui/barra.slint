@@ -1,7 +1,7 @@
 // La barra de cada monitor (CAE-3), con las medidas y los colores de la de Stellaria (CAE-50).
 // Como alla, las partes van en una columna y "|" las separa en arriba y abajo. Cuales van y en que
 // orden lo elige [barra] de ferraria.toml.
-// Con `acostada` va en el borde de abajo, de izquierda a derecha (CAE-130): lo mismo, con los ejes cambiados.
+// Con `acostada` va en el borde de arriba o de abajo, de izquierda a derecha (CAE-130): lo mismo, con los ejes cambiados.
 import { Icono } from "icono.slint";
 import { Toque } from "ayuda.slint";
 
@@ -130,8 +130,9 @@ export component Barra inherits Window {
     // El mouse entro o salio de algo con minipanel (CAE-54): "volumen", "red", "teclado" o "ventana",
     // centrado a esa altura
     callback mini-encima(string, bool, length);
-    // En el borde de abajo y no a la izquierda (CAE-130)
+    // En el borde de arriba o en el de abajo (CAE-130); `al-reves`: arriba o a la derecha (CAE-142)
     in property <bool> acostada;
+    in property <bool> al-reves;
     // Lo que mide la pantalla a lo largo de la barra, y lo que mide la barra para el otro lado
     in property <length> largo: 600px;
     in property <length> grosor: 48px;
@@ -441,8 +442,8 @@ export component Barra inherits Window {
                             Rectangle {
                                 // Del lado del borde de la pantalla
                                 property <length> raya: t.activa ? 16px : 0px;
-                                x: acostada ? (parent.width - self.width) / 2 : -3px;
-                                y: acostada ? parent.height : (parent.height - self.height) / 2;
+                                x: acostada ? (parent.width - self.width) / 2 : al-reves ? parent.width : -3px;
+                                y: !acostada ? (parent.height - self.height) / 2 : al-reves ? -3px : parent.height;
                                 width: acostada ? self.raya : 3px;
                                 height: acostada ? 3px : self.raya;
                                 border-radius: 1.5px;

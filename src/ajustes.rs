@@ -5,6 +5,7 @@
 
 use crate::config::{Config, Medidas, Tamano};
 use crate::estado;
+use crate::lugares::{Lugares, Panel, Sitio};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -80,6 +81,7 @@ pub struct Guardados {
     utiles: Option<Vec<String>>,
     medidas: Option<Medidas>,
     tamano: Option<Tamano>,
+    lugares: Option<Lugares>,
     si: BTreeMap<String, bool>,
 }
 
@@ -103,6 +105,8 @@ pub struct Otros {
     /// Lo del tablero y lo de las utilidades (CAE-96), en orden
     pub widgets: Vec<String>,
     pub utiles: Vec<String>,
+    /// De donde sale cada panel (CAE-142)
+    pub lugares: Lugares,
 }
 
 static OTROS: Mutex<Otros> = Mutex::new(Otros {
@@ -115,6 +119,7 @@ static OTROS: Mutex<Otros> = Mutex::new(Otros {
     },
     widgets: Vec::new(),
     utiles: Vec::new(),
+    lugares: Lugares::DE_SIEMPRE,
 });
 
 fn campo(c: &mut Config, o: Opcion) -> &mut bool {
@@ -147,10 +152,20 @@ fn campo(c: &mut Config, o: Opcion) -> &mut bool {
 
 /// Le pone a la configuracion lo elegido en la ventana y lo deja listo para leer.
 pub fn arrancar(c: &mut Config) {
-    mezclar(c, estado::leer().ajustes);
+    let guardados = estado::leer().ajustes;
+    let mut lugares = guardados.lugares.unwrap_or_default();
+    mezclar(c, guardados);
+    // El borde de la barra tambien se puede cambiar en el archivo
+    lugares.con_barra(c.medidas.lado, c.medidas.lado);
     for (o, _) in TODAS {
         VALORES[o as usize].store(*campo(c, o), Ordering::Relaxed);
     }
+    cargar(c);
+    con(|o| o.lugares = lugares);
+}
+
+/// Lo que no son llaves, tal como esta en la configuracion.
+pub fn cargar(c: &Config) {
     con(|g| {
         *g = Otros {
             orden: c.barra.orden.clone(),
@@ -162,6 +177,7 @@ pub fn arrancar(c: &mut Config) {
             },
             widgets: c.tablero.widgets.clone(),
             utiles: c.utilidades.tarjetas.clone(),
+            lugares: Lugares::default(),
         }
     });
 }
@@ -262,6 +278,16 @@ pub fn poner_widgets(v: Vec<String>) {
 pub fn poner_utiles(v: Vec<String>) {
     con(|o| o.utiles = v.clone());
     estado::cambiar(|e| e.ajustes.utiles = Some(v));
+}
+
+/// De donde sale ese panel ahora.
+pub fn sitio(p: Panel) -> Sitio {
+    con(|o| o.lugares.de(p))
+}
+
+pub fn poner_lugares(v: Lugares) {
+    con(|o| o.lugares = v);
+    estado::cambiar(|e| e.ajustes.lugares = Some(v));
 }
 
 /// Valen al volver a abrir Ferraria.

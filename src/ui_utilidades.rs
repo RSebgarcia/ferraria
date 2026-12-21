@@ -1,9 +1,10 @@
-//! El panel de utilidades (CAE-59), el "utilities" de Stellaria: sale de la esquina de abajo a la derecha al
+//! El panel de utilidades (CAE-59), el "utilities" de Stellaria: sale de la esquina de abajo a la derecha (o de donde se elija, CAE-142) al
 //! llevar el mouse ahi o con Win+Alt+U. Wi-Fi, Bluetooth, microfono, modo juego, mantener despierta la PC,
 //! pomodoro y capturas. Si la PC no tiene Wi-Fi, en su lugar va el selector de color; si no tiene Bluetooth,
 //! No molestar.
 
-use crate::config::Config;
+use crate::config::{Config, Medidas};
+use crate::lugares::Panel;
 use crate::monitores::{self, Monitor};
 use crate::pomodoro::{self, Pomodoro};
 use crate::sistema::{self, Niveles, Orden};
@@ -39,9 +40,7 @@ type Animar = Box<dyn Fn(bool)>;
 struct Utilidades {
     panel: PanelUtilidades,
     mons: Vec<Monitor>,
-    borde: f32,
-    pie: f32,
-    radio: f32,
+    med: Medidas,
     /// Lo que mide el panel
     ancho: Cell<f32>,
     alto: Cell<f32>,
@@ -86,7 +85,7 @@ pub fn alternar(i: Option<usize>) {
     u.abrir(i.unwrap_or(0), false);
 }
 
-/// Lo pidio el mouse desde el borde de abajo.
+/// Lo pidio el mouse desde su borde.
 pub fn asomar(i: usize) {
     if let Some(u) = utilidades() {
         if !u.panel.get_abierto() {
@@ -206,7 +205,9 @@ impl Utilidades {
     /// Lo mas alto que puede ser el panel en ese monitor.
     fn tope(&self, i: usize) -> f32 {
         let m = self.mons[i];
-        m.alto as f32 / m.escala - self.borde - self.pie - self.radio
+        let s = ajustes::sitio(Panel::Utilidades);
+        let curvas = s.con_curvas((0.0, 0.0), self.med.cajones).1;
+        m.alto as f32 / m.escala - self.med.arriba() - self.med.pie() - curvas
     }
 
     fn acomodar(&self, i: usize) {
@@ -218,9 +219,14 @@ impl Utilidades {
             .set_lugares(ModelRc::new(VecModel::from(lugares.to_vec())));
     }
 
+    /// La ventana, con las curvas.
+    fn mide(&self) -> (f32, f32) {
+        let t = (self.ancho.get(), self.alto.get());
+        ajustes::sitio(Panel::Utilidades).con_curvas(t, self.med.cajones)
+    }
+
     fn abrir(self: &Rc<Self>, i: usize, mouse: bool) {
         let (p, m) = (&self.panel, self.mons[i]);
-        let k = m.escala;
         self.donde.set(i);
         self.con_mouse.set(mouse);
         self.tuvo.set(false);
@@ -228,13 +234,12 @@ impl Utilidades {
         self.cierre.stop();
 
         self.acomodar(i);
-        let (ancho, alto) = (self.ancho.get() + self.radio, self.alto.get() + self.radio);
-        let w = p.window();
-        crate::tamano::medir(w, ancho, alto);
-        w.set_position(slint::PhysicalPosition::new(
-            m.x + m.ancho - ((self.borde + ancho) * k).round() as i32,
-            m.y + m.alto - ((self.pie + alto) * k).round() as i32,
-        ));
+        let s = ajustes::sitio(Panel::Utilidades);
+        p.set_lado(s.lado() as i32);
+        p.set_esquina(s.esquina());
+        let t = self.mide();
+        crate::tamano::medir(p.window(), t.0, t.1);
+        p.window().set_position(s.donde(&m, &self.med, t));
         p.set_fecha(ui_tablero::fecha().into());
         p.set_no_molestar(avisos::no_molestar());
         p.set_hay_sharex(sharex::esta());
@@ -299,11 +304,8 @@ impl Utilidades {
             return self.cerrar();
         }
         if self.con_mouse.get() {
-            let (x, y) = monitores::mouse();
-            let lejos = |cuanto: f32, marco: f32| ((cuanto + marco + self.radio) * m.escala) as i32;
-            let encima = (m.x + m.ancho - lejos(self.ancho.get(), self.borde)..m.x + m.ancho)
-                .contains(&x)
-                && (m.y + m.alto - lejos(self.alto.get(), self.pie)..m.y + m.alto).contains(&y);
+            let s = ajustes::sitio(Panel::Utilidades);
+            let encima = s.encima(&m, &self.med, self.mide(), monitores::mouse());
             if encima {
                 self.adentro.set(Instant::now());
             } else if self.adentro.get().elapsed() > Duration::from_millis(150) {
@@ -476,9 +478,7 @@ pub fn armar(
     let u = Rc::new(Utilidades {
         panel,
         mons: mons.to_vec(),
-        borde: cfg.medidas.borde,
-        pie: cfg.medidas.pie(),
-        radio: cfg.medidas.cajones,
+        med: cfg.medidas,
         ancho: Cell::new(ANCHO),
         alto: Cell::new(0.0),
         donde: Cell::new(0),

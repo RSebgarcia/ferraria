@@ -1,4 +1,4 @@
-// Los avisos de abajo a la derecha (CAE-55), los "toasts" de Stellaria: confirman algo y se van solos. Los
+// Los avisos (CAE-55), abajo a la derecha o donde se elija (CAE-142), los "toasts" de Stellaria: confirman algo y se van solos. Los
 // clics los atraviesan.
 import { TintaMini } from "panel-mini.slint";
 
@@ -16,6 +16,10 @@ export struct Tostada {
 export component PanelAvisos inherits Window {
     in property <[Tostada]> tostadas;
     in property <bool> animar: true;
+    // De donde sale (CAE-142): ver Cajon
+    in property <int> lado: 3;
+    in property <int> esquina: 1;
+    property <int> columna: lado == 0 || esquina == 2 ? 0 : lado == 2 || esquina == 1 ? 2 : 1;
 
     title: "ferraria-avisos";
     no-frame: true;
@@ -25,8 +29,9 @@ export component PanelAvisos inherits Window {
     height: 300px;
 
     VerticalLayout {
-        alignment: end;
+        alignment: lado == 1 ? start : lado == 3 ? end : center;
         spacing: 8px;
+        padding-top: 20px;
         padding-bottom: 20px;
         for t in tostadas: Rectangle {
             height: 60px;
@@ -37,13 +42,15 @@ export component PanelAvisos inherits Window {
             }
             Rectangle {
                 width: max(240px, min(360px, 80px + max(titulo.preferred-width, mensaje.preferred-width)));
-                x: se-ve ? parent.width - self.width - 16px : parent.width + 8px;
+                // Entran desde el borde; en el medio, desde arriba o desde abajo
+                x: columna == 1 ? (parent.width - self.width) / 2 : columna == 0 ? (se-ve ? 16px : -self.width - 8px) : se-ve ? parent.width - self.width - 16px : parent.width + 8px;
+                y: columna != 1 || se-ve ? 0px : lado == 1 ? -30px : 30px;
                 opacity: se-ve ? 1 : 0;
                 border-radius: 28px;
                 background: TintaMini.contenedor;
                 border-width: 1px;
                 border-color: TintaMini.contenedor-alto;
-                animate x {
+                animate x, y {
                     duration: !animar ? 0ms : t.sale ? 350ms : 500ms;
                     easing: cubic-bezier(0.38, 1.21, 0.22, 1);
                 }

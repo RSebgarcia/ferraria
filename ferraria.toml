@@ -4,7 +4,7 @@
 # Medidas en px a 96 ppp (CAE-11)
 [medidas]
 barra = 48     # grosor de la barra (el de Stellaria)
-abajo = false  # true = la barra va acostada en el borde de abajo, y no a la izquierda (CAE-130)
+lado = "izquierda"  # en que borde va la barra: izquierda, arriba, derecha o abajo (CAE-142)
 borde = 8      # grosor del marco en los otros bordes (el de Stellaria)
 radio = 8      # esquinas interiores del marco: igual que las ventanas de Windows 11
 cajones = 25   # curvas y esquinas de los paneles que salen del marco (las de Stellaria)

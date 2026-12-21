@@ -1,6 +1,6 @@
 // El menu de sesion (CAE-56), como el de Stellaria: cinco botones que salen del borde derecho. El elegido (con
 // el mouse o las flechas) cambia de color y muestra su forma.
-import { Cajon } from "cajon.slint";
+import { Cajon, Sitio } from "cajon.slint";
 import { Toque } from "ayuda.slint";
 import { TintaMini } from "panel-mini.slint";
 import { ProgramarApagado } from "programar-apagado.slint";
@@ -69,11 +69,14 @@ export component PanelSesion inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
     in property <length> radio: 25px;
+    // De donde sale (CAE-142): ver Cajon
+    in property <int> lado: 2;
+    in property <int> esquina: 0;
     in-out property <int> elegido;
     // 0 bloquear, 1 la pantalla de inactividad, 2 suspender, 3 cerrar sesion, 4 reiniciar, 5 apagar
     callback accion(int);
     callback cerrar();
-    // El apagado programado (CAE-141): con el septimo boton, el panel crece a la izquierda
+    // El apagado programado (CAE-141): con el septimo boton, el panel crece para adentro
     in-out property <bool> programando;
     in property <bool> programado;
     in property <bool> urgente;
@@ -96,6 +99,8 @@ export component PanelSesion inherits Window {
         teclas.focus();
     }
 
+    // Los botones van del lado del borde
+    property <bool> a-la-izquierda: lado == 0 || esquina == 2;
     title: "ferraria-sesion";
     default-font-family: "Google Sans Flex";
     no-frame: true;
@@ -130,18 +135,20 @@ export component PanelSesion inherits Window {
 
         Cajon {
             // El ancho cambia de una: animado, el dibujado por software deja cuadradas las esquinas
-            width: programando ? 364px : 114px;
-            x: parent.width - self.width;
-            lado: 2;
+            width: (programando ? 364px : 114px) + Sitio.curva-x(root.lado, root.esquina, root.radio);
+            // En el medio los botones tampoco se mueven al crecer
+            x: root.a-la-izquierda ? 0px : root.lado == 2 || root.esquina == 1 ? parent.width - self.width : (parent.width + 114px) / 2 + root.radio - self.width;
+            lado: root.lado;
+            esquina: root.esquina;
             abierto: root.abierto;
             animar: root.animar;
             radio: root.radio;
             superficie: TintaMini.superficie;
             if programando: ProgramarApagado {
-                x: 0px;
+                x: root.a-la-izquierda ? 114px : 0px;
                 width: 250px;
-                padding-left: 24px;
-                padding-right: 6px;
+                padding-left: root.a-la-izquierda ? 6px : 24px;
+                padding-right: root.a-la-izquierda ? 24px : 6px;
                 programado: root.programado;
                 urgente: root.urgente;
                 hora: root.hora;
@@ -164,7 +171,7 @@ export component PanelSesion inherits Window {
                 }
             }
             VerticalLayout {
-                x: parent.width - self.width;
+                x: root.a-la-izquierda || !root.programando ? 0px : 250px;
                 width: 114px;
                 padding: 18px;
                 spacing: 10px;

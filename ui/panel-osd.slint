@@ -105,6 +105,9 @@ export component PanelOsd inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
     in property <length> radio: 25px;
+    // De donde sale (CAE-142): ver Cajon
+    in property <int> lado: 2;
+    in property <int> esquina: 0;
 
     in property <int> volumen;
     in property <bool> mudo;
@@ -125,7 +128,8 @@ export component PanelOsd inherits Window {
     background: transparent;
 
     Cajon {
-        lado: 2;
+        lado: root.lado;
+        esquina: root.esquina;
         abierto: root.abierto;
         animar: root.animar;
         radio: root.radio;

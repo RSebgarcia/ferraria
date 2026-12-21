@@ -1,105 +1,160 @@
-//! Los bordes sensibles (CAE-56): llevar el mouse al centro del borde derecho abre el panel de volumen; al
-//! centro del de arriba, el tablero; a la esquina de arriba a la derecha, la Vista de tareas, y abajo a la
-//! derecha, las utilidades (CAE-59). Con algo en pantalla completa no hacen nada.
+//! Los bordes sensibles (CAE-56): llevar el mouse al borde de donde sale el volumen, el tablero o las utilidades
+//! lo abre (CAE-142: cada uno sale de donde se elija); a la esquina de arriba a la derecha, la Vista de tareas. Con
+//! algo en pantalla completa no hacen nada.
 //!
 //! Se mira donde esta el mouse cada 60 ms: cuesta menos que una ventana invisible en cada borde y no le saca
 //! clics a nadie. Hay que quedarse un instante, asi no salta al pasar de un monitor al otro.
 
-use crate::ajustes::{si, Opcion};
-use crate::config::Medidas;
+use crate::ajustes::{self, si, Opcion};
+use crate::config::{Lado, Medidas};
+use crate::lugares::{self, Panel, Sitio};
 use crate::monitores::{self, Monitor};
 use crate::{ui_osd, ui_tablero, ui_utilidades, ventanas};
 use std::time::Duration;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 
-/// Lo que mide la esquina, en px logicos, y medio alto de la zona del borde derecho (sin la curva).
+/// Lo que mide la esquina, en px logicos, y medio alto de la zona de los costados (sin la curva).
 const ESQUINA: f32 = 14.0;
 const MEDIO_ALTO: f32 = 130.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Zona {
-    Tablero,
-    Osd,
+    De(Panel),
     Tareas,
-    Utilidades,
 }
 
-impl Zona {
-    /// Cuantas miradas seguidas hay que estar ahi. La esquina pide mas: abre algo que tapa todo.
-    fn miradas(self) -> u32 {
-        match self {
-            Zona::Osd => 2,
-            // Por arriba se pasa seguido, a la barra de titulo de las ventanas
-            Zona::Tablero | Zona::Utilidades => 3,
-            Zona::Tareas => 4,
+/// Los que se abren asi, con la llave que lo prende.
+const PANELES: [(Panel, Opcion); 3] = [
+    (Panel::Tablero, Opcion::Tablero),
+    (Panel::Utilidades, Opcion::Utilidades),
+    (Panel::Volumen, Opcion::Volumen),
+];
+
+/// Lo que se saca de los ajustes en cada mirada.
+struct Elegido {
+    esquina: bool,
+    paneles: Vec<(Panel, Sitio)>,
+}
+
+impl Elegido {
+    fn leer() -> Elegido {
+        let prendidos = PANELES.iter().filter(|p| si(p.1));
+        Elegido {
+            esquina: si(Opcion::Esquina),
+            paneles: prendidos.map(|p| (p.0, ajustes::sitio(p.0))).collect(),
         }
     }
 }
 
-/// En que zona cae ese punto del monitor, si en alguna.
-fn zona(m: &Monitor, (x, y): (i32, i32), med: &Medidas) -> Option<Zona> {
-    let (borde, radio) = (med.borde, med.cajones);
-    let k = m.escala;
-    let de_derecha = (m.x + m.ancho - 1 - x) as f32 / k;
-    let de_arriba = (y - m.y) as f32 / k;
-    let de_abajo = (m.y + m.alto - 1 - y) as f32 / k;
-    let al_borde = de_derecha < borde;
-    if (al_borde && de_arriba < ESQUINA) || (de_arriba < borde && de_derecha < ESQUINA) {
-        Some(Zona::Tareas)
-    } else if al_borde && (de_arriba - m.alto as f32 / k / 2.0).abs() <= MEDIO_ALTO + radio {
-        Some(Zona::Osd)
-    } else if if med.abajo {
-        // El resto del borde es la barra (CAE-130)
-        de_abajo < ESQUINA && de_derecha < ESQUINA
-    } else {
-        de_abajo < borde && de_derecha < borde + ui_utilidades::ANCHO + radio
-    } {
-        Some(Zona::Utilidades)
-    } else if de_arriba < borde
-        && (x as f32 - ui_tablero::centro(m, med.izquierda(), borde)).abs()
-            <= (ui_tablero::medio_ancho() + radio) * k
-    {
-        Some(Zona::Tablero)
-    } else {
-        None
+/// Cuantas miradas seguidas hay que estar ahi. La esquina pide mas: abre algo que tapa todo. Por arriba y por abajo se
+/// pasa seguido, a la barra de titulo de las ventanas.
+fn miradas(z: Zona) -> u32 {
+    match z {
+        Zona::Tareas => 4,
+        Zona::De(p) if ajustes::sitio(p).lado().acostado() => 3,
+        Zona::De(_) => 2,
     }
+}
+
+/// Cuanto borde ocupa ese panel, sin la curva.
+fn largo(p: Panel, s: Sitio) -> f32 {
+    match p {
+        _ if !s.lado().acostado() => 2.0 * MEDIO_ALTO,
+        Panel::Tablero => 2.0 * ui_tablero::medio_ancho(),
+        Panel::Volumen => ui_osd::ANCHO.1,
+        _ => ui_utilidades::ANCHO,
+    }
+}
+
+/// En que zona cae ese punto del monitor, si en alguna.
+fn zona(m: &Monitor, (x, y): (i32, i32), med: &Medidas, e: &Elegido) -> Option<Zona> {
+    let k = m.escala;
+    // Cuanto falta hasta cada borde
+    let falta = |l: Lado| {
+        (match l {
+            Lado::Izquierda => x - m.x,
+            Lado::Arriba => y - m.y,
+            Lado::Derecha => m.x + m.ancho - 1 - x,
+            Lado::Abajo => m.y + m.alto - 1 - y,
+        }) as f32
+            / k
+    };
+    let en_la_punta = |s: Sitio| {
+        let costado = match s.esquina() {
+            0 => return false,
+            1 => Lado::Derecha,
+            _ => Lado::Izquierda,
+        };
+        falta(s.lado()) < ESQUINA && falta(costado) < ESQUINA
+    };
+    // El borde de la barra es de la barra (CAE-130): de ahi, solo la punta de la pantalla
+    let de_la_barra = |s: Sitio| s.lado() == med.lado;
+    let punta = e
+        .paneles
+        .iter()
+        .find(|p| de_la_barra(p.1) && en_la_punta(p.1));
+    if let Some(p) = punta {
+        return Some(Zona::De(p.0));
+    }
+    let (arriba, derecha) = (falta(Lado::Arriba), falta(Lado::Derecha));
+    if e.esquina
+        && ((derecha < med.borde && arriba < ESQUINA) || (arriba < med.borde && derecha < ESQUINA))
+    {
+        return Some(Zona::Tareas);
+    }
+    let adentro = |&&(p, s): &&(Panel, Sitio)| {
+        if de_la_barra(s) || falta(s.lado()) >= med.borde {
+            return false;
+        }
+        let mide = largo(p, s) + med.cajones;
+        let del_costado = |l: Lado| {
+            let (d, marco) = (falta(l), med.ocupa(l));
+            d < marco + mide && (l != med.lado || d >= marco)
+        };
+        let centro = lugares::centro(m, med);
+        let del_medio = |d: f32| d.abs() / k <= (mide + med.cajones) / 2.0;
+        match (s.esquina(), s.lado().acostado()) {
+            (1, _) => del_costado(Lado::Derecha),
+            (2, _) => del_costado(Lado::Izquierda),
+            (_, true) => del_medio(x as f32 - centro.0),
+            _ => del_medio(y as f32 - centro.1),
+        }
+    };
+    e.paneles.iter().find(adentro).map(|p| Zona::De(p.0))
 }
 
 pub fn arrancar(mons: Vec<Monitor>, med: Medidas) {
     std::thread::spawn(move || {
         let mut antes = None;
-        let mut miradas = 0;
+        let mut vueltas = 0;
         loop {
             std::thread::sleep(Duration::from_millis(60));
             let p = monitores::mouse();
-            let ahora = monitores::cual(&mons, p).and_then(|i| Some((i, zona(&mons[i], p, &med)?)));
+            let ahora = monitores::cual(&mons, p)
+                .and_then(|i| Some((i, zona(&mons[i], p, &med, &Elegido::leer())?)));
             if ahora != antes {
                 antes = ahora;
-                miradas = 0;
+                vueltas = 0;
             }
             let Some((i, z)) = ahora else { continue };
             // Arrastrando algo hacia el borde no es un pedido
             if unsafe { GetAsyncKeyState(VK_LBUTTON as i32) } < 0 {
-                miradas = u32::MAX;
+                vueltas = u32::MAX;
             }
-            miradas = miradas.saturating_add(1);
+            vueltas = vueltas.saturating_add(1);
             // Una sola vez: para que vuelva a andar hay que salir de la zona
-            if miradas != z.miradas() || monitores::tapado(&mons[i]) {
+            if vueltas != miradas(z) || monitores::tapado(&mons[i]) {
                 continue;
             }
-            match z {
-                Zona::Osd if si(Opcion::Volumen) => {
-                    let _ = slint::invoke_from_event_loop(move || ui_osd::abrir(i, true));
-                }
-                Zona::Tablero if si(Opcion::Tablero) => {
-                    let _ = slint::invoke_from_event_loop(move || ui_tablero::asomar(i));
-                }
-                Zona::Utilidades if si(Opcion::Utilidades) => {
-                    let _ = slint::invoke_from_event_loop(move || ui_utilidades::asomar(i));
-                }
-                Zona::Tareas if si(Opcion::Esquina) => ventanas::vista_de_tareas(),
-                _ => {}
-            }
+            let Zona::De(p) = z else {
+                ventanas::vista_de_tareas();
+                continue;
+            };
+            let _ = slint::invoke_from_event_loop(move || match p {
+                Panel::Tablero => ui_tablero::asomar(i),
+                Panel::Utilidades => ui_utilidades::asomar(i),
+                _ => ui_osd::abrir(i, true),
+            });
         }
     });
 }
@@ -122,20 +177,25 @@ mod tests {
             borde: 8.0,
             radio: 8.0,
             cajones: 25.0,
-            abajo: false,
+            lado: Lado::Izquierda,
         };
-        let z = |x, y| zona(&m, (x, y), &med);
+        let elegido = |sitios: [Sitio; 3]| Elegido {
+            esquina: true,
+            paneles: PANELES.iter().map(|p| p.0).zip(sitios).collect(),
+        };
+        let e = elegido([Sitio::Arriba, Sitio::AbajoDerecha, Sitio::Derecha]);
+        let z = |x, y| zona(&m, (x, y), &med, &e);
         // El centro del hueco queda 20 px a la derecha del centro del monitor
-        assert_eq!(z(-940, 0), Some(Zona::Tablero));
-        assert_eq!(z(-940 + 454, 7), Some(Zona::Tablero));
+        assert_eq!(z(-940, 0), Some(Zona::De(Panel::Tablero)));
+        assert_eq!(z(-940 + 454, 7), Some(Zona::De(Panel::Tablero)));
         assert_eq!(z(-940 + 456, 0), None);
         assert_eq!(z(-940, 8), None);
-        assert_eq!(z(-1, 540), Some(Zona::Osd));
-        assert_eq!(z(-1, 540 + 155), Some(Zona::Osd));
+        assert_eq!(z(-1, 540), Some(Zona::De(Panel::Volumen)));
+        assert_eq!(z(-1, 540 + 155), Some(Zona::De(Panel::Volumen)));
         assert_eq!(z(-1, 540 + 156), None);
         assert_eq!(z(-9, 540), None);
-        assert_eq!(z(-1, 1079), Some(Zona::Utilidades));
-        assert_eq!(z(-433, 1072), Some(Zona::Utilidades));
+        assert_eq!(z(-1, 1079), Some(Zona::De(Panel::Utilidades)));
+        assert_eq!(z(-433, 1072), Some(Zona::De(Panel::Utilidades)));
         assert_eq!(z(-434, 1079), None);
         assert_eq!(z(-1, 1071), None);
         assert_eq!(z(-1, 0), Some(Zona::Tareas));
@@ -144,10 +204,25 @@ mod tests {
         assert_eq!(z(-12, 12), None);
 
         // Con la barra abajo (CAE-130), las utilidades salen solo de la esquina, y el hueco queda centrado
-        let med = Medidas { abajo: true, ..med };
-        let z = |x, y| zona(&m, (x, y), &med);
-        assert_eq!(z(-1, 1079), Some(Zona::Utilidades));
+        let de_lado = |lado| Medidas { lado, ..med };
+        let abajo = de_lado(Lado::Abajo);
+        let z = |x, y| zona(&m, (x, y), &abajo, &e);
+        assert_eq!(z(-1, 1079), Some(Zona::De(Panel::Utilidades)));
         assert_eq!(z(-100, 1079), None);
-        assert_eq!(z(-960 - 454, 0), Some(Zona::Tablero));
+        assert_eq!(z(-960 - 454, 0), Some(Zona::De(Panel::Tablero)));
+
+        // Cada uno en otro lado (CAE-142), con la barra arriba: ahi, solo la punta, y le gana a la Vista de tareas
+        let arriba = de_lado(Lado::Arriba);
+        let e = elegido([Sitio::Abajo, Sitio::ArribaDerecha, Sitio::Izquierda]);
+        let z = |x, y| zona(&m, (x, y), &arriba, &e);
+        assert_eq!(z(-1, 0), Some(Zona::De(Panel::Utilidades)));
+        assert_eq!(z(-100, 0), None);
+        assert_eq!(z(-960, 1079), Some(Zona::De(Panel::Tablero)));
+        assert_eq!(z(-1920, 560), Some(Zona::De(Panel::Volumen)));
+        // Con la barra a la izquierda, abajo a la izquierda empieza despues de ella
+        let e = elegido([Sitio::Arriba, Sitio::AbajoIzquierda, Sitio::Derecha]);
+        let z = |x, y| zona(&m, (x, y), &med, &e);
+        assert_eq!(z(-1900, 1079), None);
+        assert_eq!(z(-1800, 1079), Some(Zona::De(Panel::Utilidades)));
     }
 }

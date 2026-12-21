@@ -286,7 +286,7 @@ pub fn armar(
     let panel = PanelMenu::new()?;
     panel.set_radio(cfg.medidas.cajones);
     panel.set_animar(cfg.movimiento.animaciones);
-    panel.set_lado(if cfg.medidas.abajo { 3 } else { 0 });
+    panel.set_lado(cfg.medidas.lado as i32);
     panel.show()?;
     let debil = panel.as_weak();
     let m = Rc::new(MenuBandeja {

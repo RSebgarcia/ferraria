@@ -159,31 +159,33 @@ pub fn en_orden(v: &[String]) -> Vec<String> {
     limpia
 }
 
-/// Si esa se puede mover un lugar: (hacia arriba, hacia abajo).
-pub fn se_mueve(v: &[String], i: usize) -> (bool, bool) {
+/// Hasta donde se puede mover esa: (primer lugar, ultimo). Con `true`, solo a uno de los dos.
+pub fn donde(v: &[String], i: usize) -> (usize, usize, bool) {
     if clase(&v[i]) == 2 {
-        return (i > 0, i + 1 < v.len());
+        return (0, v.len() - 1, true);
     }
-    let igual = |j: usize| v.get(j).is_some_and(|o| clase(o) == clase(&v[i]));
-    (i > 0 && igual(i - 1), igual(i + 1))
+    let igual = |o: &String| clase(o) == clase(&v[i]);
+    let primero = v.iter().position(igual).unwrap_or(i);
+    (primero, v.iter().rposition(igual).unwrap_or(i), false)
 }
 
-/// Mueve, esconde o muestra una del tablero.
+/// Lleva una del tablero a ese lugar.
+pub fn mover(v: &[String], id: &str, a: usize) -> Vec<String> {
+    let mut v = en_orden(v);
+    if let Some(i) = v.iter().position(|w| w == id) {
+        let (primero, ultimo, _) = donde(&v, i);
+        let w = v.remove(i);
+        v.insert(a.clamp(primero, ultimo), w);
+    }
+    en_orden(&v)
+}
+
+/// Esconde o muestra una del tablero.
 pub fn reordenar(v: &[String], que: &str, id: &str) -> Vec<String> {
     let mut v = en_orden(v);
     match (que, v.iter().position(|w| w == id)) {
         ("esconder", Some(i)) => drop(v.remove(i)),
         ("mostrar", None) => v.push(id.into()),
-        ("subir" | "bajar", Some(i)) => {
-            let sube = que == "subir";
-            let (arriba, abajo) = se_mueve(&v, i);
-            if clase(id) == 2 {
-                let m = v.remove(i);
-                v.insert(if sube { 0 } else { v.len() }, m);
-            } else if (sube && arriba) || (!sube && abajo) {
-                v.swap(i, if sube { i - 1 } else { i + 1 });
-            }
-        }
         _ => {}
     }
     en_orden(&v)
@@ -414,20 +416,17 @@ mod tests {
     #[test]
     fn se_ordenan_dentro_de_su_renglon() {
         let sin = "clima persona reloj calendario medidas";
-        assert_eq!(
-            reordenar(&v(TODO), "subir", "musica"),
-            v(&format!("musica {sin}"))
-        );
-        assert_eq!(
-            reordenar(&v(&format!("musica {sin}")), "bajar", "musica"),
-            v(TODO)
-        );
+        let al_frente = v(&format!("musica {sin}"));
+        assert_eq!(mover(&v(TODO), "musica", 0), al_frente);
+        assert_eq!(mover(&al_frente, "musica", 5), v(TODO));
         // El reloj no pasa al renglon de arriba
-        assert_eq!(reordenar(&v(TODO), "subir", "reloj"), v(TODO));
+        assert_eq!(mover(&v(TODO), "reloj", 0), v(TODO));
         assert_eq!(
-            reordenar(&v(TODO), "bajar", "reloj"),
+            mover(&v(TODO), "reloj", 3),
             v("clima persona calendario reloj medidas musica")
         );
+        assert_eq!(donde(&v(TODO), 2), (2, 4, false));
+        assert_eq!(donde(&v(TODO), 5), (0, 5, true));
         assert_eq!(
             reordenar(&v("musica reloj"), "mostrar", "clima"),
             v("musica clima reloj")

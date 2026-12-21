@@ -13,7 +13,7 @@ pub const MINIMO: f32 = 80.0;
 pub const MAXIMO: f32 = 140.0;
 /// Lo que ocupa lo mas grande de cada grupo, en px logicos: la ventana de ajustes; y las utilidades de alto y el
 /// tablero de ancho.
-const INTERFAZ: (f32, f32) = (960.0, 700.0);
+const INTERFAZ: (f32, f32) = (1000.0, 745.0);
 const POPUPS: (f32, f32) = (1090.0, 735.0);
 
 fn tope(mons: &[Monitor], saca: (f32, f32), mide: (f32, f32)) -> f32 {
@@ -32,8 +32,8 @@ pub fn topes(mons: &[Monitor], med: &Medidas, interfaz: f32) -> (f32, f32) {
     let general = tope(mons, (0.0, 0.0), INTERFAZ);
     let g = interfaz.clamp(MINIMO, general) / 100.0;
     let saca = (
-        (med.izquierda() + med.borde) * g,
-        (med.borde + med.pie()) * g,
+        (med.izquierda() + med.derecha()) * g,
+        (med.arriba() + med.pie()) * g,
     );
     (general, tope(mons, saca, POPUPS))
 }
@@ -122,7 +122,7 @@ mod tests {
         borde: 8.0,
         radio: 8.0,
         cajones: 25.0,
-        abajo: false,
+        lado: crate::config::Lado::Izquierda,
     };
 
     fn pantalla(ancho: i32, alto: i32, escala: f32) -> Vec<Monitor> {
@@ -158,7 +158,7 @@ mod tests {
         // Una notebook con Windows al 125 %
         assert_eq!(
             topes(&pantalla(1920, 1080, 1.25), &MED, 100.0),
-            (120.0, 115.0)
+            (115.0, 115.0)
         );
         // No entra ni al minimo: se queda en el
         assert_eq!(topes(&pantalla(800, 600, 1.5), &MED, 100.0), (80.0, 80.0));
