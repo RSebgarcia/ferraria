@@ -7,12 +7,13 @@ use crate::notas::{Ahora, Cambio, Cuaderno};
 use crate::notas_red::{self as red, Enlace};
 use crate::ui_avisos::{self, avisar, avisar_de, Tipo};
 use crate::{
-    avisos, campanita, config, equipo, notas, retrato, ui_ajustes, ui_tablero, Barra, NotaTablero,
+    avisos, campanita, config, equipo, notas, retrato, ui_ajustes, ui_tablero, ui_utilidades,
+    Barra, NotaTablero,
 };
 use slint::Image;
 use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::CloseHandle;
 use windows_sys::Win32::System::Threading::{WaitForSingleObject, INFINITE};
 use windows_sys::Win32::UI::Controls::Dialogs::{
@@ -437,8 +438,29 @@ pub fn microfono(en_uso: bool) {
 /// Cada dos segundos, del hilo de `sistema` (CAE-123): sin tocar la PC un buen rato, y sin un video andando, la
 /// otra PC ve "away".
 pub fn inactividad() {
+    static MIRADO: Mutex<Option<Instant>> = Mutex::new(None);
+    if inactividad::quieta() < AUSENTE_MS {
+        // Volvio: enseguida
+        poner_ausente(false);
+        return;
+    }
+    let Ok(mut mirado) = MIRADO.lock() else {
+        return;
+    };
+    if mirado.is_some_and(|m| m.elapsed() < CADA) {
+        return;
+    }
+    *mirado = Some(Instant::now());
+    // Con "Keep awake" Ferraria pide lo mismo que un video: para saber si hay uno, lo suelta un instante, y eso va
+    // en el hilo que lo pidio (CAE-123)
+    let _ = slint::invoke_from_event_loop(|| {
+        let video = ui_utilidades::sin_mantener(inactividad::con_video);
+        poner_ausente(!video && inactividad::quieta() >= AUSENTE_MS);
+    });
+}
+
+fn poner_ausente(si: bool) {
     let Some(c) = CUADERNO.get() else { return };
-    let si = ausente();
     if c.ahora().yo_ausente != si {
         c.poner_ahora(|a| a.yo_ausente = si);
         despertar();
@@ -447,10 +469,8 @@ pub fn inactividad() {
 
 /// Cuanto sin mouse ni teclado para estar "away".
 const AUSENTE_MS: u32 = 10 * 60 * 1000;
-
-fn ausente() -> bool {
-    inactividad::quieta() >= AUSENTE_MS && !inactividad::con_video()
-}
+/// Y cada cuanto se mira si empezo o termino un video
+const CADA: Duration = Duration::from_secs(20);
 
 /// A mano, desde la tarjeta.
 pub fn alternar_reunido() {
