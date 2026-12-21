@@ -5,12 +5,13 @@
 //! - La de antes queda al lado (ferraria.anterior.exe). Si la nueva no llega a estar abierta un minuto, la proxima
 //!   vez que se abre vuelve la de antes, y a esa version no se la baja mas.
 //! - Lo elegido en los ajustes vive en otros archivos: no se toca.
-//! - El conector de Claude para la agenda (CAE-149) sigue a la version que esta abierta: se baja aparte, solo en la PC
-//!   que tiene agenda. Asi tambien le llega a quien actualiza desde una version que no lo conocia.
+//! - El conector de Claude para la agenda (CAE-149) sigue a la version que esta abierta: se baja aparte, en toda PC,
+//!   porque la agenda se empieza desde Claude. Asi tambien le llega a quien actualiza desde una version que no lo
+//!   conocia.
 
 use crate::ajustes::{si, Opcion};
 use crate::ui_avisos::{avisar, Tipo};
-use crate::{estado, registro, ui_agenda, web};
+use crate::{estado, registro, web};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -131,9 +132,7 @@ pub fn arrancar() {
         anotar_en_windows();
         loop {
             if si(Opcion::Actualizar) {
-                if ui_agenda::prendida() {
-                    al_dia_el_conector();
-                }
+                al_dia_el_conector();
                 mirar();
             }
             std::thread::sleep(CADA);
