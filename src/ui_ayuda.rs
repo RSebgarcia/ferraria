@@ -202,6 +202,62 @@ where
 mod tests {
     use super::*;
 
+    /// El ultimo pixel de cada lado esta pintado igual que el primero, en todos los tamanos (CAE-132): al cortar
+    /// los decimales quedaba una linea recta. `cargo test los_bordes_quedan_enteros -- --ignored`
+    #[test]
+    #[ignore]
+    fn los_bordes_quedan_enteros() {
+        crate::pruebas::motor_de_dibujo();
+        let textos = ["Claude", "Microsoft Teams, 3 new", "OneDrive\nUp to date"];
+        let mut globos = Vec::new();
+        for k in [0.8, 0.9, 0.95, 1.0, 1.1, 1.15, 1.25, 1.3, 1.4] {
+            for t in textos {
+                let p = PanelBandeja::new().unwrap();
+                p.set_ayuda(t.into());
+                p.window()
+                    .set_position(PhysicalPosition::new(-30000, -30000));
+                p.show().unwrap();
+                globos.push((k, t, p));
+            }
+        }
+        Timer::single_shot(Duration::from_millis(2500), move || {
+            for (k, _, p) in &globos {
+                tamano::vestir(p.window(), *k, false);
+                tamano::medir(p.window(), p.get_ancho(), p.get_alto());
+            }
+            Timer::single_shot(Duration::from_millis(2500), move || {
+                let mut mal = 0;
+                for (k, t, p) in &globos {
+                    let f = p.window().take_snapshot().unwrap();
+                    let (an, al) = (f.width() as usize, f.height() as usize);
+                    let a = |x: usize, y: usize| f.as_slice()[y * an + x].a as i32;
+                    let parecidos = |a: i32, b: i32| (a - b).abs() < 60;
+                    let bien = parecidos(a(0, al / 2), a(an - 1, al / 2))
+                        && parecidos(a(an / 2, 0), a(an / 2, al - 1))
+                        && parecidos(a(0, 0), a(an - 1, 0))
+                        && parecidos(a(0, 0), a(0, al - 1))
+                        && parecidos(a(0, 0), a(an - 1, al - 1));
+                    if !bien {
+                        mal += 1;
+                        let v = [
+                            a(0, al / 2),
+                            a(an - 1, al / 2),
+                            a(an / 2, 0),
+                            a(an / 2, al - 1),
+                            a(0, 0),
+                            a(an - 1, 0),
+                            a(an - 1, al - 1),
+                        ];
+                        println!("{k} {t:?} {an}x{al} {v:?}");
+                    }
+                }
+                assert_eq!(mal, 0, "de {}", globos.len());
+                slint::quit_event_loop().unwrap();
+            });
+        });
+        slint::run_event_loop().unwrap();
+    }
+
     #[test]
     fn no_tapa_el_boton_ni_se_sale_de_la_pantalla() {
         let m = Monitor {
