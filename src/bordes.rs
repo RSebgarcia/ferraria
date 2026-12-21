@@ -1,6 +1,7 @@
 //! Los bordes sensibles (CAE-56): llevar el mouse al borde de donde sale el volumen, el tablero o las utilidades
-//! lo abre (CAE-142: cada uno sale de donde se elija); a la esquina de arriba a la derecha, la Vista de tareas, o la
-//! agenda en la PC que la tiene (CAE-90). Con algo en pantalla completa no hacen nada.
+//! lo abre (CAE-142: cada uno sale de donde se elija); a la esquina de arriba a la derecha, la Vista de tareas. La
+//! agenda, en la PC que la tiene (CAE-90), tambien sale de donde se elija; en una esquina, solo desde la punta, asi
+//! no se abre al ir a cerrar una ventana. Con algo en pantalla completa no hacen nada.
 //!
 //! Se mira donde esta el mouse cada 60 ms: cuesta menos que una ventana invisible en cada borde y no le saca
 //! clics a nadie. Hay que quedarse un instante, asi no salta al pasar de un monitor al otro.
@@ -21,7 +22,6 @@ const MEDIO_ALTO: f32 = 130.0;
 enum Zona {
     De(Panel),
     Tareas,
-    Agenda,
 }
 
 /// Los que se abren asi, con la llave que lo prende.
@@ -34,17 +34,18 @@ const PANELES: [(Panel, Opcion); 3] = [
 /// Lo que se saca de los ajustes en cada mirada.
 struct Elegido {
     esquina: bool,
-    agenda: bool,
     paneles: Vec<(Panel, Sitio)>,
 }
 
 impl Elegido {
     fn leer() -> Elegido {
-        let prendidos = PANELES.iter().filter(|p| si(p.1));
+        let prendidos = PANELES.iter().filter(|p| si(p.1)).map(|p| p.0);
+        let agenda = ui_agenda::prendida().then_some(Panel::Agenda);
         Elegido {
             esquina: si(Opcion::Esquina),
-            agenda: ui_agenda::prendida(),
-            paneles: prendidos.map(|p| (p.0, ajustes::sitio(p.0))).collect(),
+            paneles: (prendidos.chain(agenda))
+                .map(|p| (p, ajustes::sitio(p)))
+                .collect(),
         }
     }
 }
@@ -53,7 +54,7 @@ impl Elegido {
 /// pasa seguido, a la barra de titulo de las ventanas.
 fn miradas(z: Zona) -> u32 {
     match z {
-        Zona::Tareas | Zona::Agenda => 4,
+        Zona::Tareas | Zona::De(Panel::Agenda) => 4,
         Zona::De(p) if ajustes::sitio(p).lado().acostado() => 3,
         Zona::De(_) => 2,
     }
@@ -65,6 +66,7 @@ fn largo(p: Panel, s: Sitio) -> f32 {
         _ if !s.lado().acostado() => 2.0 * MEDIO_ALTO,
         Panel::Tablero => 2.0 * ui_tablero::medio_ancho(),
         Panel::Volumen => ui_osd::ANCHO.1,
+        Panel::Agenda => ui_agenda::ANCHO,
         _ => ui_utilidades::ANCHO,
     }
 }
@@ -99,19 +101,20 @@ fn zona(m: &Monitor, (x, y): (i32, i32), med: &Medidas, e: &Elegido) -> Option<Z
     if let Some(p) = punta {
         return Some(Zona::De(p.0));
     }
+    // La agenda en una esquina: solo la punta, y le gana a la Vista de tareas
+    let en_esquina = |p: Panel, s: Sitio| p == Panel::Agenda && s.esquina() != 0;
+    let agenda = (e.paneles.iter()).find(|p| en_esquina(p.0, p.1) && en_la_punta(p.1));
+    if let Some(p) = agenda {
+        return Some(Zona::De(p.0));
+    }
     let (arriba, derecha) = (falta(Lado::Arriba), falta(Lado::Derecha));
     let rincon =
         (derecha < med.borde && arriba < ESQUINA) || (arriba < med.borde && derecha < ESQUINA);
-    // La agenda le gana a la Vista de tareas, pero no a un panel que se puso ahi
-    let libre = !e.paneles.iter().any(|p| p.1 == Sitio::ArribaDerecha);
-    if e.agenda && libre && rincon {
-        return Some(Zona::Agenda);
-    }
     if e.esquina && rincon {
         return Some(Zona::Tareas);
     }
     let adentro = |&&(p, s): &&(Panel, Sitio)| {
-        if de_la_barra(s) || falta(s.lado()) >= med.borde {
+        if de_la_barra(s) || falta(s.lado()) >= med.borde || en_esquina(p, s) {
             return false;
         }
         let mide = largo(p, s) + med.cajones;
@@ -160,12 +163,9 @@ pub fn arrancar(mons: Vec<Monitor>, med: Medidas) {
                     ventanas::vista_de_tareas();
                     continue;
                 }
-                Zona::Agenda => {
-                    let _ = slint::invoke_from_event_loop(move || ui_agenda::asomar(i));
-                    continue;
-                }
             };
             let _ = slint::invoke_from_event_loop(move || match p {
+                Panel::Agenda => ui_agenda::asomar(i),
                 Panel::Tablero => ui_tablero::asomar(i),
                 Panel::Utilidades => ui_utilidades::asomar(i),
                 _ => ui_osd::abrir(i, true),
@@ -196,7 +196,6 @@ mod tests {
         };
         let elegido = |sitios: [Sitio; 3]| Elegido {
             esquina: true,
-            agenda: false,
             paneles: PANELES.iter().map(|p| p.0).zip(sitios).collect(),
         };
         let e = elegido([Sitio::Arriba, Sitio::AbajoDerecha, Sitio::Derecha]);
@@ -240,5 +239,19 @@ mod tests {
         let z = |x, y| zona(&m, (x, y), &med, &e);
         assert_eq!(z(-1900, 1079), None);
         assert_eq!(z(-1800, 1079), Some(Zona::De(Panel::Utilidades)));
+
+        // La agenda (CAE-90) arriba a la derecha: solo la punta, y le gana a la Vista de tareas
+        let mut e = elegido([Sitio::Arriba, Sitio::AbajoDerecha, Sitio::Derecha]);
+        e.paneles.push((Panel::Agenda, Sitio::ArribaDerecha));
+        let z = |x, y| zona(&m, (x, y), &med, &e);
+        assert_eq!(z(-1, 0), Some(Zona::De(Panel::Agenda)));
+        assert_eq!(z(-200, 0), None);
+        assert_eq!(z(-1, 200), None);
+        // En el medio de un costado, como los otros
+        e.paneles[3].1 = Sitio::Derecha;
+        e.paneles[2].1 = Sitio::Abajo;
+        let z = |x, y| zona(&m, (x, y), &med, &e);
+        assert_eq!(z(-1, 540), Some(Zona::De(Panel::Agenda)));
+        assert_eq!(z(-1, 0), Some(Zona::Tareas));
     }
 }
