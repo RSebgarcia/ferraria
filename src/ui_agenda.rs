@@ -1,13 +1,15 @@
-//! La agenda personal (CAE-90): el panel que sale del borde derecho con Win+Alt+H. Muestra lo de hoy, lo de la
-//! semana, lo que hay para hacer y lo que espera a alguien; ahi mismo se anota, se tilda, se cambia y se borra.
+//! La agenda personal (CAE-90), en version express: sale de la esquina de arriba a la derecha con Win+Alt+H o con el
+//! mouse en ese rincon. Muestra lo de hoy, lo de la semana, lo que hay para hacer y lo que espera a alguien; ahi
+//! mismo se anota, se tilda, se cambia y se borra.
 //!
-//! Es de una persona sola: existe solo en la PC que tiene ferraria-agenda.json al lado de ferraria.toml (el archivo
-//! no va al repo). En las demas no se arma el panel ni se toma el atajo.
+//! Es de una persona sola: existe solo en la PC que tiene Documentos\Ferraria\ferraria-agenda.json (el archivo no va
+//! al repo). En las demas no se arma el panel ni se toma el atajo ni el rincon.
 //!
 //! Claude cambia el mismo archivo con ferraria-agenda.exe: con el panel abierto se mira cada tanto si cambio.
 
 use crate::agenda::{self, Agenda, Cambios, Nueva, Tarea};
-use crate::config::{self, Config};
+use crate::config::{Config, Medidas};
+use crate::lugares::Sitio;
 use crate::monitores::{self, Monitor};
 use crate::ui_avisos::{avisar, Tipo};
 use crate::{ChipAgenda, FilaAgenda, PanelAgenda};
@@ -29,7 +31,7 @@ const ALTO_MAXIMO: f32 = 900.0;
 /// Lo que se ve de "Para hacer" antes de pedir mas.
 const PARA_HACER: usize = 12;
 /// "Se repite" en el editor: una vez, diario, semanal, cada 2 semanas, mensual.
-const REPETIR: [u32; 5] = [0, 1, 7, 14, 30];
+pub(crate) const REPETIR: [u32; 5] = [0, 1, 7, 14, 30];
 const ENTRENO: [&str; 3] = ["lun", "mie", "vie"];
 
 static PRENDIDA: AtomicBool = AtomicBool::new(false);
@@ -43,7 +45,10 @@ struct Panel {
     panel: PanelAgenda,
     ruta: PathBuf,
     mons: Vec<Monitor>,
-    borde: f32,
+    med: Medidas,
+    /// Lo abrio el mouse desde el rincon: si se va sin tocarlo, se cierra. Cuantas miradas lleva afuera
+    con_mouse: Cell<bool>,
+    afuera: Cell<u32>,
     /// Lo ultimo que se leyo, y cuando cambio el archivo esa vez
     agenda: RefCell<Agenda>,
     visto: Cell<Option<SystemTime>>,
@@ -68,11 +73,56 @@ pub fn alternar() {
         return a.cerrar();
     }
     let i = monitores::cual(&a.mons, monitores::mouse());
-    a.abrir(a.mons[i.unwrap_or(0)]);
+    a.abrir(a.mons[i.unwrap_or(0)], false);
+}
+
+/// El mouse llego al rincon de ese monitor: la abre sin sacarle el teclado a nadie.
+pub fn asomar(i: usize) {
+    let Some(a) = LA_AGENDA.with_borrow(|a| a.clone()) else {
+        return;
+    };
+    if !a.panel.get_abierto() {
+        a.abrir(a.mons.get(i).copied().unwrap_or(a.mons[0]), true);
+    }
+}
+
+/// Lo escrito en el editor de una tarea (titulo, fecha y hora a mano), ya entendido. `repetir` es la pastilla
+/// elegida (-1 = ninguna: queda como estaba).
+pub(crate) fn cambios_de(
+    (titulo, fecha, hora): (&str, &str, &str),
+    proyecto: &str,
+    repetir: i32,
+    esperando: bool,
+    hoy: &str,
+) -> Result<Cambios, String> {
+    let titulo = titulo.trim();
+    if titulo.is_empty() {
+        return Err("Falta qué hay que hacer.".into());
+    }
+    Ok(Cambios {
+        titulo: Some(titulo.to_string()),
+        proyecto: Some(proyecto.to_string()),
+        fecha: Some(agenda::entender_fecha(fecha, hoy)?),
+        hora: Some(agenda::entender_hora(hora)?),
+        esperando: Some(esperando),
+        repetir: REPETIR.get(repetir as usize).copied(),
+        en_curso: None,
+    })
+}
+
+/// La abre en ese monitor, con el teclado, para cambiar esa tarea (desde el Inicio).
+pub fn editar_en(i: usize, id: &str) {
+    let Some(a) = LA_AGENDA.with_borrow(|a| a.clone()) else {
+        return;
+    };
+    if !a.panel.get_abierto() {
+        a.abrir(a.mons.get(i).copied().unwrap_or(a.mons[0]), false);
+    }
+    a.editar(id);
 }
 
 /// La fecha de hoy en esta PC, como "2026-12-21".
-fn hoy() -> String {
+pub(crate) fn hoy() -> String {
     // SAFETY: GetLocalTime solo escribe la estructura que se le pasa.
     let t = unsafe {
         let mut t: SYSTEMTIME = std::mem::zeroed();
@@ -83,14 +133,14 @@ fn hoy() -> String {
 }
 
 /// "#3F8A4A" -> color. Lo que no se entiende queda gris.
-fn color(s: &str) -> slint::Color {
+pub(crate) fn color(s: &str) -> slint::Color {
     let n = u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0x9f8c8d);
     let [_, r, g, b] = n.to_be_bytes();
     slint::Color::from_rgb_u8(r, g, b)
 }
 
 /// "28/12/2026": con el año, asi guardar sin tocar no la manda al año que viene.
-fn para_escribir(f: &str) -> String {
+pub(crate) fn para_escribir(f: &str) -> String {
     let mut p = f.split('-');
     match (p.next(), p.next(), p.next()) {
         (Some(a), Some(m), Some(d)) => format!("{d}/{m}/{a}"),
@@ -98,7 +148,7 @@ fn para_escribir(f: &str) -> String {
     }
 }
 
-fn arriba(hoy: &str, a: &Agenda) -> (String, String, [bool; 3], i32) {
+pub(crate) fn arriba(hoy: &str, a: &Agenda) -> (String, String, [bool; 3], i32) {
     const DIAS: [&str; 7] = [
         "Lunes",
         "Martes",
@@ -146,7 +196,7 @@ fn arriba(hoy: &str, a: &Agenda) -> (String, String, [bool; 3], i32) {
     )
 }
 
-fn fila(a: &Agenda, t: &Tarea, seccion: i32, hoy: &str) -> FilaAgenda {
+pub(crate) fn fila(a: &Agenda, t: &Tarea, seccion: i32, hoy: &str) -> FilaAgenda {
     let p = a.proyectos.iter().find(|p| p.id == t.proyecto);
     let tono = match t.fecha.as_deref() {
         Some(f) if f == hoy => 1,
@@ -331,22 +381,16 @@ impl Panel {
     fn guardar(&self) {
         let p = &self.panel;
         let hoy = hoy();
-        let leido = (agenda::entender_fecha(&p.get_e_fecha(), &hoy))
-            .and_then(|f| Ok((f, agenda::entender_hora(&p.get_e_hora())?)));
-        let titulo = p.get_e_titulo().trim().to_string();
-        let (fecha, hora) = match leido {
-            _ if titulo.is_empty() => return p.set_e_error("Falta qué hay que hacer.".into()),
+        let c = cambios_de(
+            (&p.get_e_titulo(), &p.get_e_fecha(), &p.get_e_hora()),
+            &p.get_e_proyecto(),
+            p.get_e_repetir(),
+            p.get_e_esperando(),
+            &hoy,
+        );
+        let c = match c {
+            Ok(c) => c,
             Err(e) => return p.set_e_error(e.into()),
-            Ok(x) => x,
-        };
-        let c = Cambios {
-            titulo: Some(titulo),
-            proyecto: Some(p.get_e_proyecto().into()),
-            fecha: Some(fecha),
-            hora: Some(hora),
-            esperando: Some(p.get_e_esperando()),
-            repetir: REPETIR.get(p.get_e_repetir() as usize).copied(),
-            en_curso: None,
         };
         let id = p.get_editando().to_string();
         let hoy = &hoy;
@@ -360,15 +404,17 @@ impl Panel {
         }
     }
 
-    fn abrir(self: &Rc<Self>, m: Monitor) {
-        let (p, k) = (&self.panel, m.escala);
-        let alto = ((m.alto as f32 / k) - 2.0 * self.borde - 60.0).min(ALTO_MAXIMO);
-        let w = p.window();
-        crate::tamano::medir(w, ANCHO, alto);
-        w.set_position(slint::PhysicalPosition::new(
-            m.x + m.ancho - ((self.borde + ANCHO) * k).round() as i32,
-            m.y + ((m.alto as f32 - alto * k) / 2.0) as i32,
-        ));
+    fn abrir(self: &Rc<Self>, m: Monitor, con_mouse: bool) {
+        let (p, med, s) = (&self.panel, &self.med, Sitio::ArribaDerecha);
+        p.set_lado(s.lado() as i32);
+        p.set_esquina(s.esquina());
+        let hueco = m.alto as f32 / m.escala - med.arriba() - med.pie();
+        let alto = (hueco - med.cajones - 40.0).min(ALTO_MAXIMO);
+        let t = s.con_curvas((ANCHO, alto), med.cajones);
+        crate::tamano::medir(p.window(), t.0, t.1);
+        p.window().set_position(s.donde(&m, med, t));
+        self.con_mouse.set(con_mouse);
+        self.afuera.set(0);
         self.cierre.stop();
         self.tuvo.set(false);
         self.todo.set(false);
@@ -377,8 +423,10 @@ impl Panel {
         self.repasar(true);
         monitores::mostrar(TITULO, true);
         self.antes.set(unsafe { GetForegroundWindow() } as isize);
-        self.teclado();
-        p.invoke_enfocar();
+        if !con_mouse {
+            self.teclado();
+            p.invoke_enfocar();
+        }
         p.set_abierto(true);
         let yo = self.clone();
         let ms = Duration::from_millis(80);
@@ -393,7 +441,9 @@ impl Panel {
         });
     }
 
+    /// Toma el teclado para escribir. Desde ahi ya no se cierra porque el mouse se vaya.
     fn teclado(&self) {
+        self.con_mouse.set(false);
         unsafe { SetForegroundWindow(monitores::ventana(TITULO) as HWND) };
     }
 
@@ -402,6 +452,7 @@ impl Panel {
         let activa = unsafe { GetForegroundWindow() } as isize;
         if activa == monitores::ventana(TITULO) {
             self.tuvo.set(true);
+            self.con_mouse.set(false);
             return;
         }
         let clic = unsafe { GetAsyncKeyState(VK_LBUTTON as i32) } < 0;
@@ -410,7 +461,11 @@ impl Panel {
         let (o, t) = (w.position(), w.size());
         let afuera =
             !(o.x..o.x + t.width as i32).contains(&x) || !(o.y..o.y + t.height as i32).contains(&y);
-        if self.tuvo.get() || (clic && afuera) {
+        // Abierta con el mouse y sin tocar: se va medio segundo despues de que el mouse sale
+        let vueltas = if afuera { self.afuera.get() + 1 } else { 0 };
+        self.afuera.set(vueltas);
+        let se_fue = self.con_mouse.get() && vueltas > 6;
+        if self.tuvo.get() || (clic && afuera) || se_fue {
             self.cerrar();
         }
     }
@@ -435,7 +490,9 @@ pub fn armar(
     mons: &[Monitor],
     cfg: &Config,
 ) -> Result<slint::Weak<PanelAgenda>, slint::PlatformError> {
-    let ruta = agenda::ruta(&config::carpeta());
+    let Some(ruta) = agenda::carpeta_personal().map(|c| agenda::ruta(&c)) else {
+        return Ok(slint::Weak::default());
+    };
     if !ruta.is_file() {
         return Ok(slint::Weak::default());
     }
@@ -449,7 +506,9 @@ pub fn armar(
         panel,
         ruta,
         mons: mons.to_vec(),
-        borde: cfg.medidas.borde,
+        med: cfg.medidas,
+        con_mouse: Cell::new(false),
+        afuera: Cell::new(0),
         agenda: RefCell::new(Agenda::default()),
         visto: Cell::new(None),
         todo: Cell::new(false),
@@ -546,7 +605,7 @@ mod tests {
                 p.set_abierto(true);
                 let w = p.window();
                 w.set_position(slint::PhysicalPosition::new(-30000, -30000));
-                w.set_size(slint::LogicalSize::new(ANCHO, 900.0));
+                w.set_size(slint::LogicalSize::new(ANCHO + 25.0, 900.0));
                 p.show().unwrap();
                 p
             })

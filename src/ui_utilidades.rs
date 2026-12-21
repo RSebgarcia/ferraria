@@ -126,6 +126,23 @@ pub fn boton_apretado() -> bool {
         .any(|b| unsafe { GetAsyncKeyState(b.into()) } < 0)
 }
 
+/// Arranca o frena el pomodoro desde otro lado (el Inicio de la agenda, CAE-90).
+pub fn alternar_pomodoro() {
+    let Some(u) = utilidades() else { return };
+    let mut p = u.pomodoro.get();
+    p.alternar(ahora());
+    u.cambiar_pomodoro(p);
+}
+
+/// Como va el pomodoro: si anda, si es la pausa y cuanto le queda ("24:13").
+pub fn como_va_pomodoro() -> (bool, bool, String) {
+    let Some(u) = utilidades() else {
+        return (false, false, String::new());
+    };
+    let p = u.pomodoro.get();
+    (p.anda(), p.pausa, pomodoro::reloj(p.resta(ahora())))
+}
+
 /// El portapapeles de Windows le contesta solo a quien tiene el teclado (CAE-103). Hay que devolverlo enseguida.
 pub fn pedir_teclado() {
     let Some(u) = utilidades() else { return };

@@ -1,8 +1,8 @@
 //! El conector de Claude para la agenda (CAE-90): un servidor MCP que habla por la entrada y la salida estandar.
 //! Claude lo arranca solo cuando lo necesita; no tiene ventana ni queda andando de mas.
 //!
-//! Lee y cambia el mismo ferraria-agenda.json que Ferraria, con el mismo candado. La carpeta sale de
-//! `--carpeta <ruta>`; si no se la da, se busca ferraria.toml al lado del programa y en las carpetas de arriba.
+//! Lee y cambia el mismo ferraria-agenda.json que Ferraria, con el mismo candado: el de Documentos\Ferraria, o el
+//! de la carpeta que se le de con `--carpeta <ruta>` (para probar).
 
 #[path = "../agenda.rs"]
 mod agenda;
@@ -48,12 +48,7 @@ fn carpeta() -> PathBuf {
             }
         }
     }
-    let exe = std::env::current_exe().unwrap_or_default();
-    exe.ancestors()
-        .skip(1)
-        .find(|c| c.join("ferraria.toml").exists())
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
+    agenda::carpeta_personal().unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
 }
 
 /// La fecha de hoy en esta PC.

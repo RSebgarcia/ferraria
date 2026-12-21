@@ -1,0 +1,472 @@
+// El Inicio de la agenda (CAE-90): widgets sobre el escritorio del segundo monitor, detras de las ventanas, como el
+// Inicio de la "Mesa de trabajo". Hoy, el mes, las notas, el entreno y el foco, y abajo el boton que abre la agenda
+// entera. Va arriba del reloj de escritorio, con su mismo ancho. Las medidas estan tambien en src/ui_inicio.rs.
+import { TintaMini } from "panel-mini.slint";
+import { Simbolo, Linea } from "panel-tablero.slint";
+import { FilaAgenda, Pildora, Campo, TareaAgenda } from "panel-agenda.slint";
+
+// Una casilla del mes. puntos: cuantas cosas tiene (hasta 3)
+export struct DiaInicio { numero: int, fecha: string, del-mes: bool, hoy: bool, puntos: int }
+export struct NotaInicio { id: string, texto: string }
+
+component Tarjeta inherits Rectangle {
+    in property <string> titulo;
+    in property <string> detalle;
+    border-radius: 24px;
+    background: TintaMini.superficie.transparentize(0.08);
+    clip: true;
+    if titulo != "": HorizontalLayout {
+        x: 20px;
+        y: 14px;
+        width: parent.width - 40px;
+        height: 28px;
+        spacing: 10px;
+        Text {
+            text: titulo;
+            font-family: "Rubik";
+            font-size: 17px;
+            font-weight: 600;
+            color: TintaMini.texto;
+            vertical-alignment: center;
+        }
+        Text {
+            text: detalle;
+            font-size: 12.5px;
+            color: TintaMini.texto-suave;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+    @children
+}
+
+component Flecha inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    callback clic();
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    background: TintaMini.texto.transparentize(toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
+    Simbolo {
+        text: icono;
+        font-size: 20px;
+        color: TintaMini.texto-suave;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: nombre;
+        clicked => { root.clic(); }
+    }
+}
+
+export component PanelInicio inherits Window {
+    in property <bool> prendido;
+    // Hoy
+    in property <[FilaAgenda]> hoy;
+    in property <string> hoy-detalle;
+    // El entreno de la semana y el foco (el pomodoro de las utilidades)
+    in property <[bool]> entreno: [false, false, false];
+    in property <int> entreno-hoy: -1;
+    in property <string> entreno-detalle;
+    in property <bool> foco-anda;
+    in property <bool> foco-pausa;
+    in property <string> foco-reloj;
+    // El mes
+    in property <string> mes;
+    in property <[DiaInicio]> dias;
+    in-out property <string> dia-elegido;
+    in property <string> dia-titulo;
+    in property <[FilaAgenda]> dia-filas;
+    // Las notas, la mas nueva primero
+    in property <[NotaInicio]> notas;
+    in-out property <string> nota-por-borrar;
+    callback tildar(string);
+    callback editar(string);
+    callback borrar(string);
+    callback entrenar(int);
+    callback foco();
+    callback mover-mes(int);
+    callback elegir-dia(string);
+    callback anotar-nota(string);
+    callback borrar-nota(string);
+    callback abrir-agenda();
+    callback teclado();
+    in-out property <string> por-borrar;
+
+    title: "ferraria-inicio";
+    default-font-family: "Google Sans Flex";
+    no-frame: true;
+    background: transparent;
+
+    Timer {
+        interval: 4s;
+        running: root.por-borrar != "" || root.nota-por-borrar != "";
+        triggered => {
+            root.por-borrar = "";
+            root.nota-por-borrar = "";
+        }
+    }
+
+    todo := Rectangle {
+        opacity: root.prendido ? 1 : 0;
+        animate opacity { duration: 400ms; }
+
+        // A la izquierda: hoy, y abajo el entreno y el foco
+        Tarjeta {
+            x: 0px;
+            y: 0px;
+            width: (parent.width - 12px) / 2;
+            height: parent.height - 12px - 56px - 12px - 128px;
+            titulo: "Hoy";
+            detalle: root.hoy-detalle;
+            if root.hoy.length == 0: Text {
+                x: 20px;
+                y: 52px;
+                width: parent.width - 40px;
+                height: parent.height - 70px;
+                text: "Nada para hoy. Disfrutá 🙂";
+                font-size: 13.5px;
+                color: TintaMini.texto-suave;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            Flickable {
+                x: 8px;
+                y: 50px;
+                width: parent.width - 16px;
+                height: parent.height - 58px;
+                content-width: self.width;
+                content-height: max(self.height, lista-hoy.preferred-height);
+                lista-hoy := VerticalLayout {
+                    width: parent.width;
+                    alignment: start;
+                    for f in root.hoy: TareaAgenda {
+                        f: f;
+                        confirmando: root.por-borrar == f.id;
+                        tildar => { root.tildar(f.id); }
+                        editar => { root.editar(f.id); }
+                        quiere-borrar => { root.por-borrar = f.id; }
+                        borrar => {
+                            root.por-borrar = "";
+                            root.borrar(f.id);
+                        }
+                    }
+                }
+            }
+        }
+
+        Tarjeta {
+            x: 0px;
+            y: parent.height - 56px - 12px - self.height;
+            width: (parent.width - 12px) / 2;
+            height: 128px;
+            titulo: "Entreno";
+            detalle: root.entreno-detalle;
+            HorizontalLayout {
+                x: 20px;
+                y: 50px;
+                width: parent.width - 40px;
+                height: 30px;
+                spacing: 6px;
+                alignment: start;
+                for n[i] in ["Lun", "Mié", "Vie"]: Pildora {
+                    texto: n;
+                    icono: root.entreno[i] ? "\u{e5ca}" : "";
+                    prendido: root.entreno[i];
+                    marcada: root.entreno-hoy == i;
+                    clic => { root.entrenar(i); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Pildora {
+                    texto: root.foco-anda ? (root.foco-pausa ? "Pausa · " : "Foco · ") + root.foco-reloj : "Bloque de foco";
+                    icono: root.foco-anda ? "\u{e034}" : "\u{e425}";
+                    prendido: root.foco-anda;
+                    clic => { root.foco(); }
+                }
+            }
+            Text {
+                x: 20px;
+                y: 88px;
+                width: parent.width - 40px;
+                text: root.foco-anda ? "Clic en el reloj para frenarlo" : "Lunes, miércoles y viernes. El foco usa el pomodoro de Ferraria";
+                font-size: 11.5px;
+                color: TintaMini.contorno;
+                overflow: elide;
+            }
+        }
+
+        // A la derecha: el mes y las notas
+        mes := Tarjeta {
+            x: parent.width - self.width;
+            y: 0px;
+            width: (parent.width - 12px) / 2;
+            height: 400px;
+            titulo: root.mes;
+            Flecha {
+                x: parent.width - 80px;
+                y: 13px;
+                icono: "\u{e5cb}";
+                nombre: "Mes anterior";
+                clic => { root.mover-mes(-1); }
+            }
+            Flecha {
+                x: parent.width - 46px;
+                y: 13px;
+                icono: "\u{e5cc}";
+                nombre: "Mes siguiente";
+                clic => { root.mover-mes(1); }
+            }
+            for n[i] in ["L", "M", "M", "J", "V", "S", "D"]: Text {
+                x: 14px + i * (parent.width - 28px) / 7;
+                y: 50px;
+                width: (parent.width - 28px) / 7;
+                height: 18px;
+                text: n;
+                font-size: 11.5px;
+                font-weight: 600;
+                color: TintaMini.contorno;
+                horizontal-alignment: center;
+            }
+            for d[i] in root.dias: Rectangle {
+                x: 14px + Math.mod(i, 7) * (parent.width - 28px) / 7;
+                y: 72px + Math.floor(i / 7) * 34px;
+                width: (parent.width - 28px) / 7;
+                height: 34px;
+                Rectangle {
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 15px;
+                    background: d.hoy ? TintaMini.primario : root.dia-elegido == d.fecha ? TintaMini.realce : toque.has-hover ? TintaMini.contenedor-alto : transparent;
+                }
+                Text {
+                    y: 6px;
+                    height: 16px;
+                    text: d.numero;
+                    font-size: 13px;
+                    font-weight: d.hoy ? 700 : 400;
+                    color: d.hoy ? TintaMini.sobre-primario : !d.del-mes ? TintaMini.contorno.transparentize(0.4) : TintaMini.texto;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    y: 23px;
+                    height: 4px;
+                    alignment: center;
+                    spacing: 2px;
+                    for p in d.puntos: Rectangle {
+                        width: 4px;
+                        border-radius: 2px;
+                        background: d.hoy ? TintaMini.sobre-primario : TintaMini.terciario;
+                    }
+                }
+                toque := TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: d.fecha;
+                    clicked => { root.elegir-dia(d.fecha); }
+                }
+            }
+            // Lo del dia elegido
+            Rectangle {
+                x: 14px;
+                y: 72px + 6 * 34px + 8px;
+                width: parent.width - 28px;
+                height: 1px;
+                background: TintaMini.contorno.transparentize(0.7);
+            }
+            Text {
+                x: 20px;
+                y: 72px + 6 * 34px + 16px;
+                width: parent.width - 40px;
+                height: 18px;
+                text: root.dia-titulo;
+                font-size: 12px;
+                font-weight: 700;
+                letter-spacing: 1px;
+                color: TintaMini.primario;
+            }
+            Flickable {
+                x: 14px;
+                y: 72px + 6 * 34px + 38px;
+                width: parent.width - 28px;
+                height: parent.height - self.y - 10px;
+                content-width: self.width;
+                content-height: max(self.height, del-dia.preferred-height);
+                del-dia := VerticalLayout {
+                    width: parent.width;
+                    alignment: start;
+                    if root.dia-filas.length == 0: Text {
+                        x: 6px;
+                        text: "Nada anotado.";
+                        font-size: 12.5px;
+                        color: TintaMini.texto-suave;
+                    }
+                    for f in root.dia-filas: HorizontalLayout {
+                        height: 24px;
+                        spacing: 8px;
+                        padding-left: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 2px;
+                                background: f.proyecto != "" ? f.color : TintaMini.contorno;
+                            }
+                        }
+                        Text {
+                            text: f.titulo;
+                            font-size: 12.5px;
+                            color: f.tono == 2 ? TintaMini.contorno : TintaMini.texto;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        Text {
+                            text: f.fecha;
+                            font-size: 11.5px;
+                            color: TintaMini.texto-suave;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Las notas: una nota adhesiva
+        Rectangle {
+            x: parent.width - self.width;
+            y: mes.height + 12px;
+            width: (parent.width - 12px) / 2;
+            height: parent.height - self.y - 56px - 12px;
+            border-radius: 24px;
+            background: TintaMini.contenedor-terciario;
+            clip: true;
+            Text {
+                x: 20px;
+                y: 14px;
+                height: 28px;
+                text: "Notas";
+                font-family: "Rubik";
+                font-size: 17px;
+                font-weight: 600;
+                color: TintaMini.terciario;
+                vertical-alignment: center;
+            }
+            nueva := Campo {
+                x: 14px;
+                y: 48px;
+                width: parent.width - 28px;
+                pista: "Anotá lo que se te cruce (Enter guarda)";
+                nombre: "Nota nueva";
+                aceptar => {
+                    if (self.texto != "") {
+                        root.anotar-nota(self.texto);
+                        self.texto = "";
+                    }
+                }
+                escapar => { self.texto = ""; }
+                teclado => { root.teclado(); }
+            }
+            Flickable {
+                x: 14px;
+                y: 98px;
+                width: parent.width - 28px;
+                height: parent.height - self.y - 10px;
+                content-width: self.width;
+                content-height: max(self.height, las-notas.preferred-height);
+                las-notas := VerticalLayout {
+                    width: parent.width;
+                    alignment: start;
+                    spacing: 2px;
+                    for n in root.notas: Rectangle {
+                        height: texto.preferred-height + 14px;
+                        border-radius: 12px;
+                        background: TintaMini.texto.transparentize(encima.has-hover || quitar.has-hover ? 0.94 : 1);
+                        encima := TouchArea { }
+                        texto := Text {
+                            x: 8px;
+                            y: 7px;
+                            width: parent.width - 16px - 30px;
+                            height: self.preferred-height;
+                            text: n.texto;
+                            font-size: 13px;
+                            color: TintaMini.texto;
+                            wrap: word-wrap;
+                        }
+                        if root.nota-por-borrar == n.id: Pildora {
+                            x: parent.width - self.width - 4px;
+                            y: 4px;
+                            texto: "¿Borrar?";
+                            peligro: true;
+                            clic => {
+                                root.nota-por-borrar = "";
+                                root.borrar-nota(n.id);
+                            }
+                        }
+                        Simbolo {
+                            x: parent.width - 32px;
+                            y: 4px;
+                            width: 28px;
+                            height: 28px;
+                            visible: (encima.has-hover || quitar.has-hover) && root.nota-por-borrar != n.id;
+                            text: "\u{e5cd}";
+                            font-size: 16px;
+                            color: quitar.has-hover ? TintaMini.error : TintaMini.texto-suave;
+                        }
+                        quitar := TouchArea {
+                            x: parent.width - 32px;
+                            y: 4px;
+                            width: 28px;
+                            height: 28px;
+                            enabled: root.nota-por-borrar != n.id;
+                            mouse-cursor: pointer;
+                            accessible-role: button;
+                            accessible-label: "Borrar la nota";
+                            clicked => { root.nota-por-borrar = n.id; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Abajo: la agenda entera
+        Rectangle {
+            x: parent.width - self.width;
+            y: parent.height - 56px;
+            width: boton.preferred-width + 40px;
+            height: 56px;
+            border-radius: 28px;
+            background: TintaMini.primario;
+            accessible-role: button;
+            accessible-label: "Abrir la agenda";
+            Rectangle {
+                border-radius: parent.border-radius;
+                background: TintaMini.texto.transparentize(abrir.pressed ? 0.8 : abrir.has-hover ? 0.88 : 1);
+            }
+            boton := HorizontalLayout {
+                alignment: center;
+                spacing: 10px;
+                Simbolo {
+                    text: "\u{e8f1}";
+                    font-size: 22px;
+                    color: TintaMini.sobre-primario;
+                }
+                Text {
+                    text: "Abrir agenda";
+                    font-family: "Rubik";
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: TintaMini.sobre-primario;
+                    vertical-alignment: center;
+                }
+            }
+            abrir := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.abrir-agenda(); }
+            }
+        }
+    }
+}
