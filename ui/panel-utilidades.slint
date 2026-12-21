@@ -3,8 +3,8 @@
 import { Cajon } from "cajon.slint";
 import { Toque } from "ayuda.slint";
 import { TintaMini } from "panel-mini.slint";
-import { Forma, Formas } from "formas.slint";
-import { Simbolo, Linea, Destacada, SitioWidget } from "panel-tablero.slint";
+import { Simbolo, Linea, SitioWidget } from "panel-tablero.slint";
+import { CabeceraUtilidades, DatoCabecera } from "cabecera-utilidades.slint";
 import { TarjetaPendientes, PendienteFila } from "tarjeta-pendientes.slint";
 import { TarjetaCopiado, CopiadoFila } from "tarjeta-copiado.slint";
 
@@ -39,32 +39,6 @@ component Encabezado inherits Rectangle {
         text: titulo;
         font-size: 14px;
         font-weight: 600;
-    }
-}
-
-export component Chip inherits Rectangle {
-    in property <string> icono;
-    in property <string> texto;
-    width: fila.preferred-width;
-    height: 28px;
-    border-radius: 14px;
-    background: TintaMini.superficie.transparentize(0.45);
-    fila := HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 11px;
-        spacing: 6px;
-        Simbolo {
-            text: icono;
-            font-size: 16px;
-            color: TintaMini.primario;
-        }
-        Text {
-            text: texto;
-            font-size: 12px;
-            font-weight: 500;
-            color: TintaMini.texto;
-            vertical-alignment: center;
-        }
     }
 }
 
@@ -285,7 +259,20 @@ export component PanelUtilidades inherits Window {
     // De donde sale (CAE-142): ver Cajon
     in property <int> lado: 3;
     in property <int> esquina: 1;
+    // El encabezado (CAE-145): 0 alto, 1 bajo, 2 sin
+    in property <int> cabecera;
     in property <string> fecha: "Thursday, December 10";
+    in property <string> fecha-corta: "Thu, Dec 10";
+    in property <string> detalle;
+    in property <string> cabecera-icono: "\u{e1bd}";
+    in property <[DatoCabecera]> datos;
+    in property <bool> rapidos;
+    in property <float> dia: -1;
+    // 0 bloquear, 1 la pantalla de inactividad, 2 los ajustes
+    callback rapido(int);
+    // El nombre de Shortcuts y de Screen capture. Sin el, los botones suben a su lugar
+    in property <bool> titulos: true;
+    property <length> sube: titulos ? 0px : 42px;
     // Donde va cada tarjeta (CAE-96): atajos, despierta, timer, capturas, pendientes, copiado
     in property <[SitioWidget]> lugares;
     // Con muchas, van en dos columnas
@@ -376,76 +363,33 @@ export component PanelUtilidades inherits Window {
             radio: root.radio;
             superficie: TintaMini.superficie;
 
-            Destacada {
+            if root.cabecera != 2: CabeceraUtilidades {
                 x: 16px;
                 y: 16px;
                 width: root.ancho - 32px;
-                height: 110px;
-                border-radius: 24px;
-                background: TintaMini.contenedor-alto;
-                r1: 240px;
-                r2: 190px;
-                adorno: Formas.flor;
-                adorno-lado: 220px;
-                adorno-x: self.width - 160px;
-                adorno-y: -70px;
-                Forma {
-                    x: 16px;
-                    y: 23px;
-                    width: 64px;
-                    height: 64px;
-                    forma: Formas.estallido;
-                    tinta: TintaMini.primario;
-                    Simbolo {
-                        text: "\u{e1bd}";
-                        font-size: 30px;
-                        lleno: true;
-                        color: TintaMini.sobre-primario;
-                    }
-                }
-                Linea {
-                    x: 94px;
-                    y: 14px;
-                    width: 258px;
-                    height: 24px;
-                    text: "Utilities";
-                    font-size: 18px;
-                    font-weight: 500;
-                }
-                Linea {
-                    x: 94px;
-                    y: 40px;
-                    width: 258px;
-                    height: 18px;
-                    text: root.fecha;
-                    font-size: 12.5px;
-                    color: TintaMini.texto-suave;
-                }
-                sueno := Chip {
-                    x: 94px;
-                    y: 66px;
-                    icono: root.despierta ? "\u{efef}" : "\u{e1f9}";
-                    texto: root.despierta ? "Always awake" : "Sleep allowed";
-                }
-                if root.pomodoro-anda: Chip {
-                    x: sueno.x + sueno.width + 6px;
-                    y: 66px;
-                    icono: "\u{e425}";
-                    texto: root.pomodoro-parte + " · " + root.pomodoro-reloj;
-                }
+                baja: root.cabecera == 1;
+                fecha: root.fecha;
+                fecha-corta: root.fecha-corta;
+                detalle: root.pomodoro-anda ? root.pomodoro-parte + " · " + root.pomodoro-reloj : root.detalle;
+                icono: root.cabecera-icono;
+                datos: root.datos;
+                rapidos: root.rapidos;
+                dia: root.dia;
+                rapido(i) => { root.rapido(i); }
             }
 
             if root.lugares[0].ve: Tarjeta {
                 x: root.lugares[0].x;
                 y: root.lugares[0].y;
-                height: 124px;
-                Encabezado {
+                height: root.lugares[0].alto;
+                if root.titulos: Encabezado {
                     icono: "\u{ea0b}";
                     titulo: "Shortcuts";
                 }
                 // Lo que la PC no tiene le deja el lugar a otra cosa
                 if !root.hay-wifi: Interruptor {
                     x: 16px;
+                    y: 56px - root.sube;
                     icono: "\u{e3b8}";
                     nombre: "Color picker";
                     animar: root.animar;
@@ -455,6 +399,7 @@ export component PanelUtilidades inherits Window {
                 }
                 if root.hay-wifi: Interruptor {
                     x: 16px;
+                    y: 56px - root.sube;
                     icono: "\u{e63e}";
                     nombre: "Wi-Fi";
                     prendido: root.wifi;
@@ -465,6 +410,7 @@ export component PanelUtilidades inherits Window {
                 }
                 if !root.hay-bluetooth: Interruptor {
                     x: 87px;
+                    y: 56px - root.sube;
                     icono: "\u{e7f8}";
                     nombre: "Do not disturb";
                     prendido: root.no-molestar;
@@ -475,6 +421,7 @@ export component PanelUtilidades inherits Window {
                 }
                 if root.hay-bluetooth: Interruptor {
                     x: 87px;
+                    y: 56px - root.sube;
                     icono: "\u{e1a7}";
                     nombre: "Bluetooth";
                     prendido: root.bluetooth;
@@ -485,6 +432,7 @@ export component PanelUtilidades inherits Window {
                 }
                 Interruptor {
                     x: 158px;
+                    y: 56px - root.sube;
                     icono: root.mic || !root.hay-mic ? "\u{e029}" : "\u{e02b}";
                     nombre: "Microphone";
                     prendido: root.mic;
@@ -496,6 +444,7 @@ export component PanelUtilidades inherits Window {
                 }
                 Interruptor {
                     x: 229px;
+                    y: 56px - root.sube;
                     icono: "\u{e6ec}";
                     nombre: "Game mode";
                     prendido: root.juego;
@@ -506,6 +455,7 @@ export component PanelUtilidades inherits Window {
                 }
                 Interruptor {
                     x: 300px;
+                    y: 56px - root.sube;
                     icono: "\u{e8b8}";
                     nombre: "Windows Settings";
                     animar: root.animar;
@@ -666,12 +616,12 @@ export component PanelUtilidades inherits Window {
             if root.lugares[3].ve: Tarjeta {
                 x: root.lugares[3].x;
                 y: root.lugares[3].y;
-                height: 142px;
-                Encabezado {
+                height: root.lugares[3].alto;
+                if root.titulos: Encabezado {
                     icono: "\u{f7d2}";
                     titulo: root.mas-capturas ? "More captures" : "Screen capture";
                 }
-                if root.hay-sharex: Paso {
+                if root.hay-sharex && root.titulos: Paso {
                     x: 322px;
                     y: 14px;
                     icono: root.mas-capturas ? "\u{e5c4}" : "\u{e5d3}";
@@ -691,9 +641,10 @@ export component PanelUtilidades inherits Window {
                     { id: 1, icono: "\u{f679}", nombre: "Record", ayuda: "Record the screen as a video" },
                     { id: 2, icono: "\u{e413}", nombre: "Captures", ayuda: "Open the folder with your captures" },
                 ]: Accion {
-                    x: 16px + i * 86px;
-                    y: 56px;
-                    width: 78px;
+                    property <length> cada: root.hay-sharex && !root.titulos ? 77px : 86px;
+                    x: 16px + i * cada;
+                    y: 56px - root.sube;
+                    width: cada - 8px;
                     icono: c.icono;
                     nombre: c.nombre;
                     ayuda: c.ayuda;
@@ -701,6 +652,28 @@ export component PanelUtilidades inherits Window {
                     animar: root.animar;
                     clic => {
                         root.captura(c.id);
+                    }
+                }
+                if root.hay-sharex && !root.titulos: Rectangle {
+                    x: 324px;
+                    y: 14px;
+                    width: 28px;
+                    height: 70px;
+                    border-radius: 14px;
+                    background: tira.has-hover ? TintaMini.realce : TintaMini.contenedor-alto;
+                    Simbolo {
+                        text: root.mas-capturas ? "\u{e5cb}" : "\u{e5cc}";
+                        font-size: 20px;
+                        color: TintaMini.primario;
+                    }
+                    tira := Toque {
+                        ayuda: root.mas-capturas ? "Back" : "More captures";
+                        mouse-cursor: pointer;
+                        accessible-role: button;
+                        accessible-label: root.mas-capturas ? "Back" : "More captures";
+                        clicked => {
+                            root.mas-capturas = !root.mas-capturas;
+                        }
                     }
                 }
             }

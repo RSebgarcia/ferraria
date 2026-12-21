@@ -576,7 +576,11 @@ export component PanelLanzador inherits Window {
 
     // Desde arriba va dado vuelta: lo escrito queda contra el borde y la lista crece para abajo (CAE-142)
     property <bool> de-arriba: lado == 1;
-    property <length> lista-y: de-arriba ? 76px : 118px;
+    // El encabezado (CAE-145): 0 entero, 1 solo las apps fijadas, 2 sin. Lo que ocupa, con su aire; src/ui_lanzador.rs
+    // cuenta lo mismo
+    in property <int> cabecera;
+    property <length> tapa: [104px, 60px, 0px][cabecera];
+    property <length> lista-y: de-arriba ? 76px : 14px + tapa;
     property <bool> con-fondos: modo == 2;
     property <int> cuantos: con-fondos ? fondos.length : filas.length;
     property <length> alto-lista: con-fondos ? 214px : 380px;
@@ -626,7 +630,7 @@ export component PanelLanzador inherits Window {
     background: transparent;
     // A los costados queda lugar para ensancharse parejo (CAE-94, CAE-101)
     width: 640px + 270px + Sitio.curva-x(lado, esquina, radio);
-    height: 574px + Sitio.curva-y(lado, esquina, radio);
+    height: 470px + tapa + Sitio.curva-y(lado, esquina, radio);
 
     // Al achicarse el cajon quedan restos de lo que habia: esto redibuja toda la ventana mientras cambia
     Rectangle {
@@ -644,7 +648,7 @@ export component PanelLanzador inherits Window {
         // Lo escrito no se mueve cuando la lista cambia de alto; desde arriba si, porque queda agarrado del borde
         y: root.lado == 1 ? 0px : parent.height - self.height;
         width: 640px + root.abre + Sitio.curva-x(root.lado, root.esquina, root.radio);
-        height: 194px + root.alto-lista + Sitio.curva-y(root.lado, root.esquina, root.radio);
+        height: 90px + root.tapa + root.alto-lista + Sitio.curva-y(root.lado, root.esquina, root.radio);
         lado: root.lado;
         esquina: root.esquina;
         abierto: root.abierto;
@@ -658,16 +662,19 @@ export component PanelLanzador inherits Window {
             x: 14px;
             y: root.de-arriba ? 88px + root.alto-lista : 14px;
             width: 612px + root.abre;
-            height: 92px;
+            height: root.cabecera == 1 ? 48px : 92px;
+            visible: root.cabecera != 2;
             border-radius: 24px;
-            background: TintaMini.contenedor-alto;
+            background: root.cabecera == 1 ? transparent : TintaMini.contenedor-alto;
+            lisa: root.cabecera == 1;
             r1: 300px;
             r2: 240px;
-            adorno: Formas.estallido;
+            adorno: root.cabecera == 1 ? "" : Formas.estallido;
             adorno-lado: 220px;
             adorno-x: self.width - 160px;
             adorno-y: -70px;
             Forma {
+                visible: root.cabecera == 0;
                 x: 16px;
                 y: 14px;
                 width: 64px;
@@ -699,6 +706,7 @@ export component PanelLanzador inherits Window {
                 }
             }
             Linea {
+                visible: root.cabecera == 0;
                 x: 96px;
                 y: 21px;
                 width: fijadas.x - 108px;
@@ -708,6 +716,7 @@ export component PanelLanzador inherits Window {
                 font-weight: 500;
             }
             Linea {
+                visible: root.cabecera == 0;
                 x: 96px;
                 y: 50px;
                 width: fijadas.x - 108px;
@@ -718,7 +727,7 @@ export component PanelLanzador inherits Window {
             }
             fijadas := Rectangle {
                 property <int> cuantas: root.apps-fijadas.length;
-                property <int> a-la-vista: min(cuantas, 6);
+                property <int> a-la-vista: min(cuantas, root.cabecera == 1 ? 10 : 6);
                 property <int> desde: clamp(root.primera-fijada, 0, cuantas - a-la-vista);
                 function correr(d: int) {
                     if (desde + d >= 0 && desde + d <= cuantas - a-la-vista) {
@@ -739,11 +748,11 @@ export component PanelLanzador inherits Window {
                     return cerca * (1 + Math.cos(min(1, Math.abs((centro - raton) / 70px)) * 180deg)) / 2;
                 }
                 visible: root.con-fijadas;
-                x: parent.width - self.width - (root.con-fijadas ? 16px : 0px);
+                x: root.cabecera == 1 ? (612px - self.width) / 2 : parent.width - self.width - (root.con-fijadas ? 16px : 0px);
                 width: !root.con-fijadas ? 0px : cuantas == 0 ? 186px : a-la-vista * 42px + 6px;
                 height: 48px;
                 border-radius: 18px;
-                background: TintaMini.superficie.transparentize(0.45);
+                background: root.cabecera == 1 ? TintaMini.contenedor : TintaMini.superficie.transparentize(0.45);
                 if root.con-fijadas && fijadas.cuantas == 0: Linea {
                     text: "Star an app to pin it here";
                     font-size: 12px;
@@ -807,7 +816,7 @@ export component PanelLanzador inherits Window {
                 }
                 }
                 // Por donde va
-                if fijadas.cuantas > 6: Rectangle {
+                if fijadas.cuantas > fijadas.a-la-vista: Rectangle {
                     x: (parent.width - self.width) / 2;
                     y: parent.height - 4px;
                     width: 36px;
@@ -816,7 +825,7 @@ export component PanelLanzador inherits Window {
                     background: TintaMini.texto.transparentize(0.85);
                     Rectangle {
                         x: 36px * fijadas.desde / fijadas.cuantas;
-                        width: 36px * 6 / fijadas.cuantas;
+                        width: 36px * fijadas.a-la-vista / fijadas.cuantas;
                         height: 2px;
                         border-radius: 1px;
                         background: TintaMini.primario;
@@ -947,7 +956,7 @@ export component PanelLanzador inherits Window {
 
         Rectangle {
             x: 14px;
-            y: root.de-arriba ? 12px : 130px + root.alto-lista;
+            y: root.de-arriba ? 12px : 26px + root.tapa + root.alto-lista;
             width: 612px + root.abre;
             height: 52px;
             border-radius: 26px;

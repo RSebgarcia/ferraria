@@ -1,0 +1,147 @@
+// El encabezado de las utilidades (CAE-145): alto o bajo, con la fecha y lo que se haya elegido. Los datos los arma
+// src/ui_utilidades.rs, y cuanto ocupa lo dice src/widgets.rs.
+import { Toque } from "ayuda.slint";
+import { TintaMini } from "panel-mini.slint";
+import { Forma, Formas } from "formas.slint";
+import { Simbolo, Linea, Destacada } from "panel-tablero.slint";
+
+// Una pastilla: el clima, el proximo pendiente, lo que suena
+export struct DatoCabecera {
+    icono: string,
+    texto: string,
+}
+
+export component CabeceraUtilidades inherits Rectangle {
+    in property <bool> baja;
+    in property <string> fecha;
+    in property <string> fecha-corta;
+    in property <string> detalle;
+    in property <string> icono: "\u{e1bd}";
+    in property <[DatoCabecera]> datos;
+    // Lock, Idle screen y Settings
+    in property <bool> rapidos;
+    // Cuanto va del dia, de 0 a 1; negativo = sin la linea
+    in property <float> dia: -1;
+    callback rapido(int);
+
+    property <length> aire: 4px;
+    property <length> botones: rapidos ? 3 * 30px + 2 * aire : 0px;
+    property <length> punta: baja ? 23px : 24px;
+    // Lo que les queda a las pastillas, repartido
+    property <length> libre: root.width - titulo.x - (baja ? titulo.preferred-width + 20px : 16px) - (rapidos ? botones + aire : 0px);
+    property <length> cada: (libre - (datos.length - 1) * aire) / max(1, datos.length);
+
+    height: baja ? 46px : 110px;
+
+    if !baja: Destacada {
+        width: 100%;
+        height: 100%;
+        border-radius: 24px;
+        background: TintaMini.contenedor-alto;
+        r1: 240px;
+        r2: 190px;
+        adorno: Formas.estallido;
+        adorno-lado: 220px;
+        adorno-x: self.width - 160px;
+        adorno-y: -70px;
+    }
+    if baja: Rectangle {
+        border-radius: 23px;
+        background: TintaMini.contenedor;
+    }
+    Forma {
+        x: baja ? 9px : 16px;
+        y: baja ? 8px : 23px;
+        width: baja ? 30px : 64px;
+        height: self.width;
+        forma: Formas.estallido;
+        tinta: TintaMini.primario;
+        Simbolo {
+            text: icono;
+            font-size: baja ? 17px : 30px;
+            // El del amanecer no esta entre los llenos
+            lleno: icono != "\u{e1c6}";
+            color: TintaMini.sobre-primario;
+        }
+    }
+    titulo := Linea {
+        x: baja ? 49px : 94px;
+        y: baja ? 0px : detalle == "" ? 24px : 13px;
+        width: baja ? self.preferred-width : root.width - 110px;
+        height: baja ? root.height : 26px;
+        text: baja ? fecha-corta : fecha;
+        font-size: baja ? 14px : 18px;
+        font-weight: baja ? 600 : 500;
+    }
+    if !baja: Linea {
+        x: 94px;
+        y: 39px;
+        width: root.width - 110px;
+        height: 18px;
+        text: detalle;
+        font-size: 12.5px;
+        color: TintaMini.texto-suave;
+    }
+    fila := HorizontalLayout {
+        x: baja ? root.width - self.width - 8px : 94px;
+        y: baja ? 8px : 65px;
+        width: self.preferred-width;
+        height: 30px;
+        spacing: aire;
+        for d in datos: Rectangle {
+            width: min(cada, dato.preferred-width + 41px);
+            border-radius: 15px;
+            background: baja ? TintaMini.contenedor-alto : TintaMini.superficie.transparentize(0.45);
+            Simbolo {
+                x: 9px;
+                width: 17px;
+                text: d.icono;
+                font-size: 16px;
+                color: TintaMini.primario;
+            }
+            dato := Linea {
+                x: 31px;
+                width: parent.width - 41px;
+                text: d.texto;
+                font-size: 12.5px;
+                font-weight: 500;
+            }
+        }
+        if rapidos: HorizontalLayout {
+            spacing: aire;
+            for b[i] in [
+                { icono: "\u{e897}", texto: "Lock" },
+                { icono: "\u{f159}", texto: "Idle screen" },
+                { icono: "\u{e8b8}", texto: "Ferraria settings" },
+            ]: Rectangle {
+                width: 30px;
+                border-radius: 15px;
+                background: toque.has-hover ? TintaMini.primario : baja ? TintaMini.contenedor-alto : TintaMini.superficie.transparentize(0.45);
+                animate background { duration: 150ms; }
+                Simbolo {
+                    text: b.icono;
+                    font-size: 17px;
+                    color: toque.has-hover ? TintaMini.sobre-primario : TintaMini.texto;
+                }
+                toque := Toque {
+                    ayuda: b.texto;
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: b.texto;
+                    clicked => {
+                        root.rapido(i);
+                    }
+                }
+            }
+        }
+    }
+    // El dia que va pasando. Sin las puntas: ahi el borde es redondo y se saldria
+    if dia >= 0: Rectangle {
+        x: punta;
+        y: root.height - 3px;
+        width: (root.width - 2 * punta) * dia;
+        height: 3px;
+        border-radius: 1.5px;
+        background: TintaMini.primario;
+    }
+}

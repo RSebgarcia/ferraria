@@ -13,7 +13,7 @@ use crate::tamano;
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_lanzador::{self, LISTA_ATAJOS, VARIANTES};
 use crate::ui_notas::Pareja;
-use crate::widgets::{self, Widget, DEL_TABLERO, UTILES};
+use crate::widgets::{self, Forma, Widget, DEL_TABLERO, UTILES};
 use crate::{
     actualizar, avisos, campanita, clima, estado, extras, fondos, inactividad, inicio, lanzador,
     tema, ui_bandeja, ui_inactividad, ui_notas, ui_osd, ui_reloj, ui_sesion, ui_tablero,
@@ -236,12 +236,30 @@ fn llave(clave: &str, icono: &str, titulo: &str, detalle: &str) -> FilaAjuste {
         "juego" => ui_utilidades::juego(),
         "no_molestar" => avisos::no_molestar(),
         "inactividad_musica" => ui_inactividad::diseno().con_musica,
+        "cab_linea" => ajustes::encabezados().linea_del_dia,
+        "cab_cielo" => ajustes::encabezados().sol_y_luna,
+        "cab_titulos" => ajustes::encabezados().titulos,
         c => ajustes::por_nombre(c).is_some_and(si),
     };
     FilaAjuste {
         prendido,
         ..fila(0, clave, icono, titulo, detalle)
     }
+}
+
+/// Que tan alto va el encabezado de ese panel (CAE-145).
+fn de_alto(
+    clave: &str,
+    ahora: Forma,
+    formas: &[(Forma, &str)],
+    titulo: &str,
+    detalle: &str,
+) -> FilaAjuste {
+    let v = formas
+        .iter()
+        .map(|(f, nombre)| opcion(&(*f as i32).to_string(), "", nombre, *f == ahora))
+        .collect();
+    con_opciones(fila(5, clave, "\u{ea16}", titulo, detalle), v)
 }
 
 /// Los iconos de la bandeja que se ocultaron (CAE-116), para devolverlos.
@@ -675,6 +693,7 @@ impl Ventana {
             UTILIDADES => self.utilidades(),
             LANZADOR => vec![
                 seccion("", self.del_lanzador()),
+                seccion("Header", vec![del_alto_del_lanzador()]),
                 seccion("How it opens", vec![sale(Some(Panel::Lanzador))]),
             ],
             AVISOS => self.avisos(),
@@ -1261,6 +1280,16 @@ impl Ventana {
         vec![
             seccion("Widgets", del_tablero(&o.widgets, "")),
             seccion(
+                "Header",
+                vec![de_alto(
+                    "cab_tablero",
+                    o.encabezados.tablero,
+                    &Forma::TODAS[..2],
+                    "Tabs",
+                    "Slim puts the icon next to the name",
+                )],
+            ),
+            seccion(
                 "Weather and lyrics",
                 vec![
                     llave(
@@ -1295,8 +1324,50 @@ impl Ventana {
     }
 
     fn utilidades(&self) -> Vec<SeccionAjuste> {
+        let e = ajustes::encabezados();
+        let mut cabecera = vec![de_alto(
+            "cab_utilidades",
+            e.utilidades,
+            &Forma::TODAS,
+            "Height",
+            match e.utilidades {
+                Forma::Alto => "Room for what is left to do",
+                Forma::Bajo => "One line, 64 px shorter",
+                Forma::Sin => "The cards go up to the top",
+            },
+        )];
+        if e.utilidades != Forma::Sin {
+            let v = widgets::MUESTRA.iter();
+            let v = v.map(|(id, icono, nombre)| opcion(id, icono, nombre, e.tiene(id)));
+            let detalle = "The date, and up to two of these. A third one replaces the first.";
+            cabecera.extend([
+                fila(10, "", "", "", detalle),
+                con_opciones(fila(4, "cab_muestra", "", "", ""), v.collect()),
+                llave(
+                    "cab_linea",
+                    "\u{e422}",
+                    "Day line",
+                    "Fills up as the day goes by",
+                ),
+                llave(
+                    "cab_cielo",
+                    "\u{e518}",
+                    "Sun and moon",
+                    "The icon follows the time of day",
+                ),
+            ]);
+        }
+        let titulos = llave(
+            "cab_titulos",
+            "\u{e264}",
+            "Card titles",
+            "In Shortcuts and Screen capture. Off, they are shorter",
+        );
+        let mut tarjetas = de_utiles(&ajustes::otros().utiles, "");
+        tarjetas.push(titulos);
         vec![
-            seccion("Cards", de_utiles(&ajustes::otros().utiles, "")),
+            seccion("Cards", tarjetas),
+            seccion("Header", cabecera),
             seccion(
                 "How it opens",
                 vec![
@@ -1550,6 +1621,15 @@ impl Ventana {
                 let _ = self.tx.send(Orden::Avisos);
             }
             "inactividad_musica" => ui_inactividad::cambiar(|d| d.con_musica = v),
+            "cab_linea" | "cab_cielo" | "cab_titulos" => {
+                ajustes::cambiar_encabezados(|e| match clave {
+                    "cab_linea" => e.linea_del_dia = v,
+                    "cab_cielo" => e.sol_y_luna = v,
+                    _ => e.titulos = v,
+                });
+                ui_utilidades::repasar_tarjetas();
+                ui_utilidades::repasar_cabecera();
+            }
             c => {
                 let Some(o) = ajustes::por_nombre(c) else {
                     return;
@@ -1608,6 +1688,20 @@ impl Ventana {
                 a.variante = id.into();
                 a.esquema.clear();
             }),
+            "cab_utilidades" | "cab_tablero" | "cab_lanzador" => {
+                let forma = Forma::TODAS[id.parse().unwrap_or(0usize).min(2)].0;
+                ajustes::cambiar_encabezados(|e| match clave {
+                    "cab_utilidades" => e.utilidades = forma,
+                    "cab_tablero" => e.tablero = forma,
+                    _ => e.lanzador = forma,
+                });
+                ui_utilidades::repasar_tarjetas();
+                ui_tablero::irse();
+            }
+            "cab_muestra" => {
+                ajustes::cambiar_encabezados(|e| e.alternar(id));
+                ui_utilidades::repasar_cabecera();
+            }
             "inactividad_espera" => {
                 let i = id.parse().unwrap_or(1usize).min(3);
                 ui_inactividad::cambiar(|d| d.minutos = inactividad::ESPERAS[i]);
@@ -2091,10 +2185,21 @@ fn del_tablero(orden: &[String], resalta: &str) -> Vec<FilaAjuste> {
     v
 }
 
+fn del_alto_del_lanzador() -> FilaAjuste {
+    let forma = ajustes::encabezados().lanzador;
+    let detalle = match forma {
+        Forma::Alto => "What you are looking at, and your pinned apps",
+        Forma::Bajo => "Only your pinned apps",
+        Forma::Sin => "Your pinned apps hide too",
+    };
+    de_alto("cab_lanzador", forma, &Forma::TODAS, "Height", detalle)
+}
+
 /// Lo mismo con las tarjetas de las utilidades.
 fn de_utiles(orden: &[String], resalta: &str) -> Vec<FilaAjuste> {
+    let encabezados = ajustes::encabezados();
     let una = |w: &Widget| fila(7, &format!("utiles:{}", w.id), w.icono, w.nombre, w.detalle);
-    let (lugares, ancho, alto) = widgets::utiles(orden, ui_utilidades::tope());
+    let (lugares, ancho, alto) = widgets::utiles(orden, ui_utilidades::tope(), &encabezados);
     // Mas petiso de lo que es, para que la lista quede a la vista
     const A: f32 = 0.5;
     const B: f32 = 0.2;
@@ -2105,14 +2210,15 @@ fn de_utiles(orden: &[String], resalta: &str) -> Vec<FilaAjuste> {
         alto: alto * B,
         ..o
     };
-    // Arriba, el encabezado, que esta siempre
-    let mut chico = vec![caja(
-        16.0,
-        16.0,
-        ancho - 32.0,
-        110.0,
-        opcion("", "", "", false),
-    )];
+    // Arriba, el encabezado
+    let de_arriba = match encabezados.utilidades {
+        Forma::Alto => Some(110.0),
+        Forma::Bajo => Some(46.0),
+        Forma::Sin => None,
+    };
+    let mut chico: Vec<_> = (de_arriba.iter())
+        .map(|&alto| caja(16.0, 16.0, ancho - 32.0, alto, opcion("", "", "", false)))
+        .collect();
     let puestas = UTILES.iter().zip(&lugares).filter(|(_, s)| s.ve);
     chico.extend(puestas.map(|(u, s)| {
         let o = opcion(u.0.id, u.0.icono, u.0.nombre, false);
@@ -2275,6 +2381,7 @@ mod tests {
         crate::pruebas::motor_de_dibujo();
         ajustes::cargar(&config::interna());
         let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        const RUEDITA: f32 = -3000.0;
         let mut dibujos = Vec::new();
         let paginas = (0..=ACERCA).map(|n| (n, "", 0.0));
         let otros = [
@@ -2284,6 +2391,10 @@ mod tests {
             (LUGARES, "", -155.0),
             (TEMA, "volume", 0.0),
             (TEMA, "comes from", 0.0),
+            // Hasta abajo de todo
+            (TABLERO, "", RUEDITA),
+            (UTILIDADES, "", RUEDITA),
+            (LANZADOR, "", RUEDITA),
         ];
         for (n, busca, arrastra) in paginas.chain(otros) {
             let (tx, _) = std::sync::mpsc::channel();
@@ -2300,6 +2411,14 @@ mod tests {
                 let v = v.clone();
                 slint::Timer::single_shot(Duration::from_millis(700), move || {
                     let w = v.panel.window();
+                    if arrastra == RUEDITA {
+                        w.dispatch_event(WindowEvent::PointerScrolled {
+                            position: slint::LogicalPosition::new(500.0, 440.0),
+                            delta_x: 0.0,
+                            delta_y: RUEDITA,
+                        });
+                        return;
+                    }
                     // En Positions, las utilidades a la izquierda de arriba y la barra al borde de arriba
                     let (x, y) = match (n, arrastra as i32) {
                         (BARRA, _) => (500.0, 330.0),

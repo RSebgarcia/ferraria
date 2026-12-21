@@ -4,6 +4,98 @@
 //! ocupa todo el alto en una punta. Lo que falta de ancho en un renglon lo cubren sus vecinas. Las utilidades se apilan.
 
 use crate::SitioWidget;
+use serde::{Deserialize, Serialize};
+
+/// Que tan alto es el encabezado de un panel (CAE-145). El numero es el de `cabecera` en los .slint.
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Forma {
+    Alto,
+    #[default]
+    Bajo,
+    Sin,
+}
+
+impl Forma {
+    pub const TODAS: [(Forma, &'static str); 3] = [
+        (Forma::Alto, "Full"),
+        (Forma::Bajo, "Slim"),
+        (Forma::Sin, "Hidden"),
+    ];
+}
+
+/// Los encabezados de los paneles y lo que muestra el de las utilidades.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Encabezados {
+    pub utilidades: Forma,
+    /// Las pestanas del tablero no se esconden: con ellas se cambia de pagina
+    pub tablero: Forma,
+    pub lanzador: Forma,
+    /// La fecha va siempre; de estos, hasta dos
+    pub muestra: Vec<String>,
+    pub linea_del_dia: bool,
+    pub sol_y_luna: bool,
+    /// El nombre de Shortcuts y de Screen capture
+    pub titulos: bool,
+}
+
+impl Default for Encabezados {
+    fn default() -> Self {
+        Encabezados {
+            utilidades: Forma::Bajo,
+            tablero: Forma::Bajo,
+            lanzador: Forma::Bajo,
+            muestra: vec!["clima".into(), "botones".into()],
+            linea_del_dia: true,
+            sol_y_luna: true,
+            titulos: false,
+        }
+    }
+}
+
+/// Lo que se puede elegir para el encabezado: (id, icono, nombre).
+pub const MUESTRA: [(&str, &str, &str); 5] = [
+    ("clima", "\u{f172}", "Weather"),
+    ("pendiente", "\u{e6b1}", "Next to-do"),
+    ("musica", "\u{e405}", "Now playing"),
+    ("despierta", "\u{efef}", "Keep awake"),
+    ("botones", "\u{e5d3}", "Quick buttons"),
+];
+
+impl Encabezados {
+    pub fn tiene(&self, id: &str) -> bool {
+        self.muestra.iter().any(|m| m == id)
+    }
+
+    /// Lo saca o lo suma. Entran dos: el tercero toma el lugar del primero que se eligio.
+    pub fn alternar(&mut self, id: &str) {
+        if self.tiene(id) {
+            self.muestra.retain(|m| m != id);
+            return;
+        }
+        self.muestra.push(id.into());
+        while self.muestra.len() > 2 {
+            self.muestra.remove(0);
+        }
+    }
+
+    /// Donde empiezan las tarjetas de las utilidades.
+    fn arriba(&self) -> f32 {
+        match self.utilidades {
+            Forma::Alto => 138.0,
+            Forma::Bajo => 74.0,
+            Forma::Sin => 16.0,
+        }
+    }
+
+    /// Lo que mide esa tarjeta: sin el titulo, estas dos son mas bajas.
+    fn alto(&self, i: usize) -> f32 {
+        let (w, alto) = &UTILES[i];
+        let baja = !self.titulos && ["atajos", "capturas"].contains(&w.id);
+        alto - if baja { 42.0 } else { 0.0 }
+    }
+}
 
 pub struct Widget {
     pub id: &'static str,
@@ -292,16 +384,16 @@ pub fn tablero(v: &[String], charla: bool, seis: bool) -> ([SitioWidget; 7], f32
 }
 
 /// Donde va cada tarjeta, y cuanto mide el panel (ancho, alto). Si de alto no entra en `tope`, van en dos columnas.
-pub fn utiles(v: &[String], tope: f32) -> ([SitioWidget; UTILES.len()], f32, f32) {
+pub fn utiles(v: &[String], tope: f32, e: &Encabezados) -> ([SitioWidget; UTILES.len()], f32, f32) {
     // Arriba queda el encabezado; abajo, 16 px, como a los costados
-    const ARRIBA: f32 = 138.0;
+    let arriba = e.arriba();
     let mut van: Vec<usize> = Vec::new();
     for id in v {
         let i = UTILES.iter().position(|u| u.0.id == id);
         van.extend(i.filter(|i| !van.contains(i)));
     }
-    let alto = |v: &[usize]| v.iter().map(|i| UTILES[*i].1 + AIRE).sum::<f32>();
-    let corte = if ARRIBA + alto(&van) + 4.0 <= tope {
+    let alto = |v: &[usize]| v.iter().map(|i| e.alto(*i) + AIRE).sum::<f32>();
+    let corte = if arriba + alto(&van) + 4.0 <= tope {
         van.len()
     } else {
         // Donde las dos quedan mas parejas
@@ -311,7 +403,7 @@ pub fn utiles(v: &[String], tope: f32) -> ([SitioWidget; UTILES.len()], f32, f32
             .unwrap_or(0)
     };
     let mut columnas = [van[..corte].to_vec(), van[corte..].to_vec()];
-    if ARRIBA + alto(&columnas[0]).max(alto(&columnas[1])) + 4.0 > tope {
+    if arriba + alto(&columnas[0]).max(alto(&columnas[1])) + 4.0 > tope {
         // Ni asi: el reparto mas parejo, cada columna en su orden aunque una tarjeta salte a la otra
         let reparto = |m: u32| {
             let de = |c: u32| {
@@ -330,21 +422,21 @@ pub fn utiles(v: &[String], tope: f32) -> ([SitioWidget; UTILES.len()], f32, f32
     }
     let mut sitios: [SitioWidget; UTILES.len()] = Default::default();
     for (n, columna) in columnas.iter().enumerate() {
-        let mut y = ARRIBA;
+        let mut y = arriba;
         for &i in columna {
             sitios[i] = SitioWidget {
                 ve: true,
                 x: 16.0 + n as f32 * (UTIL + AIRE),
                 y,
                 ancho: UTIL,
-                alto: UTILES[i].1,
+                alto: e.alto(i),
             };
-            y += UTILES[i].1 + AIRE;
+            y += e.alto(i) + AIRE;
         }
     }
     let cuantas = if columnas[1].is_empty() { 1.0 } else { 2.0 };
     let ancho = 32.0 + cuantas * UTIL + (cuantas - 1.0) * AIRE;
-    let alto = ARRIBA + alto(&columnas[0]).max(alto(&columnas[1])) + 4.0;
+    let alto = arriba + alto(&columnas[0]).max(alto(&columnas[1])) + 4.0;
     (sitios, ancho, alto)
 }
 
@@ -434,8 +526,37 @@ mod tests {
         assert_eq!(en_orden(&v("reloj nada reloj clima")), v("clima reloj"));
     }
 
+    /// Como eran antes de poder cambiarlos (CAE-145).
+    fn enteros() -> Encabezados {
+        Encabezados {
+            utilidades: Forma::Alto,
+            titulos: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn el_encabezado_y_los_titulos_achican_el_panel() {
+        let todas = v("atajos despierta timer capturas");
+        let alto = |e: &Encabezados| utiles(&todas, 1000.0, e).2;
+        let mut e = enteros();
+        assert_eq!(alto(&e), 750.0);
+        e.titulos = false;
+        assert_eq!(alto(&e), 750.0 - 84.0);
+        e.utilidades = Forma::Bajo;
+        assert_eq!(alto(&e), 750.0 - 84.0 - 64.0);
+        e.utilidades = Forma::Sin;
+        assert_eq!(alto(&e), 750.0 - 84.0 - 122.0);
+        // Entran dos: el tercero saca al primero
+        e.alternar("musica");
+        assert_eq!(e.muestra, ["botones", "musica"]);
+        e.alternar("botones");
+        assert_eq!(e.muestra, ["musica"]);
+    }
+
     #[test]
     fn las_utilidades_se_apilan() {
+        let utiles = |v: &[String], tope| utiles(v, tope, &enteros());
         let todas = v("atajos despierta timer capturas");
         let y = |s: &[SitioWidget]| s.iter().map(|s| s.y).collect::<Vec<_>>();
         let (s, ancho, alto) = utiles(&todas, 1000.0);
@@ -464,7 +585,7 @@ mod tests {
             }
         }
         ordenes(todos(UTILES.iter().map(|u| &u.0)), Vec::new(), &|v| {
-            let (s, _, alto) = utiles(v, 735.0);
+            let (s, _, alto) = utiles(v, 735.0, &enteros());
             assert!(alto <= 735.0, "{v:?}: {alto}");
             assert_eq!(s.iter().filter(|s| s.ve).count(), v.len());
         });

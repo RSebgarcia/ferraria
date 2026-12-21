@@ -6,10 +6,11 @@
 use crate::config::{Config, Medidas, Tamano};
 use crate::estado;
 use crate::lugares::{Lugares, Panel, Sitio};
+use crate::widgets::Encabezados;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Opcion {
@@ -82,6 +83,7 @@ pub struct Guardados {
     medidas: Option<Medidas>,
     tamano: Option<Tamano>,
     lugares: Option<Lugares>,
+    encabezados: Option<Encabezados>,
     si: BTreeMap<String, bool>,
 }
 
@@ -94,7 +96,7 @@ pub struct Ciudad {
 }
 
 /// Los que no son si o no.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Otros {
     /// Las partes de la barra y los iconos de estado, en orden
     pub orden: Vec<String>,
@@ -107,20 +109,11 @@ pub struct Otros {
     pub utiles: Vec<String>,
     /// De donde sale cada panel (CAE-142)
     pub lugares: Lugares,
+    /// Los encabezados de los paneles (CAE-145)
+    pub encabezados: Encabezados,
 }
 
-static OTROS: Mutex<Otros> = Mutex::new(Otros {
-    orden: Vec::new(),
-    estado: Vec::new(),
-    fondos: String::new(),
-    ciudad: Ciudad {
-        nombre: String::new(),
-        lugar: Vec::new(),
-    },
-    widgets: Vec::new(),
-    utiles: Vec::new(),
-    lugares: Lugares::DE_SIEMPRE,
-});
+static OTROS: LazyLock<Mutex<Otros>> = LazyLock::new(Mutex::default);
 
 fn campo(c: &mut Config, o: Opcion) -> &mut bool {
     match o {
@@ -154,6 +147,7 @@ fn campo(c: &mut Config, o: Opcion) -> &mut bool {
 pub fn arrancar(c: &mut Config) {
     let guardados = estado::leer().ajustes;
     let mut lugares = guardados.lugares.unwrap_or_default();
+    let encabezados = guardados.encabezados.clone().unwrap_or_default();
     mezclar(c, guardados);
     // El borde de la barra tambien se puede cambiar en el archivo
     lugares.con_barra(c.medidas.lado, c.medidas.lado);
@@ -161,7 +155,7 @@ pub fn arrancar(c: &mut Config) {
         VALORES[o as usize].store(*campo(c, o), Ordering::Relaxed);
     }
     cargar(c);
-    con(|o| o.lugares = lugares);
+    con(|o| (o.lugares, o.encabezados) = (lugares, encabezados));
 }
 
 /// Lo que no son llaves, tal como esta en la configuracion.
@@ -178,6 +172,7 @@ pub fn cargar(c: &Config) {
             widgets: c.tablero.widgets.clone(),
             utiles: c.utilidades.tarjetas.clone(),
             lugares: Lugares::default(),
+            encabezados: Encabezados::default(),
         }
     });
 }
@@ -288,6 +283,18 @@ pub fn sitio(p: Panel) -> Sitio {
 pub fn poner_lugares(v: Lugares) {
     con(|o| o.lugares = v);
     estado::cambiar(|e| e.ajustes.lugares = Some(v));
+}
+
+pub fn encabezados() -> Encabezados {
+    con(|o| o.encabezados.clone())
+}
+
+pub fn cambiar_encabezados(f: impl FnOnce(&mut Encabezados)) {
+    let v = con(|o| {
+        f(&mut o.encabezados);
+        o.encabezados.clone()
+    });
+    estado::cambiar(|e| e.ajustes.encabezados = Some(v));
 }
 
 /// Valen al volver a abrir Ferraria.
