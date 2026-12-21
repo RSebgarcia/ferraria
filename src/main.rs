@@ -746,7 +746,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     // La agenda personal (CAE-90), solo en la PC que la tiene
     let agenda = ui_agenda::armar(&mons_p, &cfg_p)?;
     // Su Inicio en el segundo monitor y la agenda entera
-    let widgets = ui_inicio::armar(&mons, &cfg.medidas)?;
+    let (widgets, cabecera) = ui_inicio::armar(&mons, &cfg.medidas)?;
     let completa = ui_agenda_completa::armar(&mons, &cfg)?;
     // Los archivos de los discos, para el lanzador (CAE-81)
     archivos::arrancar();
@@ -814,6 +814,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     ui_ayuda::conectar(&utilidades);
     ui_ayuda::conectar(&agenda);
     ui_ayuda::conectar(&widgets);
+    ui_ayuda::conectar(&cabecera);
     ui_ayuda::conectar(&completa);
 
     // El tamano de cada ventana (CAE-92)
@@ -841,6 +842,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     traje(t, utilidades.clone(), p, false);
     traje(t, agenda.clone(), p, false);
     traje(t, widgets.clone(), g, false);
+    traje(t, cabecera.clone(), g, false);
     traje(t, completa.clone(), g, false);
 
     // Colores Material You (CAE-49): un hilo mira cada 3 s si cambio el fondo o el tema y, si
@@ -858,6 +860,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         let inactivas = inactivas.clone();
         let agenda = agenda.clone();
         let (widgets, completa) = (widgets.clone(), completa.clone());
+        let cabecera = cabecera.clone();
         std::thread::spawn(move || {
             let mut vista = None;
             let mut de_aeri = None;
@@ -893,6 +896,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                     let ventana = ventana.clone();
                     let agenda = agenda.clone();
                     let (widgets, completa) = (widgets.clone(), completa.clone());
+                    let cabecera = cabecera.clone();
                     let (marcos, barras, paneles, globos, listas) = (
                         marcos.clone(),
                         barras.clone(),
@@ -941,6 +945,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                         let ventana = ventana.upgrade();
                         let agenda = agenda.upgrade();
                         let (widgets, completa) = (widgets.upgrade(), completa.upgrade());
+                        let cabecera = cabecera.upgrade();
                         let tintas = (minis.iter().map(|m| m.global::<TintaMini>()))
                             .chain(flota.iter().map(|v| v.global::<TintaMini>()))
                             .chain(isla.iter().map(|v| v.global::<TintaMini>()))
@@ -955,6 +960,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                             .chain(ventana.iter().map(|v| v.global::<TintaMini>()))
                             .chain(agenda.iter().map(|v| v.global::<TintaMini>()))
                             .chain(widgets.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(cabecera.iter().map(|v| v.global::<TintaMini>()))
                             .chain(completa.iter().map(|v| v.global::<TintaMini>()))
                             .chain(relojes.iter().map(|v| v.global::<TintaMini>()))
                             .chain(inactivas.iter().map(|v| v.global::<TintaMini>()));
@@ -1041,6 +1047,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         monitores::ubicar(ui_ajustes::TITULO, Capa::Comun);
         // La agenda (CAE-90): el Inicio queda sobre el escritorio; la entera, escondida hasta que se la pide
         monitores::ubicar(ui_inicio::TITULO, Capa::Escritorio);
+        monitores::ubicar(ui_inicio::ARRIBA, Capa::Escritorio);
         monitores::ubicar(ui_agenda_completa::TITULO, Capa::Comun);
         monitores::mostrar(ui_agenda_completa::TITULO, false);
         monitores::mostrar(ui_ajustes::TITULO, false);
