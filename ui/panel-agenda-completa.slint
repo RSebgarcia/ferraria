@@ -1,0 +1,1107 @@
+// La agenda entera (CAE-90): ocupa el hueco del monitor, como una app. Es la "Mesa de trabajo" con la estetica de
+// Ferraria: a la izquierda las secciones (Tablero, Calendario, Recordatorios, Terminadas), arriba el dia, el entreno
+// y donde se anota, y en el medio la seccion. Un clic en una tarea la abre para cambiarla.
+import { TintaMini } from "panel-mini.slint";
+import { Simbolo, Linea } from "panel-tablero.slint";
+import { FilaAgenda, ChipAgenda, Pildora, Campo, TareaAgenda, Redondo, Grilla, Encabezado, Editor, Etiqueta } from "panel-agenda.slint";
+
+// estado: 0 en marcha, 1 esperando, 2 en pausa, 3 terminado. dias: con avance en las ultimas dos semanas
+export struct ProyectoAgenda {
+    id: string,
+    nombre: string,
+    nota: string,
+    color: color,
+    estado: int,
+    dias: int,
+    tareas: [FilaAgenda],
+    mas: int,
+}
+
+export struct CosaDia { titulo: string, color: color, hecha: bool, vuelve: bool }
+export struct DiaAgenda { numero: int, fecha: string, del-mes: bool, hoy: bool, cosas: [CosaDia], mas: int }
+
+component Seccion inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <int> cuenta;
+    in property <bool> elegida;
+    callback clic();
+    height: 48px;
+    border-radius: 24px;
+    background: elegida ? TintaMini.realce : toque.has-hover ? TintaMini.contenedor-alto : transparent;
+    accessible-role: tab;
+    accessible-label: nombre;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 14px;
+        Simbolo {
+            text: icono;
+            font-size: 22px;
+            color: elegida ? TintaMini.sobre-realce : TintaMini.texto-suave;
+        }
+        Text {
+            text: nombre;
+            font-size: 14.5px;
+            font-weight: elegida ? 600 : 500;
+            color: elegida ? TintaMini.sobre-realce : TintaMini.texto;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if cuenta > 0: Text {
+            text: cuenta;
+            font-size: 12.5px;
+            color: elegida ? TintaMini.sobre-realce : TintaMini.texto-suave;
+            vertical-alignment: center;
+        }
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clic(); }
+    }
+}
+
+component Caja inherits Rectangle {
+    in property <string> titulo;
+    in property <string> detalle;
+    border-radius: 24px;
+    background: TintaMini.contenedor;
+    clip: true;
+    if titulo != "": HorizontalLayout {
+        x: 20px;
+        y: 14px;
+        width: parent.width - 40px;
+        height: 30px;
+        spacing: 10px;
+        Text {
+            text: titulo;
+            font-family: "Rubik";
+            font-size: 18px;
+            font-weight: 600;
+            color: TintaMini.texto;
+            vertical-alignment: center;
+        }
+        Text {
+            text: detalle;
+            font-size: 12.5px;
+            color: TintaMini.texto-suave;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+    @children
+}
+
+component Boton inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <color> tinta: TintaMini.texto-suave;
+    callback clic();
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    background: TintaMini.texto.transparentize(toque.pressed ? 0.86 : toque.has-hover ? 0.92 : 1);
+    Simbolo {
+        text: icono;
+        font-size: 18px;
+        color: root.tinta;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: nombre;
+        clicked => { root.clic(); }
+    }
+}
+
+// Una lista de filas: titulos de seccion, tareas y "ver mas"
+component Lista inherits Flickable {
+    in property <[FilaAgenda]> filas;
+    in property <string> por-borrar;
+    in property <bool> deshacer;
+    callback tildar(string);
+    callback editar(string);
+    callback quiere-borrar(string);
+    callback borrar(string);
+    callback mas(int);
+    content-width: self.width;
+    content-height: max(self.height, todas.preferred-height);
+    todas := VerticalLayout {
+        width: parent.width;
+        alignment: start;
+        for f in root.filas: VerticalLayout {
+            if f.tipo == 0: Encabezado {
+                texto: f.titulo;
+                cuenta: f.cuenta;
+            }
+            if f.tipo == 1: TareaAgenda {
+                f: f;
+                confirmando: root.por-borrar == f.id;
+                tildar => { root.tildar(f.id); }
+                editar => { root.editar(f.id); }
+                quiere-borrar => { root.quiere-borrar(f.id); }
+                borrar => { root.borrar(f.id); }
+            }
+            if f.tipo == 2: Rectangle {
+                height: 30px;
+                Text {
+                    x: 44px;
+                    text: f.titulo;
+                    font-size: 12.5px;
+                    font-weight: 500;
+                    color: verMas.has-hover ? TintaMini.primario : TintaMini.texto-suave;
+                    vertical-alignment: center;
+                }
+                verMas := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.mas(f.seccion); }
+                }
+            }
+        }
+    }
+}
+
+component TarjetaProyecto inherits Rectangle {
+    in property <ProyectoAgenda> p;
+    in property <string> por-borrar;
+    callback tildar(string);
+    callback editar(string);
+    callback quiere-borrar(string);
+    callback borrar(string);
+    callback mover(int);
+    callback cambiar();
+    callback avance();
+    callback anotar(string);
+    callback teclado();
+    callback mas();
+    border-radius: 24px;
+    background: TintaMini.contenedor;
+    clip: true;
+    // La franja del color del proyecto
+    Rectangle {
+        y: 0px;
+        height: 6px;
+        background: p.color;
+    }
+    HorizontalLayout {
+        x: 18px;
+        y: 16px;
+        width: parent.width - 26px;
+        height: 30px;
+        spacing: 4px;
+        Text {
+            text: p.nombre;
+            font-family: "Rubik";
+            font-size: 16px;
+            font-weight: 600;
+            color: TintaMini.texto;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Boton {
+            icono: "\u{e5cb}";
+            nombre: "Más a la izquierda";
+            clic => { root.mover(-1); }
+        }
+        Boton {
+            icono: "\u{e5cc}";
+            nombre: "Más a la derecha";
+            clic => { root.mover(1); }
+        }
+        Boton {
+            icono: "\u{e3c9}";
+            nombre: "Cambiar el proyecto";
+            clic => { root.cambiar(); }
+        }
+    }
+    HorizontalLayout {
+        x: 18px;
+        y: 48px;
+        width: parent.width - 36px;
+        height: 22px;
+        spacing: 8px;
+        alignment: start;
+        if p.estado == 1: Rectangle {
+            width: espera.preferred-width + 14px;
+            border-radius: 11px;
+            background: TintaMini.realce;
+            espera := Text {
+                text: "esperando respuesta";
+                font-size: 11px;
+                font-weight: 500;
+                color: TintaMini.sobre-realce;
+            }
+        }
+        Text {
+            text: p.nota;
+            font-size: 12px;
+            color: TintaMini.texto-suave;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+    lista := Flickable {
+        x: 6px;
+        y: 74px;
+        width: parent.width - 12px;
+        height: parent.height - self.y - 104px;
+        content-width: self.width;
+        content-height: max(self.height, tareas.preferred-height);
+        tareas := VerticalLayout {
+            width: parent.width;
+            alignment: start;
+            if p.tareas.length == 0: Text {
+                x: 12px;
+                height: 40px;
+                text: "Sin tareas pendientes.";
+                font-size: 12.5px;
+                color: TintaMini.texto-suave;
+                vertical-alignment: center;
+            }
+            for f in p.tareas: TareaAgenda {
+                f: f;
+                confirmando: root.por-borrar == f.id;
+                tildar => { root.tildar(f.id); }
+                editar => { root.editar(f.id); }
+                quiere-borrar => { root.quiere-borrar(f.id); }
+                borrar => { root.borrar(f.id); }
+            }
+            if p.mas > 0: Rectangle {
+                height: 28px;
+                Text {
+                    x: 44px;
+                    text: "Ver las " + p.mas + " que faltan";
+                    font-size: 12.5px;
+                    color: verMas.has-hover ? TintaMini.primario : TintaMini.texto-suave;
+                    vertical-alignment: center;
+                }
+                verMas := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.mas(); }
+                }
+            }
+        }
+    }
+    // Abajo: anotar en este proyecto y "Hoy avance"
+    nueva := Campo {
+        x: 12px;
+        y: parent.height - 52px;
+        width: parent.width - 24px - 46px;
+        pista: "Anotar en " + p.nombre;
+        nombre: "Tarea nueva en " + p.nombre;
+        aceptar => {
+            if (self.texto != "") {
+                root.anotar(self.texto);
+                self.texto = "";
+            }
+        }
+        escapar => { self.texto = ""; }
+        teclado => { root.teclado(); }
+    }
+    Redondo {
+        x: parent.width - 52px;
+        y: parent.height - 52px;
+        icono: "\u{e8e5}";
+        nombre: "Hoy avancé en " + p.nombre;
+        clic => { root.avance(); }
+    }
+}
+
+// Para cambiar un proyecto: nombre, nota, estado y color
+component EditorProyecto inherits Rectangle {
+    in-out property <string> nombre;
+    in-out property <string> nota;
+    in-out property <int> estado;
+    in-out property <int> tinte;
+    in property <[color]> colores;
+    in property <bool> nuevo;
+    in property <string> error;
+    in-out property <bool> confirmando;
+    callback guardar();
+    callback cancelar();
+    callback borrar();
+    callback teclado();
+    public function enfocar() {
+        cual.enfocar();
+    }
+    height: capa.preferred-height;
+    border-radius: 24px;
+    background: TintaMini.contenedor;
+    drop-shadow-blur: 30px;
+    drop-shadow-color: #00000080;
+    TouchArea { }
+    capa := VerticalLayout {
+        padding: 22px;
+        spacing: 12px;
+        Text {
+            text: nuevo ? "Proyecto nuevo" : "Cambiar el proyecto";
+            font-size: 16px;
+            font-weight: 600;
+            color: TintaMini.texto;
+        }
+        cual := Campo {
+            texto <=> root.nombre;
+            pista: "Nombre";
+            nombre: "Nombre del proyecto";
+            aceptar => { root.guardar(); }
+            escapar => { root.cancelar(); }
+            teclado => { root.teclado(); }
+        }
+        Campo {
+            texto <=> root.nota;
+            pista: "Una nota corta (opcional)";
+            nombre: "Nota del proyecto";
+            aceptar => { root.guardar(); }
+            escapar => { root.cancelar(); }
+            teclado => { root.teclado(); }
+        }
+        if !nuevo: Etiqueta { text: "ESTADO"; }
+        if !nuevo: HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            for n[i] in ["En marcha", "Esperando", "En pausa", "Terminado"]: Pildora {
+                texto: n;
+                prendido: root.estado == i;
+                clic => { root.estado = i; }
+            }
+        }
+        Etiqueta { text: "COLOR"; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for c[i] in root.colores: Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: 14px;
+                background: c;
+                border-width: root.tinte == i ? 3px : 0px;
+                border-color: TintaMini.texto;
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.tinte = i; }
+                }
+            }
+        }
+        if error != "": Text {
+            text: error;
+            font-size: 12.5px;
+            color: TintaMini.error;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            if !nuevo: Pildora {
+                texto: root.confirmando ? "¿Borrar el proyecto y sus tareas?" : "Borrar";
+                icono: "\u{e872}";
+                peligro: root.confirmando;
+                clic => {
+                    if (root.confirmando) {
+                        root.borrar();
+                    } else {
+                        root.confirmando = true;
+                    }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Pildora {
+                texto: "Cancelar";
+                clic => { root.cancelar(); }
+            }
+            Pildora {
+                texto: nuevo ? "Crear" : "Guardar";
+                icono: "\u{e5ca}";
+                prendido: true;
+                clic => { root.guardar(); }
+            }
+        }
+    }
+}
+
+export component PanelAgendaCompleta inherits Window {
+    in property <bool> abierto;
+    in property <length> radio: 16px;
+    // 0 tablero, 1 calendario, 2 recordatorios, 3 terminadas
+    in-out property <int> seccion;
+    in property <string> dia;
+    in property <string> debajo;
+    in property <[bool]> entreno: [false, false, false];
+    in property <int> entreno-hoy: -1;
+    in property <[ChipAgenda]> chips;
+    in property <string> vacio;
+    // Donde se anota
+    in-out property <string> nueva-fecha;
+    in-out property <string> nueva-proyecto;
+    in-out property <int> nueva-repetir;
+    in-out property <bool> nueva-esperando;
+    in property <string> nueva-error;
+    // Tablero
+    in property <[FilaAgenda]> viene;
+    in property <[ProyectoAgenda]> proyectos;
+    in property <[ProyectoAgenda]> aparte;
+    // Calendario
+    in property <string> mes;
+    in property <[DiaAgenda]> dias;
+    in-out property <string> dia-elegido;
+    in property <string> dia-titulo;
+    in property <[FilaAgenda]> dia-filas;
+    // Recordatorios y terminadas
+    in property <[FilaAgenda]> recordatorios;
+    in property <[FilaAgenda]> terminadas;
+    in property <int> cuantas-terminadas;
+    in-out property <string> por-borrar;
+    // Una tarea abierta para cambiar
+    in-out property <string> editando;
+    in-out property <string> e-titulo;
+    in-out property <string> e-fecha;
+    in-out property <string> e-hora;
+    in-out property <string> e-proyecto;
+    in-out property <int> e-repetir;
+    in-out property <bool> e-esperando;
+    in property <string> e-error;
+    // Un proyecto abierto para cambiar ("nuevo" = uno nuevo)
+    in-out property <string> proyecto-editando;
+    in-out property <string> p-nombre;
+    in-out property <string> p-nota;
+    in-out property <int> p-estado;
+    in-out property <int> p-color;
+    in property <[color]> colores;
+    in property <string> p-error;
+    in-out property <bool> p-confirmando;
+    callback anotar(string);
+    callback tildar(string);
+    callback destildar(string);
+    callback editar(string);
+    callback guardar();
+    callback borrar(string);
+    callback entrenar(int);
+    callback mover-proyecto(string, int);
+    callback editar-proyecto(string);
+    callback guardar-proyecto();
+    callback borrar-proyecto();
+    callback reabrir(string);
+    callback anotar-en(string, string);
+    callback avance(string);
+    callback ver-proyecto(string);
+    callback mover-mes(int);
+    callback elegir-dia(string);
+    callback teclado();
+    callback cerrar();
+    public function enfocar() {
+        nueva.enfocar();
+    }
+    function mandar() {
+        if (nueva.texto != "") {
+            root.anotar(nueva.texto);
+        }
+    }
+    public function limpiar-nueva() {
+        nueva.texto = "";
+    }
+
+    title: "ferraria-agenda-completa";
+    default-font-family: "Google Sans Flex";
+    no-frame: true;
+    background: transparent;
+
+    Timer {
+        interval: 4s;
+        running: root.por-borrar != "";
+        triggered => { root.por-borrar = ""; }
+    }
+
+    FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                if (root.editando != "") {
+                    root.editando = "";
+                } else if (root.proyecto-editando != "") {
+                    root.proyecto-editando = "";
+                } else {
+                    root.cerrar();
+                }
+            }
+            return accept;
+        }
+
+        Rectangle {
+            border-radius: root.radio;
+            background: TintaMini.superficie;
+            opacity: root.abierto ? 1 : 0;
+            animate opacity { duration: 180ms; }
+            clip: true;
+
+            // Las secciones
+            VerticalLayout {
+                x: 0px;
+                width: 250px;
+                padding: 20px;
+                padding-top: 26px;
+                spacing: 6px;
+                alignment: start;
+                Text {
+                    text: "Agenda";
+                    font-family: "Rubik";
+                    font-size: 26px;
+                    font-weight: 700;
+                    color: TintaMini.primario;
+                }
+                Rectangle { height: 14px; }
+                for s[i] in [
+                    { icono: "\u{e871}", nombre: "Tablero", cuenta: 0 },
+                    { icono: "\u{ebcc}", nombre: "Calendario", cuenta: 0 },
+                    { icono: "\u{e863}", nombre: "Recordatorios", cuenta: root.recordatorios.length },
+                    { icono: "\u{e876}", nombre: "Terminadas", cuenta: root.cuantas-terminadas },
+                ]: Seccion {
+                    icono: s.icono;
+                    nombre: s.nombre;
+                    cuenta: s.cuenta;
+                    elegida: root.seccion == i;
+                    clic => { root.seccion = i; }
+                }
+            }
+            Rectangle {
+                x: parent.width - 58px;
+                y: 18px;
+                width: 40px;
+                height: 40px;
+                Redondo {
+                    icono: "\u{e5cd}";
+                    nombre: "Cerrar (Esc)";
+                    clic => { root.cerrar(); }
+                }
+            }
+
+            contenido := Rectangle {
+                x: 250px;
+                width: parent.width - 250px - 24px;
+
+                // Arriba: el dia, el entreno y donde se anota
+                HorizontalLayout {
+                    y: 22px;
+                    height: 50px;
+                    padding-right: 60px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: root.dia;
+                            font-family: "Rubik";
+                            font-size: 26px;
+                            font-weight: 700;
+                            color: TintaMini.texto;
+                        }
+                        Text {
+                            text: root.debajo;
+                            font-size: 12.5px;
+                            color: TintaMini.texto-suave;
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text {
+                                text: "ENTRENO";
+                                font-size: 11.5px;
+                                font-weight: 600;
+                                letter-spacing: 1px;
+                                color: TintaMini.texto-suave;
+                                vertical-alignment: center;
+                            }
+                            for n[i] in ["Lun", "Mié", "Vie"]: Pildora {
+                                texto: n;
+                                icono: root.entreno[i] ? "\u{e5ca}" : "";
+                                prendido: root.entreno[i];
+                                marcada: root.entreno-hoy == i;
+                                clic => { root.entrenar(i); }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    y: 84px;
+                    height: anotar.preferred-height + 32px;
+                    border-radius: 24px;
+                    background: TintaMini.contenedor;
+                    anotar := VerticalLayout {
+                        y: 16px;
+                        height: self.preferred-height;
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            nueva := Campo {
+                                pista: "Anotar algo para hacer… (Enter guarda)";
+                                nombre: "Tarea nueva";
+                                aceptar => { root.mandar(); }
+                                escapar => { root.cerrar(); }
+                                teclado => { root.teclado(); }
+                            }
+                            Campo {
+                                width: 210px;
+                                texto <=> root.nueva-fecha;
+                                pista: "Fecha: mañana, vie, 28/12";
+                                nombre: "Fecha de la tarea nueva";
+                                aceptar => { root.mandar(); }
+                                escapar => { root.cerrar(); }
+                                teclado => { root.teclado(); }
+                            }
+                            Redondo {
+                                icono: "\u{e145}";
+                                nombre: "Anotar";
+                                prendido: nueva.texto != "";
+                                clic => { root.mandar(); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            for n[i] in ["Una vez", "Diario", "Semanal", "Quincenal", "Mensual"]: Pildora {
+                                texto: n;
+                                icono: i == 0 ? "" : "\u{e040}";
+                                prendido: root.nueva-repetir == i;
+                                clic => { root.nueva-repetir = i; }
+                            }
+                            Rectangle { width: 10px; }
+                            Pildora {
+                                texto: "Espera a alguien";
+                                icono: root.nueva-esperando ? "\u{e5ca}" : "\u{e88b}";
+                                prendido: root.nueva-esperando;
+                                clic => { root.nueva-esperando = !root.nueva-esperando; }
+                            }
+                        }
+                        Grilla {
+                            chips: root.chips;
+                            columnas: 6;
+                            elegido <=> root.nueva-proyecto;
+                        }
+                        if root.nueva-error != "": Text {
+                            text: root.nueva-error;
+                            font-size: 12.5px;
+                            color: TintaMini.error;
+                        }
+                    }
+                }
+
+                // La seccion
+                cuerpo := Rectangle {
+                    y: 84px + anotar.preferred-height + 32px + 16px;
+                    height: parent.height - self.y - 20px;
+
+                    // Tablero: lo que viene y como vengo a la izquierda, los proyectos a la derecha
+                    if root.seccion == 0: Rectangle {
+                        Caja {
+                            x: 0px;
+                            y: 0px;
+                            width: 340px;
+                            height: parent.height * 0.6 - 8px;
+                            titulo: "Lo que viene";
+                            detalle: "hoy y los próximos 14 días";
+                            Lista {
+                                x: 8px;
+                                y: 50px;
+                                width: parent.width - 16px;
+                                height: parent.height - 58px;
+                                filas: root.viene;
+                                por-borrar: root.por-borrar;
+                                tildar(id) => { root.tildar(id); }
+                                editar(id) => { root.editar(id); }
+                                quiere-borrar(id) => { root.por-borrar = id; }
+                                borrar(id) => {
+                                    root.por-borrar = "";
+                                    root.borrar(id);
+                                }
+                            }
+                            if root.viene.length == 0: Text {
+                                y: 50px;
+                                height: parent.height - 60px;
+                                width: parent.width;
+                                text: root.vacio;
+                                font-size: 13px;
+                                color: TintaMini.texto-suave;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Caja {
+                            x: 0px;
+                            y: parent.height * 0.6 + 8px;
+                            width: 340px;
+                            height: parent.height * 0.4 - 8px;
+                            titulo: "Cómo vengo";
+                            detalle: "días con avance, de 14";
+                            Flickable {
+                                x: 20px;
+                                y: 52px;
+                                width: parent.width - 40px;
+                                height: parent.height - 60px;
+                                content-width: self.width;
+                                content-height: max(self.height, vengo.preferred-height);
+                                vengo := VerticalLayout {
+                                    width: parent.width;
+                                    alignment: start;
+                                    spacing: 8px;
+                                    for p in root.proyectos: VerticalLayout {
+                                        spacing: 4px;
+                                        HorizontalLayout {
+                                            Text {
+                                                text: p.nombre;
+                                                font-size: 12.5px;
+                                                color: TintaMini.texto;
+                                                overflow: elide;
+                                                horizontal-stretch: 1;
+                                            }
+                                            Text {
+                                                text: p.dias;
+                                                font-size: 12.5px;
+                                                font-weight: 600;
+                                                color: p.dias == 0 ? TintaMini.contorno : TintaMini.texto;
+                                            }
+                                        }
+                                        Rectangle {
+                                            height: 6px;
+                                            border-radius: 3px;
+                                            background: TintaMini.contenedor-alto;
+                                            Rectangle {
+                                                x: 0px;
+                                                width: parent.width * min(1, p.dias / 14);
+                                                border-radius: 3px;
+                                                background: p.color;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // Los proyectos, de a cuatro por fila; abajo los que estan aparte
+                        Flickable {
+                            x: 356px;
+                            width: parent.width - 356px;
+                            content-width: self.width;
+                            content-height: max(self.height, tablero.preferred-height);
+                            tablero := VerticalLayout {
+                                width: parent.width;
+                                alignment: start;
+                                spacing: 14px;
+                                HorizontalLayout {
+                                    height: 32px;
+                                    Text {
+                                        text: "Proyectos";
+                                        font-family: "Rubik";
+                                        font-size: 18px;
+                                        font-weight: 600;
+                                        color: TintaMini.texto;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                    Pildora {
+                                        texto: "Proyecto nuevo";
+                                        icono: "\u{e145}";
+                                        clic => { root.editar-proyecto("nuevo"); }
+                                    }
+                                }
+                                Rectangle {
+                                    height: Math.ceil(root.proyectos.length / 3) * 432px - 12px;
+                                    for p[i] in root.proyectos: TarjetaProyecto {
+                                        x: Math.mod(i, 3) * (parent.width + 12px) / 3;
+                                        y: Math.floor(i / 3) * 432px;
+                                        width: (parent.width + 12px) / 3 - 12px;
+                                        height: 420px;
+                                        p: p;
+                                        por-borrar: root.por-borrar;
+                                        tildar(id) => { root.tildar(id); }
+                                        editar(id) => { root.editar(id); }
+                                        quiere-borrar(id) => { root.por-borrar = id; }
+                                        borrar(id) => {
+                                            root.por-borrar = "";
+                                            root.borrar(id);
+                                        }
+                                        mover(n) => { root.mover-proyecto(p.id, n); }
+                                        cambiar => { root.editar-proyecto(p.id); }
+                                        avance => { root.avance(p.id); }
+                                        anotar(t) => { root.anotar-en(p.id, t); }
+                                        teclado => { root.teclado(); }
+                                        mas => { root.ver-proyecto(p.id); }
+                                    }
+                                }
+                                if root.aparte.length > 0: Text {
+                                    text: "EN PAUSA Y TERMINADOS";
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                    letter-spacing: 1.5px;
+                                    color: TintaMini.primario;
+                                }
+                                for p in root.aparte: Rectangle {
+                                    height: 48px;
+                                    border-radius: 16px;
+                                    background: TintaMini.contenedor;
+                                    HorizontalLayout {
+                                        padding-left: 16px;
+                                        padding-right: 10px;
+                                        spacing: 10px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 10px;
+                                                height: 10px;
+                                                border-radius: 3px;
+                                                background: p.color;
+                                            }
+                                        }
+                                        Text {
+                                            text: p.nombre;
+                                            font-size: 14px;
+                                            color: TintaMini.texto;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: p.estado == 2 ? "en pausa" : "terminado";
+                                            font-size: 12px;
+                                            color: TintaMini.texto-suave;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Pildora {
+                                                texto: "Volver al tablero";
+                                                clic => { root.reabrir(p.id); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Calendario: el mes grande y lo del dia elegido
+                    if root.seccion == 1: Rectangle {
+                        Caja {
+                            x: 0px;
+                            width: parent.width - 376px;
+                            titulo: root.mes;
+                            Boton {
+                                x: parent.width - 120px;
+                                y: 14px;
+                                icono: "\u{e5cb}";
+                                nombre: "Mes anterior";
+                                clic => { root.mover-mes(-1); }
+                            }
+                            Pildora {
+                                x: parent.width - 86px;
+                                y: 14px;
+                                texto: "Hoy";
+                                clic => { root.mover-mes(0); }
+                            }
+                            Boton {
+                                x: parent.width - 34px - 8px;
+                                y: 14px;
+                                icono: "\u{e5cc}";
+                                nombre: "Mes siguiente";
+                                clic => { root.mover-mes(1); }
+                            }
+                            for n[i] in ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]: Text {
+                                x: 14px + i * (parent.width - 28px) / 7;
+                                y: 54px;
+                                width: (parent.width - 28px) / 7;
+                                height: 20px;
+                                text: n;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: TintaMini.texto-suave;
+                                horizontal-alignment: center;
+                            }
+                            for d[i] in root.dias: Rectangle {
+                                x: 14px + Math.mod(i, 7) * (parent.width - 28px) / 7 + 2px;
+                                y: 78px + Math.floor(i / 7) * (parent.height - 92px) / 6 + 2px;
+                                width: (parent.width - 28px) / 7 - 4px;
+                                height: (parent.height - 92px) / 6 - 4px;
+                                border-radius: 14px;
+                                background: root.dia-elegido == d.fecha ? TintaMini.realce : toque.has-hover ? TintaMini.contenedor-alto : transparent;
+                                border-width: d.hoy ? 2px : 0px;
+                                border-color: TintaMini.primario;
+                                clip: true;
+                                Text {
+                                    x: 10px;
+                                    y: 6px;
+                                    text: d.numero;
+                                    font-size: 13px;
+                                    font-weight: d.hoy ? 700 : 500;
+                                    color: d.hoy ? TintaMini.primario : d.del-mes ? TintaMini.texto : TintaMini.contorno.transparentize(0.4);
+                                }
+                                VerticalLayout {
+                                    x: 6px;
+                                    y: 26px;
+                                    width: parent.width - 12px;
+                                    height: parent.height - 30px;
+                                    spacing: 2px;
+                                    alignment: start;
+                                    for c in d.cosas: Rectangle {
+                                        height: 18px;
+                                        border-radius: 5px;
+                                        background: c.vuelve ? transparent : c.color.transparentize(c.hecha ? 0.85 : 0.65);
+                                        border-width: c.vuelve ? 1px : 0px;
+                                        border-color: c.color;
+                                        Text {
+                                            x: 5px;
+                                            width: parent.width - 8px;
+                                            text: c.titulo;
+                                            font-size: 11px;
+                                            color: c.hecha ? TintaMini.contorno : TintaMini.texto;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                    }
+                                    if d.mas > 0: Text {
+                                        text: "+" + d.mas + " más";
+                                        font-size: 10.5px;
+                                        color: TintaMini.texto-suave;
+                                    }
+                                }
+                                toque := TouchArea {
+                                    mouse-cursor: pointer;
+                                    accessible-role: button;
+                                    accessible-label: d.fecha;
+                                    clicked => { root.elegir-dia(d.fecha); }
+                                }
+                            }
+                        }
+                        Caja {
+                            x: parent.width - 360px;
+                            width: 360px;
+                            titulo: root.dia-titulo;
+                            Lista {
+                                x: 8px;
+                                y: 50px;
+                                width: parent.width - 16px;
+                                height: parent.height - 120px;
+                                filas: root.dia-filas;
+                                por-borrar: root.por-borrar;
+                                tildar(id) => { root.tildar(id); }
+                                editar(id) => { root.editar(id); }
+                                quiere-borrar(id) => { root.por-borrar = id; }
+                                borrar(id) => {
+                                    root.por-borrar = "";
+                                    root.borrar(id);
+                                }
+                            }
+                            if root.dia-filas.length == 0: Text {
+                                y: 50px;
+                                width: parent.width;
+                                height: 60px;
+                                text: "Nada anotado para este día.";
+                                font-size: 13px;
+                                color: TintaMini.texto-suave;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                x: 20px;
+                                y: parent.height - 62px;
+                                width: parent.width - 40px;
+                                height: 50px;
+                                text: "Para anotar algo en este día, escribilo arriba: la fecha ya quedó puesta. Los recuadros con borde son las próximas vueltas de lo que se repite.";
+                                font-size: 11.5px;
+                                color: TintaMini.contorno;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    // Recordatorios: lo que vuelve solo
+                    if root.seccion == 2: Caja {
+                        titulo: "Recordatorios";
+                        detalle: "Tareas que vuelven solas: al marcarlas hechas aparece la próxima. Para crear una, elegí cada cuánto arriba.";
+                        Lista {
+                            x: 8px;
+                            y: 50px;
+                            width: parent.width - 16px;
+                            height: parent.height - 58px;
+                            filas: root.recordatorios;
+                            por-borrar: root.por-borrar;
+                            tildar(id) => { root.tildar(id); }
+                            editar(id) => { root.editar(id); }
+                            quiere-borrar(id) => { root.por-borrar = id; }
+                            borrar(id) => {
+                                root.por-borrar = "";
+                                root.borrar(id);
+                            }
+                        }
+                    }
+
+                    // Terminadas: los ultimos 30 dias; el circulo la vuelve a abrir
+                    if root.seccion == 3: Caja {
+                        titulo: "Terminadas";
+                        detalle: "los últimos 30 días. Tocá el círculo para volver a abrir una.";
+                        Lista {
+                            x: 8px;
+                            y: 50px;
+                            width: parent.width - 16px;
+                            height: parent.height - 58px;
+                            filas: root.terminadas;
+                            por-borrar: root.por-borrar;
+                            tildar(id) => { root.destildar(id); }
+                            editar(id) => { root.editar(id); }
+                            quiere-borrar(id) => { root.por-borrar = id; }
+                            borrar(id) => {
+                                root.por-borrar = "";
+                                root.borrar(id);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Encima: cambiar una tarea o un proyecto
+            if root.editando != "" || root.proyecto-editando != "": Rectangle {
+                background: #00000066;
+                TouchArea {
+                    clicked => {
+                        root.editando = "";
+                        root.proyecto-editando = "";
+                    }
+                }
+            }
+            if root.editando != "": Editor {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 560px;
+                height: 520px;
+                proyectos: root.chips;
+                titulo <=> root.e-titulo;
+                fecha <=> root.e-fecha;
+                hora <=> root.e-hora;
+                proyecto <=> root.e-proyecto;
+                repetir <=> root.e-repetir;
+                esperando <=> root.e-esperando;
+                error: root.e-error;
+                guardar => { root.guardar(); }
+                cancelar => { root.editando = ""; }
+                teclado => { root.teclado(); }
+                init => { self.enfocar(); }
+            }
+            if root.proyecto-editando != "": EditorProyecto {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 560px;
+                nuevo: root.proyecto-editando == "nuevo";
+                nombre <=> root.p-nombre;
+                nota <=> root.p-nota;
+                estado <=> root.p-estado;
+                tinte <=> root.p-color;
+                colores: root.colores;
+                error: root.p-error;
+                confirmando <=> root.p-confirmando;
+                guardar => { root.guardar-proyecto(); }
+                cancelar => { root.proyecto-editando = ""; }
+                borrar => { root.borrar-proyecto(); }
+                teclado => { root.teclado(); }
+                init => { self.enfocar(); }
+            }
+        }
+    }
+}

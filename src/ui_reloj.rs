@@ -42,6 +42,20 @@ const DIAS: [&str; 7] = [
 thread_local! {
     static RELOJES: RefCell<Vec<PanelReloj>> = const { RefCell::new(Vec::new()) };
     static TIC: slint::Timer = slint::Timer::default();
+    /// El monitor donde no va (CAE-90: ahi la agenda pone su propia hora)
+    static SIN_RELOJ: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Saca el reloj de ese monitor (el Inicio de la agenda tiene su propia hora).
+pub fn sacar_de(i: usize) {
+    SIN_RELOJ.set(Some(i));
+    repasar();
+}
+
+/// La hora de ahora, como "09" y "05".
+pub fn horas_y_minutos() -> (String, String) {
+    let t = ahora();
+    (format!("{:02}", t.wHour), format!("{:02}", t.wMinute))
 }
 
 pub fn titulo(i: usize) -> String {
@@ -76,9 +90,9 @@ pub fn armar(
 pub fn repasar() {
     let (prendido, animar) = (si(Opcion::Reloj), si(Opcion::Animaciones));
     RELOJES.with(|r| {
-        for p in r.borrow().iter() {
+        for (i, p) in r.borrow().iter().enumerate() {
             p.set_animar(animar);
-            p.set_prendido(prendido);
+            p.set_prendido(prendido && SIN_RELOJ.get() != Some(i));
         }
     });
 }

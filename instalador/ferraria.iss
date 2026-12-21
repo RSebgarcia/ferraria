@@ -9,6 +9,10 @@
   #define Programa "..\target\release\ferraria.exe"
 #endif
 
+#ifndef Conector
+  #define Conector "..\target\release\ferraria-agenda.exe"
+#endif
+
 [Setup]
 ; Este numero identifica a Ferraria entre versiones: no se cambia. Esta tambien en src/actualizar.rs
 AppId={{6B1F0C52-4F6E-4E0B-9C1D-FE44A41A0131}
@@ -58,6 +62,8 @@ Name: "iniciar"; Description: "{cm:AlIniciar}"
 
 [Files]
 Source: "{#Programa}"; DestDir: "{app}"; DestName: "ferraria.exe"; Flags: ignoreversion
+; El conector de Claude para la agenda (CAE-149)
+Source: "{#Conector}"; DestDir: "{app}"; DestName: "ferraria-agenda.exe"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
@@ -74,6 +80,7 @@ Filename: "{app}\ferraria.exe"; Description: "{cm:Abrir}"; Flags: nowait postins
 Type: files; Name: "{app}\ferraria.anterior.exe"
 Type: files; Name: "{app}\ferraria.mala.exe"
 Type: files; Name: "{app}\ferraria.nuevo.exe"
+Type: files; Name: "{app}\ferraria-agenda*.exe"
 Type: files; Name: "{app}\ferraria*.log"
 Type: filesandordirs; Name: "{app}\edge-ferraria"
 Type: files; Name: "{userprograms}\Ferraria - Restore the taskbar.lnk"
@@ -95,7 +102,13 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
   if not Cerrar then
-    Result := CustomMessage('SigueAbierta');
+    Result := CustomMessage('SigueAbierta')
+  else
+  begin
+    { Si Claude tiene abierto el conector no se puede pisar, pero si correr a un lado }
+    DeleteFile(ExpandConstant('{app}\ferraria-agenda.viejo.exe'));
+    RenameFile(ExpandConstant('{app}\ferraria-agenda.exe'), ExpandConstant('{app}\ferraria-agenda.viejo.exe'));
+  end;
 end;
 
 procedure CurStepChanged(Paso: TSetupStep);

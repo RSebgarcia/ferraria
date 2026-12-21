@@ -5,6 +5,9 @@
 //! - La de antes queda al lado (ferraria.anterior.exe). Si la nueva no llega a estar abierta un minuto, la proxima
 //!   vez que se abre vuelve la de antes, y a esa version no se la baja mas.
 //! - Lo elegido en los ajustes vive en otros archivos: no se toca.
+//! - El conector de Claude para la agenda (CAE-149) sigue a la version que esta abierta: se baja aparte, en toda PC,
+//!   porque la agenda se empieza desde Claude. Asi tambien le llega a quien actualiza desde una version que no lo
+//!   conocia.
 
 use crate::ajustes::{si, Opcion};
 use crate::ui_avisos::{avisar, Tipo};
@@ -20,6 +23,7 @@ use windows_sys::Win32::System::Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, R
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REPO: &str = "RSebgarcia/ferraria";
 const ARCHIVO: &str = "ferraria.exe";
+const CONECTOR: &str = "ferraria-agenda.exe";
 /// Con esto abierta se da por buena.
 const A_PRUEBA: Duration = Duration::from_secs(60);
 const CADA: Duration = Duration::from_secs(6 * 60 * 60);
@@ -33,6 +37,8 @@ pub struct Recuerdo {
     a_prueba: Option<(String, u32)>,
     /// La que no anduvo.
     mala: Option<String>,
+    /// De que version es el conector de la agenda
+    conector: Option<String>,
 }
 
 /// En que anda, para mostrarlo en About.
@@ -91,6 +97,7 @@ pub fn al_arrancar() -> bool {
         e.actualizacion = Recuerdo {
             a_prueba: None,
             mala: Some(version),
+            ..Default::default()
         }
     });
     if let Err(e) = volver(&exe) {
@@ -125,6 +132,7 @@ pub fn arrancar() {
         anotar_en_windows();
         loop {
             if si(Opcion::Actualizar) {
+                al_dia_el_conector();
                 mirar();
             }
             std::thread::sleep(CADA);
@@ -166,6 +174,71 @@ fn mirar() {
     });
 }
 
+/// Trae el conector de la version que esta abierta, si no es el que hay.
+fn al_dia_el_conector() {
+    let Some(exe) = instalado().map(|e| e.with_file_name(CONECTOR)) else {
+        return;
+    };
+    if exe.is_file() && estado::leer().actualizacion.conector.as_deref() == Some(VERSION) {
+        return;
+    }
+    match traer_conector(&exe, VERSION) {
+        Ok(true) => {
+            estado::cambiar(|e| e.actualizacion.conector = Some(VERSION.into()));
+            registro::anotar(&format!("el conector de la agenda quedo en la {VERSION}"));
+        }
+        // Esa version no esta publicada
+        Ok(false) => {}
+        Err(e) => registro::anotar(&format!("conector de la agenda: {e}")),
+    }
+}
+
+/// Deja en `exe` el conector de esa version, si no es el que ya esta.
+fn traer_conector(exe: &Path, version: &str) -> Result<bool, &'static str> {
+    let texto = web::pedir(
+        w!("api.github.com"),
+        &format!("/repos/{REPO}/releases/tags/v{version}"),
+    )
+    .ok_or("Could not reach GitHub. Try again later")?;
+    let Some(nuevo) = entender(&texto, REPO, |n| n == CONECTOR)? else {
+        return Ok(false);
+    };
+    let esta = std::fs::read(exe).ok().and_then(|b| sha256(&b));
+    if esta.as_ref() == Some(&nuevo.sha256) {
+        return Ok(true);
+    }
+    let bytes = web::bajar(w!("github.com"), &nuevo.ruta, TOPE)
+        .ok_or("The download was interrupted. Try again later")?;
+    if sha256(&bytes).as_deref() != Some(nuevo.sha256.as_str()) || !bytes.starts_with(b"MZ") {
+        return Err("The download did not match the published version, so it was discarded");
+    }
+    poner_conector(exe, &bytes).map_err(|e| {
+        registro::anotar(&format!("no se pudo poner el conector: {e}"));
+        "Could not replace the program file"
+    })?;
+    Ok(true)
+}
+
+/// Con Claude usandolo no se puede pisar, pero si correr a un lado: lo nuevo vale desde la proxima vez que lo abra.
+fn poner_conector(exe: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let (nuevo, viejo) = (
+        exe.with_extension("nuevo.exe"),
+        exe.with_extension("viejo.exe"),
+    );
+    std::fs::write(&nuevo, bytes)?;
+    let _ = std::fs::remove_file(&viejo);
+    let habia = exe.is_file();
+    if habia {
+        std::fs::rename(exe, &viejo)?;
+    }
+    std::fs::rename(&nuevo, exe).inspect_err(|_| {
+        if habia {
+            let _ = std::fs::rename(&viejo, exe);
+        }
+    })
+}
+
+/// La version nueva que quedo lista, si habia.
 fn intentar(exe: &Path, actual: &str) -> Result<Option<String>, &'static str> {
     let texto = web::pedir(
         w!("api.github.com"),
@@ -370,6 +443,36 @@ mod tests {
         assert_eq!(std::fs::read(anterior(&exe)).unwrap(), b"vieja");
         assert_eq!(estado::leer().actualizacion.a_prueba, Some((v.clone(), 0)));
         assert_eq!(intentar(&exe, &v), Ok(None), "ya es la ultima");
+    }
+
+    #[test]
+    fn cambia_el_conector() {
+        let d = std::env::temp_dir().join(format!("ferraria-conector-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let exe = d.join(CONECTOR);
+        // La primera vez no hay ninguno; despues el de antes queda a un lado, aunque ya hubiera otro
+        for v in ["uno", "dos", "tres"] {
+            poner_conector(&exe, v.as_bytes()).unwrap();
+            assert_eq!(std::fs::read(&exe).unwrap(), v.as_bytes());
+        }
+        // Abierto por Claude: un programa andando no se puede pisar, pero si mover
+        let cmd = std::env::var("ComSpec").unwrap();
+        std::fs::copy(cmd, &exe).unwrap();
+        let mut abierto = std::process::Command::new(&exe)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(std::fs::write(&exe, "pisado").is_err());
+        poner_conector(&exe, b"cuatro").unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"cuatro");
+        // Y si sigue abierto el que quedo a un lado, no se pierde el que esta
+        assert!(poner_conector(&exe, b"cinco").is_err());
+        assert_eq!(std::fs::read(&exe).unwrap(), b"cuatro");
+        abierto.kill().unwrap();
+        abierto.wait().unwrap();
+        poner_conector(&exe, b"cinco").unwrap();
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

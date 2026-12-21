@@ -160,6 +160,36 @@ emparejan una sola vez:
 - **Si dice "Looking for the other PC" y no aparece:** las dos tienen que estar prendidas y en la misma red, y la
   otra tiene que seguir mostrando el código.
 
+## La agenda (CAE-90)
+
+La agenda personal de ella: proyectos, tareas, recordatorios, notas y entreno. Es la "Mesa de trabajo", la app web
+que usaba antes, pasada a Ferraria. Se hace por etapas; ya están los datos, el conector de Claude, el panel, el
+Inicio del segundo monitor y la agenda entera.
+
+- **Los datos** están en `Documentos\Ferraria\ferraria-agenda.json` (afuera del repo y de la instalación, así
+  los encuentran igual la Ferraria instalada, la del repo y el conector). No viaja a la otra PC. **No se borra ni se edita a mano:** se cambia con el conector (o, más adelante, desde Ferraria). Una vez por
+  día queda una copia de cómo estaba en `ferraria-agenda.respaldo`.
+- **Con la Ferraria del instalador**, el conector está en `%LOCALAPPDATA%\Programs\Ferraria\ferraria-agenda.exe` desde
+  la 0.2.5 (CAE-149) y se pone al día solo: si no estaba, aparece un minuto después de abrir Ferraria. Para que Claude use
+  ese: `claude mcp remove --scope user ferraria-agenda` y después
+  `claude mcp add --scope user ferraria-agenda -- "$env:LOCALAPPDATA\Programs\Ferraria\ferraria-agenda.exe"`.
+- **El conector de Claude** de la carpeta del repo es `target\release\ferraria-agenda.exe`, un servidor MCP. Está registrado en Claude Code
+  (alcance de usuario) con `claude mcp add --scope user ferraria-agenda -- C:\Ferraria\target\release\ferraria-agenda.exe`
+  (sin `--carpeta` usa Documentos\Ferraria).
+  `actualizar.ps1` lo pone al día junto con Ferraria.
+- **El panel express** sale arriba a la derecha con **Win+Alt+H** o llevando el mouse a ese rincón (si ningún
+  otro panel está puesto ahí): hoy, los próximos 7 días, lo que hay para hacer y lo que
+  espera a alguien. Ahí se anota (con proyecto y fecha), se tilda, se cambia (clic en la tarea) y se borra (la X
+  y otro clic para confirmar). Si Claude la cambia con el panel abierto, se ve enseguida. Abierto con el mouse,
+  se cierra solo al irse; con el atajo, con Esc.
+- **El Inicio** queda siempre sobre el escritorio del segundo monitor, a la derecha: hoy, el mes, las notas
+  rápidas y el entreno con el bloque de foco (el pomodoro de Ferraria). **Abrir agenda** abre la agenda entera en
+  ese monitor: Tablero (lo que viene, cómo vengo y los proyectos), Calendario, Recordatorios y Terminadas.
+- **Solo en esta PC:** Ferraria arma todo esto y toma Win+Alt+H solo si existe ese archivo. En la PC
+  de Rodrigo no hay archivo, así que no aparece nada.
+- **Pasar la Mesa de nuevo:** Claude exporta las colecciones de la Mesa (projects, tasks, notes, training) y
+  `.\scripts\agenda-desde-mesa.ps1` las convierte. La agenda que había queda como `ferraria-agenda.antes.json`.
+
 ## Si algo sale mal
 
 - **Ferraria se cerró sola:** vuelve a abrirse en unos segundos. Si no vuelve, en el menú Inicio está "Ferraria". Por
