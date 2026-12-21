@@ -21,6 +21,7 @@ mod edge;
 mod emojis;
 mod equipo;
 mod estado;
+mod extras;
 mod fondos;
 mod glazewm;
 mod inicio;

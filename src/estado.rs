@@ -40,6 +40,9 @@ pub struct Estado {
     pub ajustes: crate::ajustes::Guardados,
     #[serde(default)]
     pub bienvenida: bool,
+    /// Si ya se ofrecieron los programas aparte (CAE-137): una sola vez.
+    #[serde(default)]
+    pub extras_ofrecidos: bool,
     #[serde(default)]
     pub actualizacion: crate::actualizar::Recuerdo,
     /// Como estaba la barra de tareas antes de que Ferraria la escondiera (CAE-61); None = no la escondio.

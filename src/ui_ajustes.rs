@@ -1,4 +1,4 @@
-//! La ventana de ajustes (CAE-60), la de Stellaria: Win+Alt+S o el lanzador. Siete paginas que se arman aca como una
+//! La ventana de ajustes (CAE-60), la de Stellaria: Win+Alt+S o el lanzador. Ocho paginas que se arman aca como una
 //! lista de secciones y filas; ui/panel-ajustes.slint sabe dibujar cada tipo de fila.
 //!
 //! Casi todo se aplica en el momento. Las medidas y GlazeWM piden reiniciar Ferraria: hay un boton que lo hace y
@@ -14,9 +14,9 @@ use crate::ui_lanzador::{self, LISTA_ATAJOS, VARIANTES};
 use crate::ui_notas::Pareja;
 use crate::widgets::{self, Widget, DEL_TABLERO, UTILES};
 use crate::{
-    actualizar, avisos, campanita, clima, estado, fondos, inicio, tecla_win, tema, ui_bandeja,
-    ui_notas, ui_reloj, ui_tablero, ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste,
-    PanelAjustes, SeccionAjuste,
+    actualizar, avisos, campanita, clima, estado, extras, fondos, inicio, tecla_win, tema,
+    ui_bandeja, ui_notas, ui_reloj, ui_tablero, ui_utilidades, ventanas, Barra, FilaAjuste,
+    OpcionAjuste, PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -40,6 +40,7 @@ const FONDO: usize = 2;
 const ESCRITORIO: usize = 3;
 const PANELES: usize = 4;
 const ATAJOS: usize = 5;
+const EXTRAS: usize = 6;
 
 /// Las partes de la barra: nombre, icono, como se llama y que muestra.
 const PARTES: [(&str, &str, &str, &str); 10] = [
@@ -171,12 +172,21 @@ pub fn esperar_a_la_anterior() -> Option<usize> {
 
 /// Ya estan las ventanas: vuelve a la pagina de antes de reiniciar o, la primera vez, da la bienvenida.
 pub fn al_arrancar(pagina: Option<usize>) {
+    let e = estado::leer();
+    if !e.bienvenida && pagina.is_none() {
+        // Una sola vez, se siga o no. Los extras son uno de sus pasos
+        estado::cambiar(|e| (e.bienvenida, e.extras_ofrecidos) = (true, true));
+        return abrir(Some(BIENVENIDA));
+    }
+    // A quien ya la tenia, al actualizar (CAE-137): tambien una sola vez, y solo si le falta alguno
+    if e.bienvenida && !e.extras_ofrecidos {
+        estado::cambiar(|e| e.extras_ofrecidos = true);
+        if extras::estan().contains(&false) {
+            return abrir(Some(EXTRAS));
+        }
+    }
     if pagina.is_some() {
         abrir(pagina);
-    } else if !estado::leer().bienvenida {
-        // Una sola vez, se siga o no
-        estado::cambiar(|e| e.bienvenida = true);
-        abrir(Some(BIENVENIDA));
     }
 }
 
@@ -297,7 +307,7 @@ fn chip(icono: &str, texto: &str) -> OpcionAjuste {
 impl Ventana {
     fn abrir(self: &Rc<Self>, pagina: Option<usize>) {
         if let Some(p) = pagina {
-            self.pagina.set(p.min(6));
+            self.pagina.set(p.min(7));
         }
         if !self.panel.get_abierto() {
             self.cierre.stop();
@@ -365,6 +375,7 @@ impl Ventana {
             ESCRITORIO => self.escritorio(),
             PANELES => self.paneles(),
             ATAJOS => self.atajos(),
+            EXTRAS => self.extras(),
             _ => self.acerca(),
         };
         p.set_heroe_icono(h.icono.into());
@@ -417,7 +428,7 @@ impl Ventana {
             forma: 0,
             titulo: "Welcome to Ferraria",
             texto:
-                "Four quick steps to make it yours. You can change everything later in this window.",
+                "Five quick steps to make it yours. You can change everything later in this window.",
             chips: Vec::new(),
         };
         let texto = |t: &str| fila(10, "", "", "", t);
@@ -457,6 +468,7 @@ impl Ventana {
                     ),
                 ],
             ),
+            seccion("Extras", de_extras(&extras::estan())),
             seccion(
                 "Ready",
                 vec![
@@ -1000,6 +1012,22 @@ impl Ventana {
         (h, v)
     }
 
+    fn extras(&self) -> (Heroe, Vec<SeccionAjuste>) {
+        let estan = extras::estan();
+        let hay = estan.iter().filter(|e| **e).count();
+        let h = Heroe {
+            icono: "\u{e87b}",
+            forma: 2,
+            titulo: "Better together",
+            texto: "Free programs that Ferraria works with. Each one is optional and comes from its authors, checked before it opens.",
+            chips: vec![chip(
+                "\u{e86c}",
+                &format!("{hay} of {} installed", extras::EXTRAS.len()),
+            )],
+        };
+        (h, vec![seccion("Programs", de_extras(&estan))])
+    }
+
     fn acerca(&self) -> (Heroe, Vec<SeccionAjuste>) {
         let version = concat!("Version ", env!("CARGO_PKG_VERSION"));
         let h = Heroe {
@@ -1301,7 +1329,9 @@ impl Ventana {
                 sistema::abrir(&config::archivo().to_string_lossy());
             }
             _ => {
-                if let Some(clave) = que.strip_prefix("mostrar_icono:") {
+                if let Some(nombre) = que.strip_prefix("extra:") {
+                    extras::instalar(nombre);
+                } else if let Some(clave) = que.strip_prefix("mostrar_icono:") {
                     ui_bandeja::ocultar(clave, false);
                     self.pintar(false);
                 } else if let Some(id) = que.strip_prefix("mostrar_app:") {
@@ -1324,6 +1354,37 @@ impl Ventana {
             .window()
             .set_position(slint::PhysicalPosition::new(x - dx, y - dy));
     }
+}
+
+/// Una fila por programa aparte, con lo que se puede hacer con el (CAE-137).
+fn de_extras(estan: &[bool]) -> Vec<FilaAjuste> {
+    use extras::Paso;
+    (extras::EXTRAS.iter().enumerate())
+        .map(|(i, e)| {
+            let quieta = |detalle: &str| fila(2, "", e.icono, e.nombre, detalle);
+            let que = format!("extra:{}", e.nombre);
+            let con = |detalle: &str, b| boton(&que, e.icono, e.nombre, detalle, b);
+            match extras::paso(i) {
+                Some(Paso::Espera) => quieta("Waiting for the other one to finish"),
+                Some(Paso::Bajando(p)) => quieta(&format!("Downloading… {p} %")),
+                Some(Paso::Instalando) => quieta("Installing… Windows may ask for permission"),
+                // Es el unico que Ferraria abre al arrancar
+                Some(Paso::Listo) if e.nombre == "GlazeWM" => FilaAjuste {
+                    clave: "reiniciar".into(),
+                    ..con(
+                        "Installed. Ferraria starts using it when it restarts",
+                        ("\u{f053}", "Restart"),
+                    )
+                },
+                _ if estan[i] => quieta(&format!("Installed · {}", e.que)),
+                Some(Paso::Fallo(m)) => con(m, ("\u{e5d5}", "Try again")),
+                _ => con(
+                    &format!("{} · {} MB", e.que, e.megas),
+                    ("\u{f090}", "Install"),
+                ),
+            }
+        })
+        .collect()
 }
 
 /// Con que PC se comparten las notitas (CAE-97).
@@ -1656,6 +1717,51 @@ pub fn armar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Dibuja los extras, instalados y sin instalar, y la bienvenida, afuera de la pantalla, en la carpeta
+    /// FERRARIA_VOLCAR (CAE-137): `cargo test dibuja_los_extras -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_los_extras() {
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let mut dibujos = Vec::new();
+        for (nombre, pagina) in [
+            ("hay", EXTRAS),
+            ("faltan", EXTRAS),
+            ("bienvenida", BIENVENIDA),
+        ] {
+            let (tx, _) = std::sync::mpsc::channel();
+            armar(&[], &config::interna(), tx, &[]).unwrap();
+            let v = ventana().unwrap();
+            let w = v.panel.window();
+            w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+            v.pagina.set(pagina);
+            v.pintar(true);
+            v.panel.set_abierto(true);
+            if nombre == "faltan" {
+                let filas = de_extras(&[true, false, false, false, false]);
+                v.secciones.set_vec(vec![seccion("Programs", filas)]);
+            }
+            if nombre == "bienvenida" {
+                let v = v.clone();
+                let ms = Duration::from_millis(500);
+                slint::Timer::single_shot(ms, move || v.panel.invoke_abajo());
+            }
+            dibujos.push((nombre, v));
+        }
+        slint::Timer::single_shot(Duration::from_secs(2), move || {
+            for (nombre, v) in &dibujos {
+                let f = v.panel.window().take_snapshot().unwrap();
+                let (an, al) = (f.width(), f.height());
+                let color = image::ColorType::Rgba8;
+                let ruta = format!("{carpeta}/extras-{nombre}.png");
+                image::save_buffer(ruta, f.as_bytes(), an, al, color).unwrap();
+            }
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop_until_quit().unwrap();
+    }
 
     fn v(t: &str) -> Vec<String> {
         t.split(' ').map(Into::into).collect()
