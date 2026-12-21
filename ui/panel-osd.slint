@@ -68,6 +68,39 @@ component Vertical inherits Rectangle {
     }
 }
 
+// La luz nocturna de Windows (CAE-106): vale para todas las pantallas, por eso ocupa el ancho del panel
+component Nocturna inherits Rectangle {
+    in property <bool> prendida;
+    in property <bool> animar: true;
+    callback clicked <=> toque.clicked;
+    height: 34px;
+    border-radius: 17px;
+    background: prendida ? TintaMini.primario : TintaMini.realce;
+    accessible-role: button;
+    accessible-label: "Night light";
+    accessible-checkable: true;
+    accessible-checked: prendida;
+    accessible-action-default => { toque.clicked(); }
+    animate background { duration: animar ? 200ms : 0ms; }
+    Rectangle {
+        border-radius: 17px;
+        background: toque.pressed ? icono.color.with-alpha(0.16) : toque.has-hover ? icono.color.with-alpha(0.08) : transparent;
+    }
+    icono := Text {
+        text: "\u{f03d}";
+        font-family: "Material Symbols Rounded";
+        font-size: 20px;
+        color: prendida ? TintaMini.sobre-primario : TintaMini.sobre-realce;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    toque := Toque {
+        ayuda: prendida ? "Night light: on" : "Night light: off";
+        costado: true;
+        mouse-cursor: pointer;
+    }
+}
+
 export component PanelOsd inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
@@ -80,6 +113,9 @@ export component PanelOsd inherits Window {
     in property <bool> mic-mudo;
     in property <bool> con-brillo;
     in property <int> brillo;
+    in property <bool> con-nocturna;
+    in property <bool> nocturna;
+    callback cambiar-nocturna();
     callback poner-volumen(int);
     callback poner-microfono(int);
     callback poner-brillo(int);
@@ -94,38 +130,48 @@ export component PanelOsd inherits Window {
         animar: root.animar;
         radio: root.radio;
         superficie: TintaMini.superficie;
-        HorizontalLayout {
+        VerticalLayout {
             padding: 16px;
             spacing: 12px;
-            Vertical {
-                nombre: "Volume";
-                valor: volumen;
-                mudo: root.mudo;
-                icono: volumen-icono;
-                animar: root.animar;
-                cambiar(v) => {
-                    root.poner-volumen(v);
+            HorizontalLayout {
+                spacing: 12px;
+                Vertical {
+                    nombre: "Volume";
+                    valor: volumen;
+                    mudo: root.mudo;
+                    icono: volumen-icono;
+                    animar: root.animar;
+                    cambiar(v) => {
+                        root.poner-volumen(v);
+                    }
+                }
+                Vertical {
+                    nombre: "Microphone";
+                    valor: microfono;
+                    mudo: mic-mudo;
+                    icono: mic-mudo ? "\u{e02b}" : "\u{e029}";
+                    animar: root.animar;
+                    cambiar(v) => {
+                        root.poner-microfono(v);
+                    }
+                }
+                if con-brillo: Vertical {
+                    nombre: "Brightness";
+                    valor: brillo;
+                    // brightness_1 a brightness_7
+                    icono: ["\u{e3a6}", "\u{e3a7}", "\u{e3a8}", "\u{e3a9}", "\u{e3aa}", "\u{e3ab}", "\u{e3ac}"][min(6, round(brillo * 6 / 100))];
+                    animar: root.animar;
+                    paso: 4;
+                    cambiar(v) => {
+                        root.poner-brillo(v);
+                    }
                 }
             }
-            Vertical {
-                nombre: "Microphone";
-                valor: microfono;
-                mudo: mic-mudo;
-                icono: mic-mudo ? "\u{e02b}" : "\u{e029}";
+            if con-nocturna: Nocturna {
+                prendida: root.nocturna;
                 animar: root.animar;
-                cambiar(v) => {
-                    root.poner-microfono(v);
-                }
-            }
-            if con-brillo: Vertical {
-                nombre: "Brightness";
-                valor: brillo;
-                // brightness_1 a brightness_7
-                icono: ["\u{e3a6}", "\u{e3a7}", "\u{e3a8}", "\u{e3a9}", "\u{e3aa}", "\u{e3ab}", "\u{e3ac}"][min(6, round(brillo * 6 / 100))];
-                animar: root.animar;
-                paso: 4;
-                cambiar(v) => {
-                    root.poner-brillo(v);
+                clicked => {
+                    root.cambiar-nocturna();
                 }
             }
         }
