@@ -3,9 +3,10 @@
 
 use crate::ajustes::{self, si, Opcion};
 use crate::clima::Clima;
-use crate::config::Config;
+use crate::config::{Config, Medidas};
 use crate::equipo::{self, Disco, Ficha, Lectura};
 use crate::letras::{self, Linea};
+use crate::lugares::Panel;
 use crate::medios::{self, Ahora, Pedido};
 use crate::monitores::{self, Monitor};
 use crate::{red, sistema, ui_notas, widgets, DiaClima, DiaMes, LectorTablero, PanelTablero};
@@ -80,9 +81,7 @@ struct Musica {
 struct Tablero {
     panel: PanelTablero,
     mons: Vec<Monitor>,
-    barra: f32,
-    borde: f32,
-    radio: f32,
+    med: Medidas,
     /// Lo que mide la pagina de inicio
     inicio: Cell<(f32, f32)>,
     donde: Cell<usize>,
@@ -149,7 +148,7 @@ pub fn alternar(i: Option<usize>, pestana: Option<i32>) {
     t.abrir(i, false);
 }
 
-/// Lo pidio el mouse desde el borde de arriba.
+/// Lo pidio el mouse desde su borde.
 pub fn asomar(i: usize) {
     if let Some(t) = tablero() {
         if !t.panel.get_abierto() {
@@ -168,16 +167,15 @@ impl Tablero {
         self.adentro.set(Instant::now());
         self.cierre.stop();
 
-        // La ventana tiene el tamano de la pagina mas grande, al centro del hueco
+        // La ventana tiene el tamano de la pagina mas grande
         let mayor = |f: fn(&(f32, f32)) -> f32| PAGINAS.iter().map(f).fold(0.0, f32::max);
-        let ancho = mayor(|p| p.0) + DE_MAS.0 + 2.0 * self.radio;
-        let alto = mayor(|p| p.1) + DE_MAS.1;
-        let w = p.window();
-        crate::tamano::medir(w, ancho, alto);
-        w.set_position(slint::PhysicalPosition::new(
-            (self.centro(&m) - ancho * k / 2.0) as i32,
-            m.y + (self.borde * k) as i32,
-        ));
+        let s = ajustes::sitio(Panel::Tablero);
+        p.set_lado(s.lado() as i32);
+        p.set_esquina(s.esquina());
+        let t = (mayor(|p| p.0) + DE_MAS.0, mayor(|p| p.1) + DE_MAS.1);
+        let t = s.con_curvas(t, self.med.cajones);
+        crate::tamano::medir(p.window(), t.0, t.1);
+        p.window().set_position(s.donde(&m, &self.med, t));
 
         let t = hoy();
         self.mes.set((t.0, t.1));
@@ -202,11 +200,6 @@ impl Tablero {
         let ms = Duration::from_millis(50);
         self.vigia
             .start(slint::TimerMode::Repeated, ms, move || yo.vigilar());
-    }
-
-    /// El centro del hueco, que empieza despues de la barra, en pixeles.
-    fn centro(&self, m: &Monitor) -> f32 {
-        centro(m, self.barra, self.borde)
     }
 
     /// Pone los widgets del inicio en su lugar (CAE-96).
@@ -302,16 +295,15 @@ impl Tablero {
             return self.cerrar();
         }
         if self.con_mouse.get() {
-            let (x, y) = monitores::mouse();
             let (ancho, alto) = match self.panel.get_pestana() {
                 INICIO => self.inicio.get(),
                 // Sin la letra es mas baja
                 MULTIMEDIA if !self.panel.get_con_letra() => (1000.0, 320.0),
                 p => PAGINAS[p as usize],
             };
-            let medio = (ancho + DE_MAS.0) / 2.0 + self.radio;
-            let encima = (x as f32 - self.centro(&m)).abs() <= medio * m.escala
-                && (m.y..=m.y + ((alto + DE_MAS.1 + self.borde) * m.escala) as i32).contains(&y);
+            let s = ajustes::sitio(Panel::Tablero);
+            let t = s.con_curvas((ancho + DE_MAS.0, alto + DE_MAS.1), self.med.cajones);
+            let encima = s.encima(&m, &self.med, t, monitores::mouse());
             if encima {
                 self.adentro.set(Instant::now());
             } else if self.adentro.get().elapsed() > Duration::from_millis(140) {
@@ -723,11 +715,6 @@ pub fn clima(c: Option<&Clima>) {
     p.set_pronostico(ModelRc::new(VecModel::from(dias)));
 }
 
-/// El centro del hueco de un monitor, en pixeles.
-pub fn centro(m: &Monitor, barra: f32, borde: f32) -> f32 {
-    m.x as f32 + (m.ancho as f32 + (barra - borde) * m.escala) / 2.0
-}
-
 pub fn armar(
     mons: &[Monitor],
     cfg: &Config,
@@ -741,9 +728,7 @@ pub fn armar(
     let t = Rc::new(Tablero {
         panel,
         mons: mons.to_vec(),
-        barra: cfg.medidas.izquierda(),
-        borde: cfg.medidas.borde,
-        radio: cfg.medidas.cajones,
+        med: cfg.medidas,
         inicio: Cell::new((PAGINAS[0].0, PAGINAS[0].1)),
         donde: Cell::new(0),
         con_mouse: Cell::new(false),

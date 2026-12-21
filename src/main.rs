@@ -31,6 +31,7 @@ mod inicio;
 mod juegos;
 mod lanzador;
 mod letras;
+mod lugares;
 mod medios;
 mod menu_nativo;
 mod miniatura;
@@ -87,6 +88,7 @@ mod vertical;
 mod web;
 mod widgets;
 
+use config::Lado;
 use monitores::Capa;
 use slint::Model;
 use std::cell::Cell;
@@ -150,8 +152,9 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         f.set_nombre(format!("ferraria-marco-{i}").into());
         f.set_superficie(config::color(&cfg.colores.superficie));
         f.set_izquierda(cfg.medidas.izquierda());
+        f.set_arriba(cfg.medidas.arriba());
+        f.set_derecha(cfg.medidas.derecha());
         f.set_pie(cfg.medidas.pie());
-        f.set_borde(cfg.medidas.borde);
         f.set_radio(cfg.medidas.radio);
         let w = f.window();
         w.set_position(slint::PhysicalPosition::new(m.x, m.y));
@@ -164,7 +167,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
 
     // Una barra por monitor (CAE-9). Se guardan para que vivan mientras corre el programa.
     let mut barras = Vec::new();
-    let abajo = cfg.medidas.abajo;
+    let lado = cfg.medidas.lado;
+    let acostada = lado.acostado();
     for (i, m) in mons.iter().enumerate() {
         let b = Barra::new()?;
         b.set_nombre(format!("ferraria-barra-{i}").into());
@@ -172,21 +176,25 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         b.set_primario(config::color(&cfg.colores.primario));
         b.set_texto(config::color(&cfg.colores.texto));
         b.set_escala(m.escala);
-        b.set_acostada(abajo);
-        b.set_largo(if abajo { m.ancho } else { m.alto } as f32 / m.escala);
+        b.set_acostada(acostada);
+        b.set_al_reves(matches!(lado, Lado::Arriba | Lado::Derecha));
+        b.set_largo(if acostada { m.ancho } else { m.alto } as f32 / m.escala);
         b.set_grosor(cfg.medidas.barra);
         b.set_borde(cfg.medidas.borde);
         let orden: Vec<slint::SharedString> = cfg.barra.orden.iter().map(|s| s.into()).collect();
         b.set_orden(slint::ModelRc::new(slint::VecModel::from(orden)));
         let w = b.window();
         let grosor = (cfg.medidas.barra * m.escala).round() as i32;
-        if abajo {
-            w.set_position(slint::PhysicalPosition::new(m.x, m.y + m.alto - grosor));
-            w.set_size(slint::PhysicalSize::new(m.ancho as u32, grosor as u32));
+        w.set_position(match lado {
+            Lado::Derecha => slint::PhysicalPosition::new(m.x + m.ancho - grosor, m.y),
+            Lado::Abajo => slint::PhysicalPosition::new(m.x, m.y + m.alto - grosor),
+            _ => slint::PhysicalPosition::new(m.x, m.y),
+        });
+        w.set_size(if acostada {
+            slint::PhysicalSize::new(m.ancho as u32, grosor as u32)
         } else {
-            w.set_position(slint::PhysicalPosition::new(m.x, m.y));
-            w.set_size(slint::PhysicalSize::new(grosor as u32, m.alto as u32));
-        }
+            slint::PhysicalSize::new(grosor as u32, m.alto as u32)
+        });
         b.show()?;
         barras.push(b);
     }
@@ -222,16 +230,21 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         let (b, r) = (cfg_p.medidas.borde, cfg_p.medidas.cajones);
         let centro_logo = b + (8.0 + 18.0) * interfaz.k / popups.k;
         let (ancho, alto) = (300.0, 176.0); // como en ui/panel-modo.slint
-        let largo = if abajo { ancho } else { alto };
+        let largo = if acostada { ancho } else { alto };
         let desde = (b + r).max(centro_logo - largo / 2.0) - r;
         let desde = (desde * m.escala).round() as i32;
         let separa = (cfg_p.medidas.barra * m.escala + 2.0 * mons[i].escala).round() as i32;
-        p.set_lado(if abajo { 3 } else { 0 });
-        p.window().set_position(if abajo {
-            let alto = (alto * m.escala).round() as i32;
-            slint::PhysicalPosition::new(m.x + desde, m.y + m.alto - separa - alto)
-        } else {
-            slint::PhysicalPosition::new(m.x + separa, m.y + desde)
+        p.set_lado(lado as i32);
+        let px = |v: f32| (v * m.escala).round() as i32;
+        p.window().set_position(match lado {
+            Lado::Izquierda => slint::PhysicalPosition::new(m.x + separa, m.y + desde),
+            Lado::Arriba => slint::PhysicalPosition::new(m.x + desde, m.y + separa),
+            Lado::Derecha => {
+                slint::PhysicalPosition::new(m.x + m.ancho - separa - px(ancho), m.y + desde)
+            }
+            Lado::Abajo => {
+                slint::PhysicalPosition::new(m.x + desde, m.y + m.alto - separa - px(alto))
+            }
         });
         p.show()?;
         paneles.push(p);
@@ -486,7 +499,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                         // El titulo va en lo que sobra, con su icono arriba; si es muy poco, no va
                         let libre = libre - tareas.len() as f32 * 34.0 - 6.0 - 28.0;
                         // Acostada sobra lugar: un titulo larguisimo quedaria de lado a lado
-                        let libre = if abajo { libre.min(420.0) } else { libre };
+                        let libre = if acostada { libre.min(420.0) } else { libre };
                         let (icono, titulo) =
                             match arriba.filter(|_| libre >= 60.0 && ajustes::en_barra("app")) {
                                 Some(t) => (
@@ -498,7 +511,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                                         (12.5 * k).round() as i32,
                                         (libre * k) as i32,
                                         color_nombre.load(Ordering::Relaxed).to_be_bytes(),
-                                        abajo,
+                                        acostada,
                                     ),
                                 ),
                                 None => (None, None),
@@ -1063,17 +1076,19 @@ mod pruebas {
             .unwrap();
     }
 
-    /// Dibuja la barra en las dos posiciones, afuera de la pantalla, y la guarda en la carpeta FERRARIA_VOLCAR
+    /// Dibuja la barra en los cuatro bordes, afuera de la pantalla, y la guarda en la carpeta FERRARIA_VOLCAR
     /// (CAE-130): `cargo test dibuja_la_barra -- --ignored`
     #[test]
     #[ignore]
     fn dibuja_la_barra() {
         motor_de_dibujo();
         let mut barras = Vec::new();
-        for abajo in [false, true] {
+        for lado in Lado::TODOS {
+            let abajo = lado.acostado();
             let b = Barra::new().unwrap();
             let largo = if abajo { 1920 } else { 1080 };
             b.set_acostada(abajo);
+            b.set_al_reves(matches!(lado, Lado::Arriba | Lado::Derecha));
             b.set_largo(largo as f32);
             b.set_escala(1.0);
             b.set_horas("09".into());

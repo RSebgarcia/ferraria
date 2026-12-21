@@ -1,9 +1,10 @@
-//! El panel de volumen, microfono y brillo (CAE-56), el "OSD" de Stellaria: sale del borde derecho al llevar
-//! el mouse ahi o al cambiar el volumen, y se va solo. Hay uno, que va al monitor donde hace falta.
+//! El panel de volumen, microfono y brillo (CAE-56), el "OSD" de Stellaria: sale del borde derecho (o de
+//! donde se elija, CAE-142) al llevar el mouse ahi o al cambiar el volumen, y se va solo. Hay uno, que va al monitor donde hace falta.
 
-use crate::ajustes::{si, Opcion};
+use crate::ajustes::{self, si, Opcion};
 use crate::brillo::{self, Pedido};
-use crate::config::Config;
+use crate::config::{Config, Medidas};
+use crate::lugares::Panel;
 use crate::monitores::{self, Monitor};
 use crate::nocturna;
 use crate::sistema::{self, Niveles, Orden};
@@ -20,15 +21,14 @@ pub const TITULO: &str = "ferraria-osd";
 const ALTO: f32 = 212.0;
 /// Lo que suma el boton de la luz nocturna.
 const NOCTURNA: f32 = 46.0;
-const ANCHO: (f32, f32) = (112.0, 158.0);
+pub const ANCHO: (f32, f32) = (112.0, 158.0);
 /// Si salio solo, cuanto se queda.
 const SOLO: Duration = Duration::from_millis(1600);
 
 struct Osd {
     panel: PanelOsd,
     mons: Vec<Monitor>,
-    borde: f32,
-    radio: f32,
+    med: Medidas,
     /// En que monitor esta
     donde: Cell<usize>,
     brillos: RefCell<Vec<Option<i32>>>,
@@ -127,14 +127,13 @@ impl Osd {
         let n = nocturna::leer();
         p.set_con_nocturna(n.is_some());
         p.set_nocturna(n == Some(true));
+        let s = ajustes::sitio(Panel::Volumen);
+        p.set_lado(s.lado() as i32);
+        p.set_esquina(s.esquina());
         let (ancho, alto) = self.tamano();
-        let k = m.escala;
         let w = p.window();
         crate::tamano::medir(w, ancho, alto);
-        w.set_position(slint::PhysicalPosition::new(
-            m.x + m.ancho - ((self.borde + ancho) * k).round() as i32,
-            m.y + ((m.alto as f32 - alto * k) / 2.0) as i32,
-        ));
+        w.set_position(s.donde(&m, &self.med, (ancho, alto)));
     }
 
     fn tamano(&self) -> (f32, f32) {
@@ -144,22 +143,15 @@ impl Osd {
         } else {
             0.0
         };
-        (
-            if con { ANCHO.1 } else { ANCHO.0 },
-            ALTO + abajo + 2.0 * self.radio,
-        )
+        let t = (if con { ANCHO.1 } else { ANCHO.0 }, ALTO + abajo);
+        ajustes::sitio(Panel::Volumen).con_curvas(t, self.med.cajones)
     }
 
     /// Cada 50 ms mientras esta abierto: se va como en Stellaria.
     fn vigilar(self: &Rc<Self>) {
         let (m, ahora) = (self.mons[self.donde.get()], Instant::now());
-        let (x, y) = monitores::mouse();
-        let (ancho, alto) = self.tamano();
-        let k = m.escala;
-        // Con el marco y un poco de aire alrededor
-        let izquierda = m.x + m.ancho - ((self.borde + ancho + self.radio) * k) as i32;
-        let encima = (izquierda..m.x + m.ancho).contains(&x)
-            && (y - m.y - m.alto / 2).abs() as f32 <= alto * k / 2.0;
+        let s = ajustes::sitio(Panel::Volumen);
+        let encima = s.encima(&m, &self.med, self.tamano(), monitores::mouse());
         // Arrastrando un deslizador se puede ir lejos
         let arrastra = self.con_mouse.get() && unsafe { GetAsyncKeyState(VK_LBUTTON as i32) } < 0;
         if encima || arrastra {
@@ -224,8 +216,7 @@ pub fn armar(
     let o = Rc::new(Osd {
         panel,
         mons: mons.to_vec(),
-        borde: cfg.medidas.borde,
-        radio: cfg.medidas.cajones,
+        med: cfg.medidas,
         donde: Cell::new(0),
         brillos: RefCell::new(vec![None; mons.len()]),
         a_brillo: RefCell::default(),

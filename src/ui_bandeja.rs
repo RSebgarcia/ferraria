@@ -6,7 +6,7 @@
 use crate::ajustes::{si, Opcion};
 use crate::apps;
 use crate::bandeja::{self, Accion, Icono};
-use crate::config::Medidas;
+use crate::config::{Lado, Medidas};
 use crate::monitores::{self, Monitor};
 use crate::{estado, novedades, sistema, ui_menu, ui_tareas, Barra, IconoBandeja, PanelBandeja};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
@@ -213,7 +213,7 @@ pub fn armar(
             match (icono, como.as_str()) {
                 (Some(ic), "der") => {
                     monitores::mostrar(&tit, false);
-                    let y = ui_tareas::a_lo_largo(&m, med.abajo) / m.escala;
+                    let y = ui_tareas::a_lo_largo(&m, med.lado) / m.escala;
                     ui_menu::abrir(i, y, ic, &tx1);
                 }
                 (Some(ic), "izq") if ic.de_windows().is_some() => {
@@ -297,20 +297,18 @@ fn ubicar(p: &PanelBandeja, m: &Monitor, med: &Medidas, y: f32) {
     let (ancho, alto) = (p.get_ancho(), p.get_alto());
     crate::tamano::medir(p.window(), ancho, alto);
     let k = m.escala;
-    let separa = ((med.barra + 8.0) * k).round() as i32;
-    if med.abajo {
-        let aire = (10.0 * k).round() as i32;
-        let (izquierda, tope) = (
-            m.x + ((y - ancho / 2.0) * k).round() as i32,
-            m.x + m.ancho - (ancho * k).round() as i32 - aire,
-        );
-        return p.window().set_position(slint::PhysicalPosition::new(
-            izquierda.min(tope).max(m.x + aire),
-            m.y + m.alto - separa - (alto * k).round() as i32,
-        ));
-    }
-    let arriba = m.y + ((y - alto / 2.0) * k).round() as i32;
-    let tope = m.y + m.alto - ((alto + 10.0) * k).round() as i32;
-    p.window()
-        .set_position(slint::PhysicalPosition::new(m.x + separa, arriba.min(tope)));
+    let px = |v: f32| (v * k).round() as i32;
+    let (separa, aire) = (px(med.barra + 8.0), px(10.0));
+    // Centrado con el icono, sin salirse
+    let lugar = |mide: f32, desde: i32, largo: i32| {
+        let tope = desde + largo - px(mide) - aire;
+        (desde + px(y - mide / 2.0)).min(tope).max(desde + aire)
+    };
+    let (x, y) = match med.lado {
+        Lado::Izquierda => (m.x + separa, lugar(alto, m.y, m.alto)),
+        Lado::Arriba => (lugar(ancho, m.x, m.ancho), m.y + separa),
+        Lado::Derecha => (m.x + m.ancho - separa - px(ancho), lugar(alto, m.y, m.alto)),
+        Lado::Abajo => (lugar(ancho, m.x, m.ancho), m.y + m.alto - separa - px(alto)),
+    };
+    p.window().set_position(slint::PhysicalPosition::new(x, y));
 }

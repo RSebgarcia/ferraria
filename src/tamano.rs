@@ -32,8 +32,8 @@ pub fn topes(mons: &[Monitor], med: &Medidas, interfaz: f32) -> (f32, f32) {
     let general = tope(mons, (0.0, 0.0), INTERFAZ);
     let g = interfaz.clamp(MINIMO, general) / 100.0;
     let saca = (
-        (med.izquierda() + med.borde) * g,
-        (med.borde + med.pie()) * g,
+        (med.izquierda() + med.derecha()) * g,
+        (med.arriba() + med.pie()) * g,
     );
     (general, tope(mons, saca, POPUPS))
 }
@@ -122,7 +122,7 @@ mod tests {
         borde: 8.0,
         radio: 8.0,
         cajones: 25.0,
-        abajo: false,
+        lado: crate::config::Lado::Izquierda,
     };
 
     fn pantalla(ancho: i32, alto: i32, escala: f32) -> Vec<Monitor> {

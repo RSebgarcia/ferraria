@@ -27,7 +27,7 @@ export struct OpcionAjuste {
 // tipo: 0 si o no, 1 deslizador, 2 boton (sin texto = solo informa), 3 para escribir, 4 para elegir (chips),
 // 5 para elegir (pegados), 6 esquemas de color, 7 parte que se ordena arrastrando, 8 atajos, 10 texto, 11 tarjetas,
 // 12 botones sueltos, 13 como quedan las partes (mide valor x maximo, achicado a `paso`; `texto` y `unidad` son sus
-// puntas), 14 lleva a otra pagina, 15 titulo chico
+// puntas), 14 lleva a otra pagina, 15 titulo chico, 16 el mapa de Positions
 export struct FilaAjuste {
     tipo: int,
     clave: string,
@@ -271,6 +271,404 @@ component Teclas inherits HorizontalLayout {
     }
 }
 
+// Uno de los que se llevan por el mapa: un panel o la barra
+component Ficha inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <bool> elegida;
+    in property <bool> foco;
+    in property <bool> parada;
+    // Donde esta el mouse en la ventana
+    callback tomar(length, length);
+    callback llevar(length, length);
+    callback soltar(bool);
+    callback clic();
+    callback paso(int, int);
+    property <color> tinta: elegida ? TintaMini.superficie : TintaMini.sobre-realce;
+    width: parada ? 30px : fila.preferred-width;
+    height: parada ? 92px : 30px;
+    border-radius: 15px;
+    border-width: teclas.has-focus ? 2px : 0px;
+    border-color: TintaMini.primario;
+    background: elegida ? TintaMini.texto : TintaMini.realce;
+    fila := HorizontalLayout {
+        visible: !parada;
+        padding-left: 9px;
+        padding-right: 13px;
+        spacing: 7px;
+        Simbolo {
+            text: icono;
+            font-size: 17px;
+            color: tinta;
+        }
+        Text {
+            text: nombre;
+            font-size: 13px;
+            font-weight: 500;
+            color: tinta;
+            vertical-alignment: center;
+        }
+    }
+    if parada: Simbolo {
+        text: icono;
+        font-size: 17px;
+        color: tinta;
+    }
+    Capa {
+        border-radius: 15px;
+        tinta: root.tinta;
+        sobre: toque.has-hover;
+    }
+    teclas := FocusScope {
+        focus-on-click: false;
+        accessible-role: button;
+        accessible-label: "Move " + nombre + " with the arrow keys";
+        key-pressed(e) => {
+            if (e.text == Key.LeftArrow) {
+                root.paso(-1, 0);
+            } else if (e.text == Key.RightArrow) {
+                root.paso(1, 0);
+            } else if (e.text == Key.UpArrow) {
+                root.paso(0, -1);
+            } else if (e.text == Key.DownArrow) {
+                root.paso(0, 1);
+            } else if (e.text == Key.Return || e.text == " ") {
+                root.clic();
+            } else {
+                return reject;
+            }
+            return accept;
+        }
+    }
+    // La que el teclado acaba de mover se queda con el foco
+    init => {
+        if (foco) {
+            teclas.focus();
+        }
+    }
+    toque := TouchArea {
+        mouse-cursor: self.pressed ? grabbing : grab;
+        property <length> en-x: self.absolute-position.x + self.mouse-x;
+        property <length> en-y: self.absolute-position.y + self.mouse-y;
+        pointer-event(ev) => {
+            if ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down {
+                root.tomar(self.en-x, self.en-y);
+            } else if ev.button == PointerEventButton.left && ev.kind == PointerEventKind.up {
+                root.soltar(true);
+            } else if ev.kind == PointerEventKind.cancel {
+                root.soltar(false);
+            }
+        }
+        moved => {
+            root.llevar(self.en-x, self.en-y);
+        }
+    }
+}
+
+// La pantalla en chico (CAE-142): la barra se lleva a un borde y los paneles a uno de los ocho lugares. Al costado,
+// lo mismo para lo elegido, con botones. `f.valor` es el borde de la barra; `primero` y `ultimo`, la columna y el
+// renglon de lo elegido, y `puntas`, si se abre con el mouse
+component Mapa inherits Rectangle {
+    in property <FilaAjuste> f;
+    in property <string> foco;
+    callback alternar(string, bool);
+    callback hacer(string);
+    callback elegir(string, string);
+    callback con-teclado(string, string);
+
+    property <int> barra: f.valor;
+    property <bool> acostada: barra == 1 || barra == 3;
+    // Lo que se esta llevando; sin nombre = la barra
+    property <string> tirada;
+    property <string> tirada-icono;
+    property <string> tirada-nombre;
+    property <bool> con-mouse;
+    property <bool> tomada;
+    property <bool> tira;
+    property <Point> desde;
+    property <Point> ahora;
+    property <float> rx: (ahora.x - pantalla.absolute-position.x) / pantalla.width;
+    property <float> ry: (ahora.y - pantalla.absolute-position.y) / pantalla.height;
+    // Con un poco de aire: al llevarla a un borde es facil pasarse
+    property <bool> sobre: rx >= -0.06 && rx <= 1.06 && ry >= -0.08 && ry <= 1.08;
+    // Adonde va si se suelta: el lugar de ahi, o el borde mas cerca
+    property <int> va-x: rx < 0.333 ? 0 : rx > 0.667 ? 2 : 1;
+    property <int> va-y: ry < 0.333 ? 0 : ry > 0.667 ? 2 : 1;
+    property <float> cerca: min(min(rx, 1 - rx), min(ry * 0.6, (1 - ry) * 0.6));
+    property <int> va-borde: cerca == rx ? 0 : cerca == 1 - rx ? 2 : cerca == ry * 0.6 ? 1 : 3;
+
+    // En el medio del borde de la barra no puede ir uno que se abre con el mouse
+    pure function puede(mouse: bool, x: int, y: int) -> bool {
+        return !(x == 1 && y == 1) && !(mouse && ((barra == 0 && x == 0 && y == 1) || (barra == 1 && x == 1 && y == 0) || (barra == 2 && x == 2 && y == 1) || (barra == 3 && x == 1 && y == 2)));
+    }
+    pure function centro-x(x: int) -> length {
+        return pantalla.width * (x == 0 ? 0.21 : x == 1 ? 0.5 : 0.79);
+    }
+    pure function centro-y(y: int) -> length {
+        return pantalla.height * (y == 0 ? 0.2 : y == 1 ? 0.5 : 0.8);
+    }
+    function tomar(id: string, icono: string, nombre: string, mouse: bool, x: length, y: length) {
+        tirada = id;
+        tirada-icono = icono;
+        tirada-nombre = nombre;
+        con-mouse = mouse;
+        desde = { x: x, y: y };
+        ahora = { x: x, y: y };
+        tomada = true;
+    }
+    function seguir(x: length, y: length) {
+        if (tomada) {
+            ahora = { x: x, y: y };
+            if (abs((x - desde.x) / 1px) + abs((y - desde.y) / 1px) > 6) {
+                tira = true;
+            }
+        }
+    }
+    function soltar(bien: bool) {
+        if (!tomada) {
+            return;
+        }
+        tomada = false;
+        if (!tira) {
+            if (bien) {
+                root.elegir("mapa_elegir", tirada);
+            }
+            return;
+        }
+        tira = false;
+        if (bien && sobre) {
+            if (tirada == "") {
+                root.elegir("lugar_barra", va-borde);
+            } else if (puede(con-mouse, va-x, va-y)) {
+                root.elegir("mapa:" + tirada, va-x + "," + va-y);
+            }
+        }
+    }
+    // Por el centro pasa de largo
+    function paso(id: string, x: int, y: int, dx: int, dy: int) {
+        if (x + dx == 1 && y + dy == 1) {
+            root.con-teclado("mapa:" + id, (1 + dx) + "," + (1 + dy));
+        } else {
+            root.con-teclado("mapa:" + id, (x + dx) + "," + (y + dy));
+        }
+    }
+
+    pantalla := Rectangle {
+        x: 6px;
+        y: 6px;
+        width: 464px;
+        height: 332px;
+        border-radius: 16px;
+        background: TintaMini.superficie;
+        // El hueco entre la barra y el marco
+        Rectangle {
+            x: barra == 0 ? 34px : 8px;
+            y: barra == 1 ? 34px : 8px;
+            width: parent.width - (acostada ? 16px : 42px);
+            height: parent.height - (acostada ? 42px : 16px);
+            border-radius: 10px;
+            background: @linear-gradient(140deg, TintaMini.contenedor-primario 0%, TintaMini.contenedor-terciario 100%);
+            opacity: 0.55;
+        }
+        for i in 9: Rectangle {
+            property <int> cx: mod(i, 3);
+            property <int> cy: floor(i / 3);
+            property <bool> en: sobre && va-x == cx && va-y == cy;
+            visible: tira && tirada != "" && puede(con-mouse, cx, cy);
+            x: centro-x(cx) - self.width / 2;
+            y: centro-y(cy) - self.height / 2;
+            width: 128px;
+            height: 92px;
+            border-radius: 12px;
+            border-width: en ? 2px : 1.5px;
+            border-color: TintaMini.primario.transparentize(en ? 0 : 0.6);
+            background: TintaMini.primario.transparentize(en ? 0.7 : 0.9);
+        }
+        for i in 4: Rectangle {
+            visible: tira && tirada == "" && sobre && va-borde == i;
+            x: i == 2 ? parent.width - self.width : 0px;
+            y: i == 3 ? parent.height - self.height : 0px;
+            width: i == 0 || i == 2 ? 34px : parent.width;
+            height: i == 0 || i == 2 ? parent.height : 34px;
+            border-radius: 16px;
+            border-width: 2px;
+            border-color: TintaMini.primario;
+            background: TintaMini.primario.transparentize(0.7);
+        }
+        // La barra: una de una, para que al cambiar de borde vuelva a tomar el foco
+        for b in [barra]: Ficha {
+            parada: b == 0 || b == 2;
+            x: b == 0 ? 2px : b == 2 ? parent.width - 32px : (parent.width - self.width) / 2;
+            y: b == 1 ? 2px : b == 3 ? parent.height - 32px : (parent.height - self.height) / 2;
+            opacity: tira && tirada == "" ? 0.35 : 1;
+            icono: "\u{f7e5}";
+            nombre: "Bar";
+            elegida: f.clave == "";
+            foco: root.foco == "lugar_barra";
+            tomar(x, y) => {
+                root.tomar("", self.icono, self.nombre, false, x, y);
+            }
+            llevar(x, y) => {
+                root.seguir(x, y);
+            }
+            soltar(b) => {
+                root.soltar(b);
+            }
+            clic => {
+                root.con-teclado("mapa_elegir", "");
+            }
+            paso(dx, dy) => {
+                root.con-teclado("lugar_barra", dx < 0 ? 0 : dy < 0 ? 1 : dx > 0 ? 2 : 3);
+            }
+        }
+        for o in f.opciones: Ficha {
+            x: max(38px, min(parent.width - self.width - 38px, centro-x(o.x) - self.width / 2));
+            y: centro-y(o.y) + o.alto * 34px - self.height / 2;
+            opacity: tira && tirada == o.id ? 0.35 : 1;
+            icono: o.icono;
+            nombre: o.nombre;
+            elegida: o.elegida;
+            foco: root.foco == "mapa:" + o.id;
+            tomar(x, y) => {
+                root.tomar(o.id, o.icono, o.nombre, o.ancho > 0, x, y);
+            }
+            llevar(x, y) => {
+                root.seguir(x, y);
+            }
+            soltar(b) => {
+                root.soltar(b);
+            }
+            clic => {
+                root.con-teclado("mapa_elegir", o.id);
+            }
+            paso(dx, dy) => {
+                root.paso(o.id, o.x, o.y, dx, dy);
+            }
+        }
+        if f.texto != "" && !tira: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: cuenta.preferred-width;
+            height: 34px;
+            border-radius: 17px;
+            background: TintaMini.superficie;
+            cuenta := HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                Text {
+                    text: f.texto;
+                    font-size: 12.5px;
+                    color: TintaMini.texto;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if tira: Ficha {
+            x: ahora.x - pantalla.absolute-position.x - self.width / 2;
+            y: ahora.y - pantalla.absolute-position.y - self.height / 2;
+            icono: tirada-icono;
+            nombre: tirada-nombre;
+            elegida: true;
+        }
+    }
+
+    Rectangle {
+        x: 484px;
+        y: 6px;
+        width: parent.width - self.x - 8px;
+        height: 332px;
+        Linea {
+            x: 0px;
+            y: 2px;
+            width: parent.width;
+            height: 24px;
+            text: f.titulo;
+            font-size: 18px;
+            font-weight: 600;
+        }
+        Text {
+            x: 0px;
+            y: 30px;
+            width: parent.width;
+            text: f.detalle;
+            font-size: 12.5px;
+            color: TintaMini.texto-suave;
+            wrap: word-wrap;
+        }
+        for i in 9: Rectangle {
+            property <int> cx: mod(i, 3);
+            property <int> cy: floor(i / 3);
+            property <bool> es-barra: f.clave == "";
+            property <int> lado: cy == 1 ? cx : cy == 0 ? 1 : 3;
+            property <bool> esta: es-barra ? lado == barra : f.primero == cx && f.ultimo == cy;
+            property <bool> libre: es-barra || puede(f.puntas, cx, cy);
+            visible: es-barra ? mod(i, 2) == 1 : i != 4;
+            x: cx * ((parent.width - 12px) / 3 + 6px);
+            y: 94px + cy * 42px;
+            width: (parent.width - 12px) / 3;
+            height: 36px;
+            border-radius: 10px;
+            background: esta ? TintaMini.primario : !libre ? transparent : t9.has-hover ? TintaMini.realce : TintaMini.contenedor-alto;
+            border-width: libre ? 0px : 1px;
+            border-color: TintaMini.contenedor-alto;
+            Simbolo {
+                text: es-barra ? (lado == 0 ? "\u{e5c4}" : lado == 1 ? "\u{e5d8}" : lado == 2 ? "\u{e5c8}" : "\u{e5db}") : esta ? f.icono : "";
+                font-size: 18px;
+                color: esta ? TintaMini.sobre-primario : TintaMini.texto;
+            }
+            t9 := Toque {
+                ayuda: libre ? "" : "The bar is here";
+                mouse-cursor: libre ? pointer : default;
+                accessible-role: button;
+                accessible-label: (cy == 0 ? "Top" : cy == 2 ? "Bottom" : "") + (cx == 0 ? " left" : cx == 2 ? " right" : "");
+                clicked => {
+                    if (es-barra) {
+                        root.elegir("lugar_barra", lado);
+                    } else if (libre) {
+                        root.elegir("mapa:" + f.clave, cx + "," + cy);
+                    }
+                }
+            }
+        }
+        if f.puntas: Rectangle {
+            x: 0px;
+            y: 228px;
+            width: parent.width;
+            height: 44px;
+            Text {
+                x: 0px;
+                width: parent.width - 62px;
+                text: "Open with the mouse at the edge";
+                font-size: 13px;
+                color: TintaMini.texto;
+                wrap: word-wrap;
+            }
+            Palanca {
+                x: parent.width - self.width;
+                prendido: f.prendido;
+                animar: true;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: switch;
+                accessible-label: "Open with the mouse at the edge";
+                accessible-checked: f.prendido;
+                clicked => {
+                    root.alternar(f.clave, !f.prendido);
+                }
+            }
+        }
+        Boton {
+            x: 0px;
+            y: parent.height - self.height;
+            icono: f.boton-icono;
+            texto: f.boton;
+            clic => {
+                root.hacer(f.unidad);
+            }
+        }
+    }
+}
+
 component Fila inherits Rectangle {
     in property <FilaAjuste> f;
     in property <bool> animar;
@@ -288,6 +686,7 @@ component Fila inherits Rectangle {
     callback llevar(length);
     callback soltar();
     callback paso(int);
+    callback con-teclado(string, string);
 
     // Cuantas por renglon, en las que van en grilla
     property <int> por-renglon: f.tipo == 8 ? 2 : f.tipo == 11 ? 3 : f.tipo == 4 ? 4 : 5;
@@ -305,7 +704,8 @@ component Fila inherits Rectangle {
         : f.tipo == 10 ? parrafo.preferred-height + 12px
         : f.tipo == 11 ? 116px
         : f.tipo == 13 ? f.maximo * f.paso * 1px + (f.texto != "" ? 58px : 40px)
-        : f.tipo == 15 ? 30px : 52px;
+        : f.tipo == 15 ? 30px
+        : f.tipo == 16 ? 344px : 52px;
     border-radius: 14px;
 
     if comun: Rectangle {
@@ -711,6 +1111,22 @@ component Fila inherits Rectangle {
             }
         }
     }
+    if f.tipo == 16: Mapa {
+        f: f;
+        foco: root.foco;
+        alternar(c, v) => {
+            root.alternar(c, v);
+        }
+        hacer(c) => {
+            root.hacer(c);
+        }
+        elegir(c, v) => {
+            root.elegir(c, v);
+        }
+        con-teclado(c, v) => {
+            root.con-teclado(c, v);
+        }
+    }
     if f.tipo == 15: Linea {
         x: 14px;
         y: 8px;
@@ -854,6 +1270,7 @@ component Seccion inherits Rectangle {
     callback previa(string, int);
     callback mover(string, int, bool);
     callback correr(length);
+    callback con-teclado(string, string);
 
     // El arrastre guiado (CAE-143): solo para arriba y para abajo, y solo donde puede ir
     property <length> cada: 58px;
@@ -983,6 +1400,9 @@ component Seccion inherits Rectangle {
                 soltar => {
                     root.soltar();
                 }
+                con-teclado(c, v) => {
+                    root.con-teclado(c, v);
+                }
                 paso(d) => {
                     if (f.puntas) {
                         root.mover(f.clave, d < 0 ? f.primero : f.ultimo, true);
@@ -1093,6 +1513,8 @@ export component PanelAjustes inherits Window {
     callback escrito(string, string);
     callback previa(string, int);
     callback mover-parte(string, int, bool);
+    // Lo mismo que `elegir`, con las flechas en el mapa
+    callback con-teclado(string, string);
     callback buscar();
     callback cerrar();
     // Se tomo el encabezado para mover la ventana, y se esta moviendo
@@ -1376,6 +1798,9 @@ export component PanelAjustes inherits Window {
                         }
                         escrito(c, v) => {
                             root.escrito(c, v);
+                        }
+                        con-teclado(c, v) => {
+                            root.con-teclado(c, v);
                         }
                         previa(c, n) => {
                             root.previa(c, n);

@@ -1,7 +1,7 @@
 // El tablero (CAE-57), el "dashboard" de Stellaria: sale de arriba, al centro, con cuatro pestanas. La ventana
 // tiene siempre el tamano de la pestana mas grande; adentro, el cajon se estira de una a otra.
 import { Icono } from "icono.slint";
-import { Cajon } from "cajon.slint";
+import { Cajon, Sitio } from "cajon.slint";
 import { Toque } from "ayuda.slint";
 import { TintaMini } from "panel-mini.slint";
 import { Forma, Formas } from "formas.slint";
@@ -815,6 +815,9 @@ export component PanelTablero inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
     in property <length> radio: 25px;
+    // De donde sale (CAE-142): ver Cajon
+    in property <int> lado: 1;
+    in property <int> esquina: 0;
     in-out property <int> pestana;
     callback cerrar();
     callback elegir-pestana(int);
@@ -964,11 +967,12 @@ export component PanelTablero inherits Window {
         }
 
         Cajon {
-            x: (parent.width - self.width) / 2;
-            y: 0px;
-            width: root.ancho + 32px + 2 * root.radio;
-            height: root.alto + 94px;
-            lado: 1;
+            x: Sitio.x(root.lado, root.esquina, parent.width - self.width);
+            y: Sitio.y(root.lado, parent.height - self.height);
+            width: root.ancho + 32px + Sitio.curva-x(root.lado, root.esquina, root.radio);
+            height: root.alto + 94px + Sitio.curva-y(root.lado, root.esquina, root.radio);
+            lado: root.lado;
+            esquina: root.esquina;
             abierto: root.abierto;
             animar: root.animar;
             radio: root.radio;

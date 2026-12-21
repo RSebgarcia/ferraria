@@ -66,7 +66,7 @@ export component PanelModo inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
     in property <length> radio: 8px;
-    // De donde sale: 0 = barra a la izquierda, 3 = barra abajo (CAE-130)
+    // En que borde esta la barra: 0 izquierda, 1 arriba, 2 derecha, 3 abajo (CAE-130, CAE-142)
     in property <int> lado: 0;
     callback encima(bool);
     callback elegir(string);
@@ -75,8 +75,8 @@ export component PanelModo inherits Window {
     no-frame: true;
     background: transparent;
     default-font-family: "Google Sans Flex";
-    width: lado == 3 ? 300px + 2 * radio : 300px;
-    height: lado == 3 ? 176px : 176px + 2 * radio;
+    width: lado == 1 || lado == 3 ? 300px + 2 * radio : 300px;
+    height: lado == 1 || lado == 3 ? 176px : 176px + 2 * radio;
 
     // Todo el panel cuenta como "encima": mientras el mouse este aca, no se cierra
     area := TouchArea {

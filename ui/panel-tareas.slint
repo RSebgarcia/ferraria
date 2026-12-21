@@ -69,10 +69,10 @@ export component PanelTareas inherits Window {
     in property <length> caja-alto: -1px;
     in property <bool> morfar;
     in property <bool> entra: true;
-    // De donde sale: 0 = barra a la izquierda, 3 = barra abajo (CAE-130)
+    // En que borde esta la barra: 0 izquierda, 1 arriba, 2 derecha, 3 abajo (CAE-130, CAE-142)
     in property <int> lado: 0;
     // Donde quedo el cajon: el programa recorta la ventana a eso
-    out property <length> region-desde: lado == 3 ? cajon.caja-izquierda : cajon.caja-arriba;
+    out property <length> region-desde: lado == 1 || lado == 3 ? cajon.caja-izquierda : cajon.caja-arriba;
     out property <length> region-ancho: cajon.caja-ancho-real;
     out property <length> region-alto: cajon.caja-alto-real;
     callback caja-movio();
