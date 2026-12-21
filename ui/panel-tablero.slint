@@ -929,7 +929,9 @@ export component PanelTablero inherits Window {
 
     // El tamano de cada pagina (src/ui_tablero.rs usa los mismos)
     property <[length]> anchos: [ancho-inicio, 1000px, 940px, 840px];
-    property <[length]> altos: [alto-inicio, 320px, 382px, 462px];
+    property <[length]> altos: [alto-inicio, alto-medios, 382px, 462px];
+    // Con la letra, mas lugar para leerla (CAE-139)
+    property <length> alto-medios: con-letra ? 400px : 320px;
     property <length> ancho: anchos[pestana];
     property <length> alto: altos[pestana];
     // Recien abierto no se estira: aparece ya del tamano justo
@@ -1605,7 +1607,9 @@ export component PanelTablero inherits Window {
                         x: 843px;
                         y: 0px;
                         width: 1000px;
-                        height: 320px;
+                        height: alto-medios;
+                        // Lo que no es la lista queda centrado
+                        property <length> baja: (self.height - 320px) / 2;
                         border-radius: 16px;
                         clip: true;
                         Rectangle {
@@ -1616,7 +1620,7 @@ export component PanelTablero inherits Window {
                         }
                         Forma {
                             x: 32px;
-                            y: 26px;
+                            y: 26px + baja;
                             width: 268px;
                             height: 268px;
                             forma: Formas.galleta;
@@ -1624,7 +1628,7 @@ export component PanelTablero inherits Window {
                         }
                         Caratula {
                             x: 52px;
-                            y: 46px;
+                            y: 46px + baja;
                             width: 228px;
                             letra: 72px;
                             tapa: tapa-grande;
@@ -1665,7 +1669,7 @@ export component PanelTablero inherits Window {
 
                         if hay: Rectangle {
                             x: 344px;
-                            y: 0px;
+                            y: baja;
                             width: 312px;
                             height: 320px;
                             Linea {
@@ -1780,7 +1784,7 @@ export component PanelTablero inherits Window {
                             x: 684px;
                             y: 16px;
                             width: 300px;
-                            height: 288px;
+                            height: parent.height - 32px;
                             property <length> alto-lista: min(136px, max(24px, lectores.length * 60px - 6px));
                             Linea {
                                 x: 4px;
@@ -1894,30 +1898,38 @@ export component PanelTablero inherits Window {
                                     opacity: 0.7;
                                     wrap: word-wrap;
                                 }
-                                // Cada linea mide 30 px: la que se canta queda en el medio
+                                // Las largas ocupan varios renglones: cada una avisa donde quedo, y la que se canta
+                                // va al medio (CAE-139)
                                 hoja := Rectangle {
                                     x: 4px;
                                     y: 24px;
                                     width: 292px;
                                     height: parent.height - 24px;
                                     clip: true;
-                                    property <length> corrida: self.height / 2 - 15px - max(0, letra-va) * 30px;
+                                    property <length> medio;
+                                    property <length> corrida: self.height / 2 - medio;
                                     animate corrida { duration: 400ms; easing: cubic-bezier(0.34, 0.8, 0.34, 1); }
-                                    for t[i] in letra: Text {
-                                        // Solo se dibujan las que entran
-                                        visible: abs(i - max(0, letra-va)) < 8;
-                                        x: 0px;
-                                        y: hoja.corrida + i * 30px;
+                                    VerticalLayout {
+                                        y: hoja.corrida;
                                         width: 292px;
-                                        height: 30px;
-                                        text: t;
-                                        font-size: i == letra-va ? 15px : 14.5px;
-                                        font-weight: i == letra-va ? 600 : 400;
-                                        color: i == letra-va ? TintaMini.primario : TintaMini.texto-suave;
-                                        opacity: i == letra-va ? 1 : i < letra-va ? 0.35 : 0.6;
-                                        overflow: elide;
-                                        vertical-alignment: center;
-                                        animate opacity { duration: 300ms; }
+                                        height: self.preferred-height;
+                                        spacing: 10px;
+                                        for t[i] in letra: renglon := Text {
+                                            property <length> medio: self.y + self.height / 2;
+                                            property <bool> va: i == max(0, letra-va);
+                                            init => { if (va) { hoja.medio = medio; } }
+                                            changed va => { if (va) { hoja.medio = medio; } }
+                                            changed medio => { if (va) { hoja.medio = medio; } }
+                                            // Solo se dibujan las que entran
+                                            visible: abs(i - max(0, letra-va)) < 8;
+                                            text: t;
+                                            font-size: 15px;
+                                            font-weight: i == letra-va ? 600 : 400;
+                                            color: i == letra-va ? TintaMini.primario : TintaMini.texto-suave;
+                                            opacity: i == letra-va ? 1 : i < letra-va ? 0.35 : 0.6;
+                                            wrap: word-wrap;
+                                            animate opacity { duration: 300ms; }
+                                        }
                                     }
                                 }
                             }

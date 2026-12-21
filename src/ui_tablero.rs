@@ -32,7 +32,7 @@ pub const TIEMPO: i32 = 3;
 /// La del inicio es la mas grande que puede ser: depende de los widgets (CAE-96).
 const PAGINAS: [(f32, f32); 4] = [
     (827.0, 367.0),
-    (1000.0, 320.0),
+    (1000.0, 400.0),
     (940.0, 382.0),
     (840.0, 462.0),
 ];
@@ -305,6 +305,8 @@ impl Tablero {
             let (x, y) = monitores::mouse();
             let (ancho, alto) = match self.panel.get_pestana() {
                 INICIO => self.inicio.get(),
+                // Sin la letra es mas baja
+                MULTIMEDIA if !self.panel.get_con_letra() => (1000.0, 320.0),
                 p => PAGINAS[p as usize],
             };
             let medio = (ancho + DE_MAS.0) / 2.0 + self.radio;
@@ -675,7 +677,6 @@ pub fn notas(v: Option<ui_notas::Vista>) {
     }
 }
 
-/// Llego el clima (None = esta apagado).
 /// Se prendio o se apago la letra de las canciones.
 pub fn con_letra(v: bool) {
     if let Some(t) = tablero() {
@@ -683,6 +684,7 @@ pub fn con_letra(v: bool) {
     }
 }
 
+/// Llego el clima (None = esta apagado).
 pub fn clima(c: Option<&Clima>) {
     let Some(t) = tablero() else { return };
     let p = &t.panel;
@@ -942,7 +944,7 @@ mod tests {
             "sin-icono",
         ];
         let mut dibujos = Vec::new();
-        for (pestana, cuantos) in [(INICIO, 1), (INICIO, 3), (MULTIMEDIA, 3)] {
+        for (pestana, cuantos) in [(INICIO, 1), (INICIO, 3), (MULTIMEDIA, 3), (MULTIMEDIA, 1)] {
             let p = PanelTablero::new().unwrap();
             p.set_animar(false);
             p.set_abierto(true);
@@ -952,6 +954,18 @@ mod tests {
             p.set_titulo("Never Gonna Give You Up".into());
             p.set_artista("Rick Astley".into());
             p.set_avance(0.4);
+            // Inventada, con renglones cortos y largos
+            let letra = [
+                "Primera linea corta",
+                "Esta otra es bastante mas larga y ocupa por lo menos dos renglones",
+                "♪",
+                "La que se canta ahora tambien es larga, y tiene que quedar en el medio y entera",
+                "Sigue una corta",
+                "Y al final una muy larga que se estira y se estira hasta pasar de los dos renglones que ocupan las otras",
+                "Fin",
+            ];
+            p.set_letra(ModelRc::new(VecModel::from_iter(letra.map(Into::into))));
+            p.set_letra_va(3);
             let v = ["musica", "reloj", "calendario"].map(String::from);
             let (sitios, ancho, alto) = widgets::tablero(&v, false, false);
             p.set_sitios(ModelRc::new(VecModel::from(sitios.to_vec())));
