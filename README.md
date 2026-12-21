@@ -26,6 +26,10 @@ Si ya había una Ferraria compilada abierta desde otra carpeta, ofrece pasar sus
 Cada unas horas Ferraria mira si hay una versión nueva, la baja y comprueba su huella. Empieza a usarse la próxima vez
 que se abre (o desde Win+Alt+S, About). Los ajustes no se tocan, y si la nueva no arranca vuelve la anterior.
 
+**Extras (CAE-137):** desde Win+Alt+S, Extras (y en la bienvenida) se instalan GlazeWM, ShareX, Aeri, Spotifast y ZapFast. Son
+opcionales. Cada uno se baja de la última versión del GitHub de sus autores y se comprueba su huella antes de abrir su
+instalador. La lista está en `src/extras.rs`.
+
 Para publicar una versión: subir el número en `Cargo.toml` (en una historia, con merge a `main`) y correr
 `.\scripts\publicar.ps1`. GitHub compila, arma el instalador y lo publica.
 
