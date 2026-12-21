@@ -2,7 +2,7 @@
 //! la ultima version publicada por sus autores en GitHub, se comprueba su huella y recien ahi se abre su
 //! instalador. Nada se instala sin elegirlo. Wallpaper Engine no esta: es pago y vive en Steam.
 
-use crate::{actualizar, registro, web};
+use crate::{actualizar, ajustes, registro, web};
 use std::io::Read;
 use std::os::windows::fs::OpenOptionsExt;
 use std::sync::Mutex;
@@ -127,7 +127,13 @@ pub fn instalar(nombre: &str) {
         let e = &EXTRAS[i];
         let r = traer(e, |p| poner(i, p));
         match r {
-            Ok(()) => registro::anotar(&format!("extras: se instalo {}", e.nombre)),
+            Ok(()) => {
+                registro::anotar(&format!("extras: se instalo {}", e.nombre));
+                if e.nombre == "GlazeWM" {
+                    // Si se lo eligio es para usarlo: se abre con Ferraria la proxima vez
+                    ajustes::poner(ajustes::Opcion::GlazeWm, true);
+                }
+            }
             Err(m) => registro::anotar(&format!("extras: {}: {m}", e.nombre)),
         }
         poner(i, r.map_or_else(Paso::Fallo, |()| Paso::Listo));
@@ -233,16 +239,18 @@ fn ejecutar(programa: &str, parametros: &str) -> Result<u32, u32> {
         GetExitCodeProcess, WaitForSingleObject, INFINITE,
     };
     use windows_sys::Win32::UI::Shell::{
-        ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+        ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS,
+        SHELLEXECUTEINFOW,
     };
     let a = |t: &str| -> Vec<u16> { t.encode_utf16().chain([0]).collect() };
     let (programa, parametros) = (a(programa), a(parametros));
     unsafe {
         let mut i: SHELLEXECUTEINFOW = std::mem::zeroed();
         i.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
-        i.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+        i.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
         i.lpFile = programa.as_ptr();
         i.lpParameters = parametros.as_ptr();
+        // SEE_MASK_FLAG_NO_UI: si falla, sin un cartel de Windows que quede esperando
         i.nShow = 1;
         if ShellExecuteExW(&mut i) == 0 {
             return Err(GetLastError());

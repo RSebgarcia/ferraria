@@ -468,7 +468,7 @@ impl Ventana {
                     ),
                 ],
             ),
-            seccion("Extras", de_extras()),
+            seccion("Extras", de_extras(&extras::estan())),
             seccion(
                 "Ready",
                 vec![
@@ -1013,7 +1013,8 @@ impl Ventana {
     }
 
     fn extras(&self) -> (Heroe, Vec<SeccionAjuste>) {
-        let hay = extras::estan().iter().filter(|e| **e).count();
+        let estan = extras::estan();
+        let hay = estan.iter().filter(|e| **e).count();
         let h = Heroe {
             icono: "\u{e87b}",
             forma: 2,
@@ -1024,7 +1025,7 @@ impl Ventana {
                 &format!("{hay} of {} installed", extras::EXTRAS.len()),
             )],
         };
-        (h, vec![seccion("Programs", de_extras())])
+        (h, vec![seccion("Programs", de_extras(&estan))])
     }
 
     fn acerca(&self) -> (Heroe, Vec<SeccionAjuste>) {
@@ -1356,9 +1357,8 @@ impl Ventana {
 }
 
 /// Una fila por programa aparte, con lo que se puede hacer con el (CAE-137).
-fn de_extras() -> Vec<FilaAjuste> {
+fn de_extras(estan: &[bool]) -> Vec<FilaAjuste> {
     use extras::Paso;
-    let estan = extras::estan();
     (extras::EXTRAS.iter().enumerate())
         .map(|(i, e)| {
             let quieta = |detalle: &str| fila(2, "", e.icono, e.nombre, detalle);
@@ -1717,6 +1717,51 @@ pub fn armar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Dibuja los extras, instalados y sin instalar, y la bienvenida, afuera de la pantalla, en la carpeta
+    /// FERRARIA_VOLCAR (CAE-137): `cargo test dibuja_los_extras -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_los_extras() {
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let mut dibujos = Vec::new();
+        for (nombre, pagina) in [
+            ("hay", EXTRAS),
+            ("faltan", EXTRAS),
+            ("bienvenida", BIENVENIDA),
+        ] {
+            let (tx, _) = std::sync::mpsc::channel();
+            armar(&[], &config::interna(), tx, &[]).unwrap();
+            let v = ventana().unwrap();
+            let w = v.panel.window();
+            w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+            v.pagina.set(pagina);
+            v.pintar(true);
+            v.panel.set_abierto(true);
+            if nombre == "faltan" {
+                let filas = de_extras(&[true, false, false, false, false]);
+                v.secciones.set_vec(vec![seccion("Programs", filas)]);
+            }
+            if nombre == "bienvenida" {
+                let v = v.clone();
+                let ms = Duration::from_millis(500);
+                slint::Timer::single_shot(ms, move || v.panel.invoke_abajo());
+            }
+            dibujos.push((nombre, v));
+        }
+        slint::Timer::single_shot(Duration::from_secs(2), move || {
+            for (nombre, v) in &dibujos {
+                let f = v.panel.window().take_snapshot().unwrap();
+                let (an, al) = (f.width(), f.height());
+                let color = image::ColorType::Rgba8;
+                let ruta = format!("{carpeta}/extras-{nombre}.png");
+                image::save_buffer(ruta, f.as_bytes(), an, al, color).unwrap();
+            }
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop_until_quit().unwrap();
+    }
 
     fn v(t: &str) -> Vec<String> {
         t.split(' ').map(Into::into).collect()
