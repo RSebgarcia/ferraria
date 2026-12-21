@@ -49,7 +49,7 @@ pub struct Config {
     pub tema: crate::tema::Ajustes,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 pub struct Medidas {
     /// Grosor de la barra, en px a 96 ppp.
     pub barra: f32,
@@ -60,27 +60,85 @@ pub struct Medidas {
     /// Radio de las curvas y esquinas de los cajones (CAE-51); el de Stellaria.
     #[serde(default = "radio_cajones")]
     pub cajones: f32,
-    /// La barra va acostada en el borde de abajo, y no a la izquierda (CAE-130).
-    #[serde(default)]
-    pub abajo: bool,
+    /// En que borde va la barra (CAE-130, CAE-142). Antes era `abajo`, si o no.
+    #[serde(default, alias = "abajo")]
+    pub lado: Lado,
 }
 
 impl Medidas {
-    /// Lo que ocupa Ferraria a la izquierda: la barra o el marco.
-    pub fn izquierda(&self) -> f32 {
-        if self.abajo {
-            self.borde
-        } else {
+    /// Lo que ocupa Ferraria en ese borde: la barra o el marco.
+    pub fn ocupa(&self, lado: Lado) -> f32 {
+        if self.lado == lado {
             self.barra
+        } else {
+            self.borde
         }
     }
 
-    /// Lo que ocupa abajo.
+    pub fn izquierda(&self) -> f32 {
+        self.ocupa(Lado::Izquierda)
+    }
+
+    pub fn arriba(&self) -> f32 {
+        self.ocupa(Lado::Arriba)
+    }
+
+    pub fn derecha(&self) -> f32 {
+        self.ocupa(Lado::Derecha)
+    }
+
     pub fn pie(&self) -> f32 {
-        if self.abajo {
-            self.barra
-        } else {
-            self.borde
+        self.ocupa(Lado::Abajo)
+    }
+}
+
+/// Un borde de la pantalla, con el numero que usa `Cajon` (ui/cajon.slint).
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Default)]
+#[serde(rename_all = "snake_case", from = "LadoEscrito")]
+pub enum Lado {
+    #[default]
+    Izquierda,
+    Arriba,
+    Derecha,
+    Abajo,
+}
+
+impl Lado {
+    pub const TODOS: [Lado; 4] = [Lado::Izquierda, Lado::Arriba, Lado::Derecha, Lado::Abajo];
+
+    /// La barra ahi va acostada.
+    pub fn acostado(self) -> bool {
+        matches!(self, Lado::Arriba | Lado::Abajo)
+    }
+
+    /// Lo que se agarra de ese borde crece para el lado del cero.
+    pub fn lejano(self) -> bool {
+        matches!(self, Lado::Derecha | Lado::Abajo)
+    }
+
+    pub fn enfrente(self) -> Lado {
+        Self::TODOS[(self as usize + 2) % 4]
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum LadoEscrito {
+    Abajo(bool),
+    Nombre(String),
+}
+
+impl From<LadoEscrito> for Lado {
+    fn from(v: LadoEscrito) -> Lado {
+        match v {
+            LadoEscrito::Abajo(true) => Lado::Abajo,
+            LadoEscrito::Abajo(false) => Lado::Izquierda,
+            LadoEscrito::Nombre(n) => match n.as_str() {
+                "arriba" => Lado::Arriba,
+                "derecha" => Lado::Derecha,
+                "abajo" => Lado::Abajo,
+                _ => Lado::Izquierda,
+            },
         }
     }
 }
@@ -404,5 +462,29 @@ pub fn color(hex: &str) -> slint::Color {
     match (h.len(), u32::from_str_radix(h, 16)) {
         (6, Ok(v)) => slint::Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8),
         _ => slint::Color::from_rgb_u8(128, 128, 128),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lo guardado antes de poder elegir los cuatro bordes decia si o no (CAE-142).
+    #[test]
+    fn el_borde_de_la_barra_de_antes() {
+        let lee = |t: &str| {
+            let t = format!("barra = 48.0\nborde = 8.0\nradio = 8.0\ncajones = 25.0\n{t}");
+            toml::from_str::<Medidas>(&t).unwrap()
+        };
+        assert_eq!(lee("").lado, Lado::Izquierda);
+        assert_eq!(lee("abajo = false").lado, Lado::Izquierda);
+        assert_eq!(lee("abajo = true").lado, Lado::Abajo);
+        for lado in Lado::TODOS {
+            let m = Medidas { lado, ..lee("") };
+            assert_eq!(
+                toml::from_str::<Medidas>(&toml::to_string(&m).unwrap()).unwrap(),
+                m
+            );
+        }
     }
 }

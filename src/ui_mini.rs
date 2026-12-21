@@ -30,7 +30,7 @@ pub fn crear(mons: &[Monitor], cfg: &Config) -> Result<Vec<PanelMini>, slint::Pl
             p.set_nombre(titulo(i).into());
             p.set_radio(cfg.medidas.cajones);
             p.set_animar(cfg.movimiento.animaciones);
-            p.set_lado(if cfg.medidas.abajo { 3 } else { 0 });
+            p.set_lado(cfg.medidas.lado as i32);
             p.window()
                 .set_position(slint::PhysicalPosition::new(m.x, m.y));
             p.show()?;

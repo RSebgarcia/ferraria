@@ -188,8 +188,9 @@ pub fn arrancar(mons: &[Monitor], med: Medidas) {
                 lado,
                 falta: (match lado {
                     ABE_LEFT => med.izquierda(),
-                    ABE_BOTTOM => med.pie(),
-                    _ => med.borde,
+                    ABE_TOP => med.arriba(),
+                    ABE_RIGHT => med.derecha(),
+                    _ => med.pie(),
                 } * m.escala)
                     .round() as i32,
                 hwnd: null_mut(),

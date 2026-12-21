@@ -5,7 +5,8 @@
 //! vuelve a la misma pagina.
 
 use crate::ajustes::{self, si, Ciudad, Opcion};
-use crate::config::{self, Config, Medidas, Tamano};
+use crate::config::{self, Config, Lado, Medidas, Tamano};
+use crate::lugares::{Lugares, Panel, Sitio, PANELES};
 use crate::monitores::{self, Monitor};
 use crate::sistema::{self, Orden};
 use crate::tamano;
@@ -15,8 +16,8 @@ use crate::ui_notas::Pareja;
 use crate::widgets::{self, Widget, DEL_TABLERO, UTILES};
 use crate::{
     actualizar, avisos, campanita, clima, estado, extras, fondos, inactividad, inicio, lanzador,
-    tecla_win, tema, ui_bandeja, ui_inactividad, ui_notas, ui_reloj, ui_tablero, ui_utilidades,
-    ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
+    tecla_win, tema, ui_bandeja, ui_inactividad, ui_notas, ui_osd, ui_reloj, ui_sesion, ui_tablero,
+    ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -101,6 +102,9 @@ struct Ventana {
     glaze: bool,
     /// Como se llaman las apps, para mostrar las ocultas
     apps: RefCell<HashMap<String, String>>,
+    /// En el mapa de Positions (CAE-142): lo elegido (None = la barra) y lo que paso recien
+    elegido: Cell<Option<Panel>>,
+    paso: RefCell<String>,
     /// Donde estaba el mouse dentro de la ventana al empezar a moverla
     agarre: Cell<(i32, i32)>,
     cierre: slint::Timer,
@@ -296,6 +300,61 @@ fn seccion(titulo: &str, filas: Vec<FilaAjuste>) -> SeccionAjuste {
     }
 }
 
+/// Como se llama cada panel, su icono y como se abre.
+fn de_panel(p: Panel) -> (&'static str, &'static str, &'static str) {
+    match p {
+        Panel::Tablero => (
+            "Dashboard",
+            "\u{e871}",
+            "Click the clock or press Win + Alt + A",
+        ),
+        Panel::Utilidades => ("Utilities", "\u{e1bd}", "Press Win + Alt + U"),
+        Panel::Volumen => (
+            "Volume",
+            "\u{e050}",
+            "It also shows when the volume changes",
+        ),
+        Panel::Lanzador => ("Launcher", "\u{e8b6}", "Press Win or click the logo"),
+        Panel::Sesion => ("Power menu", "\u{f8c7}", "Click the power button"),
+        Panel::Avisos => ("Notices", "\u{e7f4}", "They show up by themselves"),
+    }
+}
+
+fn panel(id: &str) -> Option<Panel> {
+    PANELES.iter().find(|p| p.1 == id).map(|p| p.0)
+}
+
+fn id_de(p: Option<Panel>) -> &'static str {
+    PANELES.iter().find(|o| Some(o.0) == p).map_or("", |o| o.1)
+}
+
+/// Lleva a Positions, con ese panel ya elegido (None = la barra).
+fn sale(p: Option<Panel>) -> FilaAjuste {
+    let (titulo, ahora) = match p {
+        None => ("Where the bar goes".into(), "In Positions"),
+        Some(p) => {
+            let nombre = de_panel(p).0.to_lowercase();
+            let varios = matches!(p, Panel::Avisos | Panel::Utilidades);
+            let s = if varios { "" } else { "s" };
+            let titulo = format!("Where the {nombre} come{s} from");
+            (titulo, ajustes::sitio(p).nombre())
+        }
+    };
+    let clave = format!("sale:{}", id_de(p));
+    fila(14, &clave, "\u{e8d4}", &titulo, ahora)
+}
+
+/// Donde hay que llevar el mouse para abrirlo.
+fn con_el_mouse(p: Panel) -> String {
+    let s = ajustes::sitio(p);
+    let nombre = s.nombre().to_lowercase();
+    if s.esquina() == 0 {
+        format!("In the middle of the {nombre} edge")
+    } else {
+        format!("At the {nombre} corner")
+    }
+}
+
 // --- Las paginas ---
 
 /// Una pagina de la izquierda. Las que no tienen grupo van con las de arriba; la bienvenida no esta en la lista.
@@ -358,7 +417,7 @@ const PAGINAS: [Pagina; 14] = [
         "Screen",
         "\u{e8d4}",
         "Positions",
-        "Where the bar goes.",
+        "Drag the bar and the panels to where you want them.",
     ),
     pagina(
         BARRA,
@@ -614,7 +673,10 @@ impl Ventana {
             WINDOWS => self.windows(),
             TABLERO => self.tablero(),
             UTILIDADES => self.utilidades(),
-            LANZADOR => vec![seccion("", self.del_lanzador())],
+            LANZADOR => vec![
+                seccion("", self.del_lanzador()),
+                seccion("How it opens", vec![sale(Some(Panel::Lanzador))]),
+            ],
             AVISOS => self.avisos(),
             ATAJOS => self.atajos(),
             EXTRAS => vec![seccion("Programs", de_extras(&extras::estan()))],
@@ -648,6 +710,13 @@ impl Ventana {
                     match f.tipo {
                         // Los titulos, los dibujos y los atajos a otra pagina no son una opcion
                         10..=15 => {}
+                        // Del mapa, uno por panel, que lleva ahi
+                        16 => {
+                            let salen = PANELES.iter().map(|o| sale(Some(o.0)));
+                            filas.extend(
+                                salen.filter(|f| esta(&format!("{} {}", p.nombre, f.titulo))),
+                            );
+                        }
                         // De los atajos, solo los que dicen eso
                         8 => {
                             let dice = |o: &OpcionAjuste| {
@@ -952,23 +1021,142 @@ impl Ventana {
     }
 
     fn lugares(&self) -> Vec<SeccionAjuste> {
-        let m = self.medidas.1.get();
-        vec![seccion(
-            "",
-            vec![con_opciones(
-                fila(
-                    5,
-                    "lugar_barra",
-                    "\u{f7e5}",
-                    "Bar position",
-                    "On the left edge or along the bottom",
-                ),
+        let ahora = self.medidas.1.get().lado;
+        let bordes = Lado::TODOS.map(|l| {
+            let nombre = ["Left", "Top", "Right", "Bottom"][l as usize];
+            opcion(&(l as i32).to_string(), "", nombre, l == ahora)
+        });
+        vec![
+            seccion("", vec![self.mapa()]),
+            seccion(
+                "",
                 vec![
-                    opcion("izquierda", "", "Left", !m.abajo),
-                    opcion("abajo", "", "Bottom", m.abajo),
+                    con_opciones(
+                        fila(
+                            5,
+                            "lugar_barra",
+                            "\u{f7e5}",
+                            "Bar position",
+                            "A panel that was there moves",
+                        ),
+                        bordes.to_vec(),
+                    ),
+                    boton(
+                        "mapa_de_siempre",
+                        "\u{e8d4}",
+                        "Everything back in its place",
+                        "The bar on the left and the panels where they were at first",
+                        ("\u{f053}", "Reset"),
+                    ),
                 ],
-            )],
-        )]
+            ),
+        ]
+    }
+
+    /// La pantalla en chico, con la barra y los paneles para llevar (tipo 16).
+    fn mapa(&self) -> FilaAjuste {
+        let lugares = ajustes::otros().lugares;
+        let elegido = self.elegido.get();
+        let juntos = |s: Sitio| PANELES.iter().filter(move |p| lugares.de(p.0) == s);
+        let fichas = PANELES.iter().map(|&(p, id)| {
+            let s = lugares.de(p);
+            let (x, y) = s.celda();
+            let antes = juntos(s).position(|o| o.0 == p).unwrap_or(0);
+            OpcionAjuste {
+                x: x as f32,
+                y: y as f32,
+                // Si se abre con el mouse, y su lugar entre los que comparten el sitio
+                ancho: p.con_mouse() as i32 as f32,
+                alto: antes as f32 - (juntos(s).count() - 1) as f32 / 2.0,
+                ..opcion(id, de_panel(p).1, de_panel(p).0, elegido == Some(p))
+            }
+        });
+        let f = match elegido {
+            None => FilaAjuste {
+                boton_icono: "\u{f7e5}".into(),
+                boton: "What it shows".into(),
+                unidad: format!("ir:{BARRA}").into(),
+                ..fila(16, "", "", "Bar", "One edge, the same on every screen.")
+            },
+            Some(p) => {
+                let (nombre, icono, como) = de_panel(p);
+                let s = lugares.de(p);
+                let clave = id_de(Some(p));
+                FilaAjuste {
+                    puntas: p.con_mouse(),
+                    prendido: ajustes::por_nombre(clave).is_some_and(si),
+                    primero: s.celda().0,
+                    ultimo: s.celda().1,
+                    boton_icono: "\u{e037}".into(),
+                    boton: "See it".into(),
+                    unidad: "mapa_ver".into(),
+                    ..fila(
+                        16,
+                        clave,
+                        icono,
+                        nombre,
+                        &format!("{}. {como}.", s.nombre()),
+                    )
+                }
+            }
+        };
+        let f = FilaAjuste {
+            valor: self.medidas.1.get().lado as i32 as f32,
+            texto: self.paso.borrow().as_str().into(),
+            ..f
+        };
+        con_opciones(f, fichas.collect())
+    }
+
+    fn mover_sitio(&self, p: Panel, s: Sitio) {
+        let mut l = ajustes::otros().lugares;
+        let otro = l.mover(p, s, self.medidas.1.get().lado);
+        self.contar(otro, &l, "");
+        self.elegido.set(Some(p));
+        ajustes::poner_lugares(l);
+    }
+
+    /// Vale al volver a abrir Ferraria; el panel que estaba ahi se corre ya.
+    fn mover_barra(&self, lado: Lado) {
+        let mut m = self.medidas.1.get();
+        self.elegido.set(None);
+        if m.lado == lado {
+            return;
+        }
+        let mut l = ajustes::otros().lugares;
+        let otro = l.con_barra(lado, m.lado);
+        self.contar(otro, &l, ", the bar goes there now");
+        m.lado = lado;
+        self.medidas.1.set(m);
+        ajustes::poner_medidas(m);
+        ajustes::poner_lugares(l);
+    }
+
+    /// Dice cual se tuvo que mover.
+    fn contar(&self, otro: Option<Panel>, l: &Lugares, por: &str) {
+        *self.paso.borrow_mut() = otro.map_or(String::new(), |o| {
+            let va = l.de(o).nombre().to_lowercase();
+            format!("{} moved to the {va}{por}", de_panel(o).0)
+        });
+    }
+
+    /// Abre el elegido, para ver de donde sale, en la pantalla de esta ventana.
+    fn mostrar_elegido(&self) {
+        let w = self.panel.window();
+        let (p, t) = (w.position(), w.size());
+        let medio = (p.x + t.width as i32 / 2, p.y + t.height as i32 / 2);
+        let i = monitores::cual(&self.mons, medio).unwrap_or(0);
+        match self.elegido.get() {
+            None => {}
+            Some(Panel::Tablero) => ui_tablero::alternar(Some(i), None),
+            Some(Panel::Utilidades) => ui_utilidades::alternar(Some(i)),
+            Some(Panel::Volumen) => ui_osd::abrir(i, false),
+            Some(Panel::Lanzador) => ui_lanzador::alternar(Some(i), ""),
+            Some(Panel::Sesion) => ui_sesion::alternar(Some(i)),
+            Some(Panel::Avisos) => {
+                avisar("\u{e7f4}", "Notices", "They come from here", Tipo::Comun)
+            }
+        }
     }
 
     fn barra(&self) -> Vec<SeccionAjuste> {
@@ -978,7 +1166,10 @@ impl Ventana {
             .map(|(id, nombre)| opcion(id, "", nombre, o.estado.iter().any(|e| e == id)))
             .collect();
         vec![
-            seccion("Parts", partes(&o.orden, self.medidas.1.get().abajo)),
+            seccion(
+                "Parts",
+                partes(&o.orden, self.medidas.1.get().lado.acostado()),
+            ),
             seccion(
                 "Status icons",
                 vec![con_opciones(fila(4, "estado", "", "", ""), iconos)],
@@ -1010,7 +1201,7 @@ impl Ventana {
             seccion(
                 "More",
                 vec![
-                    ir(LUGARES, "Where the bar goes", "In Positions"),
+                    sale(None),
                     ir(TAMANOS, "Bar thickness", "In Size and shape"),
                 ],
             ),
@@ -1089,12 +1280,15 @@ impl Ventana {
             ),
             seccion(
                 "How it opens",
-                vec![llave(
-                    "tablero",
-                    "\u{e871}",
-                    "Open with the mouse",
-                    "At the center of the top edge",
-                )],
+                vec![
+                    llave(
+                        "tablero",
+                        "\u{e871}",
+                        "Open with the mouse",
+                        &con_el_mouse(Panel::Tablero),
+                    ),
+                    sale(Some(Panel::Tablero)),
+                ],
             ),
             seccion("Notes between two PCs", notitas()),
         ]
@@ -1105,12 +1299,15 @@ impl Ventana {
             seccion("Cards", de_utiles(&ajustes::otros().utiles, "")),
             seccion(
                 "How it opens",
-                vec![llave(
-                    "utilidades",
-                    "\u{e1bd}",
-                    "Open with the mouse",
-                    "At the bottom right corner",
-                )],
+                vec![
+                    llave(
+                        "utilidades",
+                        "\u{e1bd}",
+                        "Open with the mouse",
+                        &con_el_mouse(Panel::Utilidades),
+                    ),
+                    sale(Some(Panel::Utilidades)),
+                ],
             ),
         ]
     }
@@ -1162,7 +1359,8 @@ impl Ventana {
             seccion(
                 "Notices from Ferraria",
                 vec![
-                    llave("confirmaciones", "\u{e7f5}", "Notices", "Small confirmations at the bottom right"),
+                    llave("confirmaciones", "\u{e7f5}", "Notices", "Small confirmations of what you do"),
+                    sale(Some(Panel::Avisos)),
                     llave("al_cambiar_volumen", "\u{e429}", "Volume on every change", "Shows the volume panel when it changes"),
                     llave("sistema", "\u{e7f7}", "System events", "Audio devices, keyboard layout, Caps Lock, Num Lock and charger"),
                     llave("bateria", "\u{e19c}", "Low battery", "Warns at 20, 10 and 5 %"),
@@ -1170,7 +1368,7 @@ impl Ventana {
             ),
             seccion(
                 "Volume, microphone and brightness",
-                vec![llave("volumen", "\u{e050}", "Open with the mouse", "In the middle of the right edge")],
+                vec![llave("volumen", "\u{e050}", "Open with the mouse", &con_el_mouse(Panel::Volumen)), sale(Some(Panel::Volumen))],
             ),
         ]
     }
@@ -1299,7 +1497,10 @@ impl Ventana {
         } else if let Some(id) = clave.strip_prefix("utiles:") {
             de_utiles(&llevar(o.utiles, id, a), id)
         } else {
-            let mut v = partes(&llevar(o.orden, clave, a), self.medidas.1.get().abajo);
+            let mut v = partes(
+                &llevar(o.orden, clave, a),
+                self.medidas.1.get().lado.acostado(),
+            );
             resaltar(&mut v, clave);
             v
         };
@@ -1400,6 +1601,7 @@ impl Ventana {
     }
 
     fn elegir(self: &Rc<Self>, clave: &str, id: &str) {
+        self.panel.set_foco("".into());
         match clave {
             "modo" => tema::elegir(|a| a.modo = id.into()),
             "esquema" => tema::elegir(|a| a.esquema = id.into()),
@@ -1411,11 +1613,18 @@ impl Ventana {
                 let i = id.parse().unwrap_or(1usize).min(3);
                 ui_inactividad::cambiar(|d| d.minutos = inactividad::ESPERAS[i]);
             }
-            "lugar_barra" => {
-                let mut m = self.medidas.1.get();
-                m.abajo = id == "abajo";
-                self.medidas.1.set(m);
-                ajustes::poner_medidas(m);
+            "lugar_barra" => self.mover_barra(Lado::TODOS[id.parse().unwrap_or(0usize).min(3)]),
+            "mapa_elegir" => {
+                self.elegido.set(panel(id));
+                self.paso.borrow_mut().clear();
+            }
+            _ if clave.starts_with("mapa:") => {
+                let celda = id.split_once(',');
+                let celda = celda.and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)));
+                let sitio = celda.and_then(Sitio::de_celda);
+                if let (Some(p), Some(s)) = (panel(&clave["mapa:".len()..]), sitio) {
+                    self.mover_sitio(p, s);
+                }
             }
             "estado" => {
                 let v = con_icono(ajustes::otros().estado, id);
@@ -1496,6 +1705,13 @@ impl Ventana {
             "buscar_version" => actualizar::buscar(),
             "empezar" => self.abrir(Some(TEMA)),
             "ver_bienvenida" => self.abrir(Some(BIENVENIDA)),
+            "mapa_ver" => self.mostrar_elegido(),
+            "mapa_de_siempre" => {
+                self.mover_barra(Lado::Izquierda);
+                ajustes::poner_lugares(Lugares::DE_SIEMPRE);
+                *self.paso.borrow_mut() = "Everything is back in its place".into();
+                self.pintar(false);
+            }
             "elegir_fondo" => {
                 self.cerrar();
                 ui_lanzador::alternar(None, ui_lanzador::FONDOS);
@@ -1515,7 +1731,11 @@ impl Ventana {
                 sistema::abrir(&config::archivo().to_string_lossy());
             }
             _ => {
-                if let Some(n) = que.strip_prefix("ir:") {
+                if let Some(id) = que.strip_prefix("sale:") {
+                    self.elegido.set(panel(id));
+                    self.paso.borrow_mut().clear();
+                    self.abrir(Some(LUGARES));
+                } else if let Some(n) = que.strip_prefix("ir:") {
                     self.abrir(n.parse().ok());
                 } else if let Some(nombre) = que.strip_prefix("extra:") {
                     extras::instalar(nombre);
@@ -1995,6 +2215,8 @@ pub fn armar(
         tamano: (cfg.tamano, Cell::new(cfg.tamano)),
         glaze: cfg.glazewm.abrir,
         apps: RefCell::default(),
+        elegido: Cell::new(Some(Panel::Tablero)),
+        paso: RefCell::default(),
         agarre: Cell::default(),
         cierre: slint::Timer::default(),
     });
@@ -2019,6 +2241,16 @@ pub fn armar(
     p.on_numero(move |c, v| yo.numero(&c, v));
     let yo = v.clone();
     p.on_elegir(move |c, id| yo.elegir(&c, &id));
+    let yo = v.clone();
+    p.on_con_teclado(move |c, id| {
+        yo.elegir(&c, &id);
+        // La que se movio con las flechas se puede seguir moviendo
+        let elegida = match yo.elegido.get() {
+            None => "lugar_barra".into(),
+            e => format!("mapa:{}", id_de(e)),
+        };
+        yo.panel.set_foco(elegida.into());
+    });
     let yo = v.clone();
     p.on_escrito(move |c, t| yo.escrito(&c, &t));
     let yo = v.clone();
@@ -2049,7 +2281,10 @@ mod tests {
         let otros = [
             (BARRA, "", 150.0),
             (TABLERO, "", 116.0),
+            (LUGARES, "", -200.0),
+            (LUGARES, "", -155.0),
             (TEMA, "volume", 0.0),
+            (TEMA, "comes from", 0.0),
         ];
         for (n, busca, arrastra) in paginas.chain(otros) {
             let (tx, _) = std::sync::mpsc::channel();
@@ -2062,12 +2297,22 @@ mod tests {
             v.pagina.set(n);
             v.pintar(true);
             v.panel.set_abierto(true);
-            if arrastra > 0.0 {
+            if arrastra != 0.0 {
                 let v = v.clone();
                 slint::Timer::single_shot(Duration::from_millis(700), move || {
                     let w = v.panel.window();
-                    let y = if n == BARRA { 330.0 } else { 440.0 };
-                    let en = |y| slint::LogicalPosition::new(500.0, y);
+                    // En Positions, las utilidades a la izquierda de arriba y la barra al borde de arriba
+                    let (x, y) = match (n, arrastra as i32) {
+                        (BARRA, _) => (500.0, 330.0),
+                        (LUGARES, -200) => (618.0, 352.0),
+                        (LUGARES, _) => (268.0, 270.0),
+                        _ => (500.0, 440.0),
+                    };
+                    let recta = x + if x == 268.0 { 180.0 } else { -280.0 };
+                    let en = |a: f32| {
+                        let avance = if n == LUGARES { (y - a) / 250.0 } else { 0.0 };
+                        slint::LogicalPosition::new(x + (recta - x) * avance, a)
+                    };
                     let button = PointerEventButton::Left;
                     w.dispatch_event(WindowEvent::PointerMoved { position: en(y) });
                     let position = en(y);

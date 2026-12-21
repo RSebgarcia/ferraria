@@ -4,10 +4,26 @@
 // el contenido aparece 60 ms despues.
 //
 // Llena la ventana que lo contiene, que el programa pega al borde del hueco:
-// - lado 0 (sale de la barra, a la izquierda) y 2 (de la derecha): la ventana mide el panel de ancho y
-//   el panel mas dos radios de alto (las curvas van arriba y abajo);
+// - lado 0 (sale del borde izquierdo) y 2 (del derecho): la ventana mide el panel de ancho y el panel mas dos
+//   radios de alto (las curvas van arriba y abajo);
 // - lado 1 (de arriba) y 3 (de abajo): el panel mas dos radios de ancho y el panel de alto;
-// - lado 3 con esquina: pegado a la esquina de abajo a la derecha; una curva a la izquierda y otra arriba.
+// - lado 1 o 3 en una esquina (1 = la derecha, 2 = la izquierda): una curva al costado y la otra del lado de adentro.
+
+// Donde va el cajon cuando la ventana es mas grande (CAE-142), y lo que suman sus curvas
+export global Sitio {
+    public pure function curva-x(lado: int, esquina: int, radio: length) -> length {
+        return lado == 0 || lado == 2 ? 0px : esquina != 0 ? radio : 2 * radio;
+    }
+    public pure function curva-y(lado: int, esquina: int, radio: length) -> length {
+        return lado == 0 || lado == 2 ? 2 * radio : esquina != 0 ? radio : 0px;
+    }
+    public pure function x(lado: int, esquina: int, sobra: length) -> length {
+        return lado == 0 || esquina == 2 ? 0px : lado == 2 || esquina == 1 ? sobra : sobra / 2;
+    }
+    public pure function y(lado: int, sobra: length) -> length {
+        return lado == 1 ? 0px : lado == 3 ? sobra : sobra / 2;
+    }
+}
 
 // Un cuadrado del color del marco con un circulo recortado: la curva concava.
 // (cx, cy) es el centro del circulo dentro del cuadrado. Mismo truco que el marco: un borde enorme.
@@ -32,7 +48,7 @@ export component Curva inherits Rectangle {
 
 export component Cajon inherits Rectangle {
     in property <int> lado: 0;
-    in property <bool> esquina;
+    in property <int> esquina;
     in property <bool> abierto;
     // Modo sin animaciones: todo aparece y desaparece de una
     in property <bool> animar: true;
@@ -53,10 +69,11 @@ export component Cajon inherits Rectangle {
     out property <length> caja-ancho-real: caja.width;
     out property <length> caja-alto-real: caja.height;
     // Donde quedo el panel dentro de la ventana, para que el contenido sepa su lugar
-    out property <length> panel-x: lado == 1 || lado == 3 ? radio : 0px;
-    out property <length> panel-y: lado == 0 || lado == 2 || esquina ? radio : 0px;
-    out property <length> panel-ancho: lado == 1 || lado == 3 ? (esquina ? caja.width - radio : caja.width - 2 * radio) : caja.width;
-    out property <length> panel-alto: lado == 0 || lado == 2 ? caja.height - 2 * radio : (esquina ? caja.height - radio : caja.height);
+    property <bool> acostado: lado == 1 || lado == 3;
+    out property <length> panel-x: acostado && esquina != 2 ? radio : 0px;
+    out property <length> panel-y: !acostado || (lado == 3 && esquina != 0) ? radio : 0px;
+    out property <length> panel-ancho: caja.width - Sitio.curva-x(lado, esquina, radio);
+    out property <length> panel-alto: caja.height - Sitio.curva-y(lado, esquina, radio);
 
     // Cuanto esta corrido ahora y cuanto se ve el contenido, para lo que se dibuja por afuera (CAE-54)
     out property <length> corrido: mover.x;
@@ -66,8 +83,8 @@ export component Cajon inherits Rectangle {
     out property <float> entrado: entra ? dentro.opacity : 0;
 
     // Cuanto se corre todo para quedar escondido detras del borde (5 px de mas, como en Stellaria)
-    property <length> escondido-x: lado == 0 ? -(self.width + 5px) : lado == 2 ? self.width + 5px : 0px;
-    property <length> escondido-y: lado == 1 ? -(self.height + 5px) : lado == 3 ? (caja-alto < 0 ? self.height : caja-alto) + 5px : 0px;
+    property <length> escondido-x: lado == 0 ? -(self.width + 5px) : lado == 2 ? (caja-ancho < 0 ? self.width : caja-ancho) + 5px : 0px;
+    property <length> escondido-y: lado == 1 ? -((caja-alto < 0 ? self.height : caja-alto) + 5px) : lado == 3 ? (caja-alto < 0 ? self.height : caja-alto) + 5px : 0px;
 
     clip: true;
 
@@ -79,20 +96,20 @@ export component Cajon inherits Rectangle {
         opacity: 0;
 
         caja := Rectangle {
-            x: lado == 3 ? caja-desde : 0px;
-            // Abajo queda pegado a la barra y crece para arriba
-            y: lado != 3 ? caja-desde : caja-alto < 0 ? 0px : root.height - caja-alto;
+            // Queda pegado a la barra: a la derecha y abajo crece para el otro lado
+            x: acostado ? caja-desde : lado == 0 || caja-ancho < 0 ? 0px : root.width - caja-ancho;
+            y: !acostado ? caja-desde : lado == 1 || caja-alto < 0 ? 0px : root.height - caja-alto;
             width: caja-ancho < 0 ? root.width : caja-ancho;
             height: caja-alto < 0 ? root.height : caja-alto;
             // Sin rebote ni cola lenta: llega entero, y recien ahi entra el contenido (CAE-121)
             // El ancho cambia de una (con el globo vacio casi no se nota): animado, el software de Slint deja
-            // las esquinas cuadradas mientras se angosta (CAE-121). Con la barra abajo, el que cambia de una es el alto
+            // las esquinas cuadradas mientras se angosta (CAE-121). Con la barra acostada, el que cambia de una es el alto
             animate x, width {
-                duration: lado == 3 && morfar && animar ? 240ms : 0ms;
+                duration: acostado && morfar && animar ? 240ms : 0ms;
                 easing: cubic-bezier(0.4, 0, 0.2, 1);
             }
             animate y, height {
-                duration: lado != 3 && morfar && animar ? 240ms : 0ms;
+                duration: !acostado && morfar && animar ? 240ms : 0ms;
                 easing: cubic-bezier(0.4, 0, 0.2, 1);
             }
 
@@ -110,16 +127,16 @@ export component Cajon inherits Rectangle {
                 r: radio;
                 tinta: superficie;
                 x: lado == 2 ? parent.width - radio : 0px;
-                y: lado == 3 ? parent.height - radio : 0px;
-                cx: lado == 0 ? radio : 0px;
+                y: (lado == 3) != (esquina == 2) ? parent.height - radio : 0px;
+                cx: lado == 0 || esquina == 2 ? radio : 0px;
                 cy: lado == 1 ? radio : 0px;
             }
             Curva {
                 r: radio;
                 tinta: superficie;
                 x: lado == 0 ? 0px : parent.width - radio;
-                y: lado == 1 || (lado == 3 && esquina) ? 0px : parent.height - radio;
-                cx: lado == 2 || esquina ? 0px : radio;
+                y: (lado == 1) != (esquina == 1) ? 0px : parent.height - radio;
+                cx: lado == 2 || esquina == 1 ? 0px : radio;
                 cy: lado == 3 ? 0px : radio;
             }
 
@@ -130,10 +147,10 @@ export component Cajon inherits Rectangle {
                 width: panel-ancho;
                 height: panel-alto;
                 background: superficie;
-                border-top-left-radius: lado == 2 || lado == 3 ? radio : 0px;
-                border-top-right-radius: lado == 0 || (lado == 3 && !esquina) ? radio : 0px;
-                border-bottom-left-radius: lado == 1 || lado == 2 ? radio : 0px;
-                border-bottom-right-radius: lado == 0 || lado == 1 ? radio : 0px;
+                border-top-left-radius: lado == 2 || (lado == 3 && esquina != 2) ? radio : 0px;
+                border-top-right-radius: lado == 0 || (lado == 3 && esquina != 1) ? radio : 0px;
+                border-bottom-left-radius: lado == 2 || (lado == 1 && esquina != 2) ? radio : 0px;
+                border-bottom-right-radius: lado == 0 || (lado == 1 && esquina != 1) ? radio : 0px;
             }
 
             contenido := Rectangle {

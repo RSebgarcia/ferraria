@@ -282,6 +282,9 @@ export component PanelUtilidades inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
     in property <length> radio: 25px;
+    // De donde sale (CAE-142): ver Cajon
+    in property <int> lado: 3;
+    in property <int> esquina: 1;
     in property <string> fecha: "Thursday, December 10";
     // Donde va cada tarjeta (CAE-96): atajos, despierta, timer, capturas, pendientes, copiado
     in property <[SitioWidget]> lugares;
@@ -366,8 +369,8 @@ export component PanelUtilidades inherits Window {
         }
 
         Cajon {
-            lado: 3;
-            esquina: true;
+            lado: root.lado;
+            esquina: root.esquina;
             abierto: root.abierto;
             animar: root.animar;
             radio: root.radio;

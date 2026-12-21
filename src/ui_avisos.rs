@@ -1,11 +1,12 @@
 //! La isla y los avisos (CAE-55). La isla sale de arriba al centro con cada notificacion y cada cancion
-//! nueva; los avisos salen abajo a la derecha para confirmar algo. Hay una ventana de cada una, que va al
+//! nueva; los avisos salen abajo a la derecha (o donde se elija, CAE-142) para confirmar algo. Hay una ventana de cada una, que va al
 //! monitor donde esta el mouse. La notificacion se puede tocar (CAE-117).
 //! Con No molestar, o un juego en pantalla completa, no salen.
 
-use crate::ajustes::{si, Opcion};
+use crate::ajustes::{self, si, Opcion};
 use crate::avisos::{self, Aviso};
-use crate::config::Config;
+use crate::config::{Config, Medidas};
+use crate::lugares::{Panel, Sitio};
 use crate::medios::{self, Cancion, Pedido};
 use crate::monitores::{self, Monitor};
 use crate::{carteles, novedades, ui_tablero, PanelAvisos, PanelIsla, Tostada};
@@ -87,8 +88,7 @@ struct Pila {
     panel: PanelAvisos,
     modelo: Rc<VecModel<Tostada>>,
     mons: Vec<Monitor>,
-    borde: f32,
-    pie: f32,
+    med: Medidas,
     numero: Cell<i32>,
 }
 
@@ -108,12 +108,11 @@ impl Pila {
         };
         if self.modelo.row_count() == 0 {
             let w = self.panel.window();
-            let t = w.size();
-            let b = (self.borde * m.escala) as i32;
-            w.set_position(slint::PhysicalPosition::new(
-                m.x + m.ancho - b - t.width as i32,
-                m.y + m.alto - (self.pie * m.escala) as i32 - t.height as i32,
-            ));
+            let s = ajustes::sitio(Panel::Avisos);
+            self.panel.set_lado(s.lado() as i32);
+            self.panel.set_esquina(s.esquina());
+            let (ancho, alto) = (w.size().width as f32, w.size().height as f32);
+            w.set_position(s.donde(&m, &self.med, (ancho / m.escala, alto / m.escala)));
             monitores::mostrar(AVISOS, true);
         }
         let id = self.numero.get() + 1;
@@ -162,9 +161,7 @@ impl Pila {
 struct Isla {
     panel: PanelIsla,
     mons: Vec<Monitor>,
-    borde: f32,
-    barra: f32,
-    radio: f32,
+    med: Medidas,
     espera: slint::Timer,
     /// La notificacion que muestra
     actual: RefCell<Option<Aviso>>,
@@ -182,15 +179,10 @@ impl Isla {
         let m = monitor_libre(&self.mons).or_else(otro)?;
         let (p, k) = (&self.panel, m.escala);
         p.set_modo(modo.into());
-        let ancho = ANCHO_ISLA + 2.0 * self.radio;
+        let ancho = ANCHO_ISLA + 2.0 * self.med.cajones;
         let w = p.window();
         crate::tamano::medir(w, ancho, alto);
-        // Al centro del hueco, que empieza despues de la barra
-        let hueco = m.ancho as f32 / k - self.barra - self.borde;
-        w.set_position(slint::PhysicalPosition::new(
-            m.x + ((self.barra + (hueco - ancho) / 2.0) * k) as i32,
-            m.y + (self.borde * k) as i32,
-        ));
+        w.set_position(Sitio::Arriba.donde(&m, &self.med, (ancho, alto)));
         monitores::mostrar(ISLA, true);
         if llamada {
             monitores::al_frente(ISLA);
@@ -349,8 +341,7 @@ pub fn armar(
         panel,
         modelo,
         mons: mons.to_vec(),
-        borde: cfg.medidas.borde,
-        pie: cfg.medidas.pie(),
+        med: cfg.medidas,
         numero: Cell::new(0),
     })));
 
@@ -370,9 +361,7 @@ pub fn armar(
     let isla = Rc::new(Isla {
         panel,
         mons: mons.to_vec(),
-        borde: cfg.medidas.borde,
-        barra: cfg.medidas.izquierda(),
-        radio: cfg.medidas.cajones,
+        med: cfg.medidas,
         espera: slint::Timer::default(),
         actual: RefCell::default(),
     });

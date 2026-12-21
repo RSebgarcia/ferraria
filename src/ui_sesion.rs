@@ -1,10 +1,11 @@
-//! El menu de sesion (CAE-56): bloquear, suspender, cerrar sesion, reiniciar y apagar. Sale del borde derecho
+//! El menu de sesion (CAE-56): bloquear, suspender, cerrar sesion, reiniciar y apagar. Sale del borde derecho (o
+//! de donde se elija, CAE-142)
 //! con el boton de apagado de la barra o con Win+Alt+P. Es el unico panel que toma el teclado.
 
-use crate::config::Config;
+use crate::config::{Config, Medidas};
 use crate::monitores::{self, Monitor};
 use crate::sistema::{self, Energia};
-use crate::{apagado, ui_inactividad, Barra, PanelSesion};
+use crate::{ajustes, apagado, lugares, ui_inactividad, Barra, PanelSesion};
 use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -18,6 +19,8 @@ pub const TITULO: &str = "ferraria-sesion";
 /// El ancho es con lo de programar el apagado abierto.
 const ANCHO: f32 = 364.0;
 const ALTO: f32 = 642.0;
+/// Lo que ocupan los botones solos.
+const BOTONES: f32 = 114.0;
 
 /// En el orden de los botones.
 const ACCIONES: [Accion; 6] = [
@@ -43,8 +46,7 @@ struct Sesion {
     /// En cuanto se apagaria, en minutos
     minutos: Cell<i64>,
     mons: Vec<Monitor>,
-    borde: f32,
-    radio: f32,
+    med: Medidas,
     /// La ventana que tenia el teclado, para devolverselo
     antes: Cell<isize>,
     /// Ya lo tuvo el menu: si lo pierde, es que se hizo clic en otro lado
@@ -105,14 +107,20 @@ impl Sesion {
     }
 
     fn abrir(self: &Rc<Self>, m: Monitor, con_teclado: bool) {
-        let (p, k) = (&self.panel, m.escala);
-        let alto = ALTO + 2.0 * self.radio;
-        let w = p.window();
-        crate::tamano::medir(w, ANCHO, alto);
-        w.set_position(slint::PhysicalPosition::new(
-            m.x + m.ancho - ((self.borde + ANCHO) * k).round() as i32,
-            m.y + ((m.alto as f32 - alto * k) / 2.0) as i32,
-        ));
+        let p = &self.panel;
+        let s = ajustes::sitio(lugares::Panel::Sesion);
+        p.set_lado(s.lado() as i32);
+        p.set_esquina(s.esquina());
+        // En el medio crece para un solo lado, pero la ventana lo tiene en el centro
+        let en_el_medio = s.lado().acostado() && s.esquina() == 0;
+        let ancho = if en_el_medio {
+            2.0 * ANCHO - BOTONES
+        } else {
+            ANCHO
+        };
+        let t = s.con_curvas((ancho, ALTO), self.med.cajones);
+        crate::tamano::medir(p.window(), t.0, t.1);
+        p.window().set_position(s.donde(&m, &self.med, t));
         self.cierre.stop();
         self.tuvo.set(false);
         p.set_elegido(0);
@@ -181,8 +189,7 @@ pub fn armar(
         barras: barras.iter().map(|b| b.as_weak()).collect(),
         minutos: Cell::new(60),
         mons: mons.to_vec(),
-        borde: cfg.medidas.borde,
-        radio: cfg.medidas.cajones,
+        med: cfg.medidas,
         antes: Cell::new(0),
         tuvo: Cell::new(false),
         vigia: slint::Timer::default(),

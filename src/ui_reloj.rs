@@ -59,7 +59,7 @@ pub fn armar(
         p.set_nombre(titulo(i).into());
         let k = m.escala;
         p.window().set_position(slint::PhysicalPosition::new(
-            m.x + m.ancho - ((ANCHO + med.borde) * k).round() as i32,
+            m.x + m.ancho - ((ANCHO + med.derecha()) * k).round() as i32,
             m.y + m.alto - ((ALTO + med.pie()) * k).round() as i32,
         ));
         p.show()?;

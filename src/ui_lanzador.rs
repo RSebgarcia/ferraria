@@ -5,7 +5,7 @@ use crate::ajustes::Opcion;
 use crate::apps;
 use crate::archivos::{self, Hallado};
 use crate::avisos;
-use crate::config::Config;
+use crate::config::{Config, Lado, Medidas};
 use crate::de_windows::{self, Ajuste};
 use crate::emojis;
 use crate::estado;
@@ -13,6 +13,7 @@ use crate::fondos::{self, Fondo};
 use crate::inicio;
 use crate::juegos::{self, Juego};
 use crate::lanzador::{self, entender, normal, puntaje, Modo};
+use crate::lugares::Panel;
 use crate::monitores::{self, Monitor};
 use crate::musica::{self, Cancion};
 use crate::portapapeles::{self, Copiado};
@@ -185,11 +186,24 @@ fn de_youtube(buscado: &str) -> Filas {
             ),
             fila("\u{e030}", "Library", "YouTube Music", "library".into()),
         ];
-        v[2].0.seccion = "YouTube Music".into();
+        titular(&mut v, "YouTube Music");
         return v;
     }
     let donde = format!("search?q={}", crate::web::escapar(buscado));
     vec![fila("\u{e8b6}", buscado, "Search on YouTube Music", donde)]
+}
+
+/// El titulo va arriba de su seccion, y la lista va de abajo hacia arriba salvo que el panel salga de arriba (CAE-142).
+fn titular(filas: &mut [(FilaLanzador, Accion)], titulo: &str) {
+    let de_arriba = ajustes::sitio(Panel::Lanzador).lado() == Lado::Arriba;
+    let una = if de_arriba {
+        filas.first_mut()
+    } else {
+        filas.last_mut()
+    };
+    if let Some((f, _)) = una {
+        f.seccion = titulo.into();
+    }
 }
 
 type Pixeles = SharedPixelBuffer<Rgba8Pixel>;
@@ -295,10 +309,7 @@ pub type Traer = Arc<dyn Fn(isize) + Send + Sync>;
 struct Lanzador {
     panel: PanelLanzador,
     mons: Vec<Monitor>,
-    barra: f32,
-    borde: f32,
-    pie: f32,
-    radio: f32,
+    med: Medidas,
     traer: Traer,
     /// La del monitor donde se abrio: los iconos se preparan de ese tamano (CAE-114)
     escala: Cell<f32>,
@@ -415,13 +426,12 @@ fn tomar_teclado() {
 impl Lanzador {
     fn abrir(self: &Rc<Self>, m: Monitor, escrito: &str) {
         let (p, k) = (&self.panel, m.escala);
-        let ancho = ANCHO + 2.0 * self.radio + FICHA;
-        let w = p.window();
-        crate::tamano::medir(w, ancho, ALTO);
-        w.set_position(slint::PhysicalPosition::new(
-            (ui_tablero::centro(&m, self.barra, self.borde) - ancho * k / 2.0) as i32,
-            m.y + m.alto - ((self.pie + ALTO) * k).round() as i32,
-        ));
+        let s = ajustes::sitio(Panel::Lanzador);
+        p.set_lado(s.lado() as i32);
+        p.set_esquina(s.esquina());
+        let t = s.con_curvas((ANCHO + FICHA, ALTO), self.med.cajones);
+        crate::tamano::medir(p.window(), t.0, t.1);
+        p.window().set_position(s.donde(&m, &self.med, t));
         self.cierre.stop();
         p.set_primera_fijada(0);
         self.tuvo.set(false);
@@ -846,10 +856,7 @@ impl Lanzador {
                 f.mas = true;
                 v.push((f, Accion::Mas(s)));
             }
-            // El titulo va arriba de la seccion: la lista va de abajo hacia arriba
-            if let Some((f, _)) = v.get_mut(desde..).and_then(|r| r.last_mut()) {
-                f.seccion = s.titulo().into();
-            }
+            titular(&mut v[desde..], s.titulo());
         }
         v.extend(aviso);
         // Con "/music", ademas de los archivos
@@ -1074,9 +1081,7 @@ impl Lanzador {
             }
         }
         v.append(&mut pagina);
-        if let Some((f, _)) = v.last_mut() {
-            f.seccion = "YouTube Music".into();
-        }
+        titular(&mut v, "YouTube Music");
         v
     }
 
@@ -1964,10 +1969,7 @@ pub fn armar(
     let l = Rc::new(Lanzador {
         panel,
         mons: mons.to_vec(),
-        barra: cfg.medidas.izquierda(),
-        borde: cfg.medidas.borde,
-        pie: cfg.medidas.pie(),
-        radio: cfg.medidas.cajones,
+        med: cfg.medidas,
         traer,
         escala: Cell::new(mons.first().map_or(1.0, |m| m.escala)),
         antes: Cell::new(0),
@@ -2108,7 +2110,7 @@ mod tests {
         let l = el_lanzador().unwrap();
         let w = l.panel.window();
         w.set_position(slint::PhysicalPosition::new(-30000, -30000));
-        crate::tamano::medir(w, ANCHO + 2.0 * l.radio + FICHA, ALTO);
+        crate::tamano::medir(w, ANCHO + 2.0 * l.med.cajones + FICHA, ALTO);
         l.panel.set_abierto(true);
         l.escribir("/yt daft punk one more time");
         slint::Timer::single_shot(Duration::from_secs(5), move || {

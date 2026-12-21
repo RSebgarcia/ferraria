@@ -2,13 +2,15 @@
 //! cajon se desliza y cambia de tamano hasta el lugar nuevo, y el contenido nuevo aparece cuando llega.
 //! Desde un icono lejano, o con el globo cerrado, se pone de una, como siempre.
 //!
-//! Con la barra abajo (CAE-130) es lo mismo, acostado: la franja va de lado a lado y el cajon, pegado a la barra.
+//! Con la barra abajo o arriba (CAE-130) es lo mismo, acostado: la franja va de lado a lado y el cajon, pegado a
+//! la barra.
 //!
 //! La ventana del globo no se mueve nunca: ocupa toda la franja al lado de la barra y el cajon va
 //! adentro, donde toca. Windows la recorta a la forma del cajon (`recortar`), asi lo de afuera ni se ve
 //! ni ataja el mouse. Si la ventana se moviera, Windows mostraria un cuadro la imagen vieja en el lugar
 //! nuevo: un pedazo del globo anterior flotando.
 
+use crate::config::Lado;
 use crate::ui_tareas::{Caja, Lugar};
 use crate::{monitores, PanelMini, PanelTareas};
 use slint::ComponentHandle;
@@ -22,7 +24,7 @@ const DURA: u64 = 260;
 /// Hasta donde es "pegado": el icono de al lado (34 px entre tareas, 30 entre los del estado).
 const VECINO: f32 = 45.0;
 
-/// Con la barra abajo, el alto con que nace la ventana: casi todos los globos miden menos.
+/// Con la barra abajo o a la derecha, lo que se aleja la ventana al nacer: casi todos los globos miden menos.
 const HONDO: f32 = 480.0;
 
 /// Lo que el pase le pide al panel.
@@ -31,8 +33,8 @@ pub trait Panel: ComponentHandle + 'static {
     fn caja(&self, desde: f32, ancho: f32, alto: f32, morfar: bool);
     fn entra(&self, v: bool);
     fn animar(&self) -> bool;
-    /// Sale de la barra de abajo (CAE-130).
-    fn abajo(&self) -> bool;
+    /// El borde de la barra de donde sale (CAE-130).
+    fn lado(&self) -> Lado;
     /// Lo que cambie de ahora en mas, sin animar.
     fn frenar(&self);
     /// Donde esta el cajon ahora, en px del panel: donde empieza a lo largo de la barra, ancho y alto.
@@ -55,8 +57,8 @@ macro_rules! panel {
             fn animar(&self) -> bool {
                 self.get_animar()
             }
-            fn abajo(&self) -> bool {
-                self.get_lado() == 3
+            fn lado(&self) -> Lado {
+                Lado::TODOS[self.get_lado().clamp(0, 3) as usize]
             }
             fn frenar(&self) {
                 self.set_morfar(false);
@@ -80,7 +82,7 @@ struct Puesto {
     caja: Caja,
     y: f32,
     serie: u32,
-    /// El alto de la ventana con la barra abajo.
+    /// Lo que se aleja la ventana de la barra, si esta abajo o a la derecha.
     hondo: f32,
 }
 
@@ -118,7 +120,8 @@ pub fn olvidar(titulo: &str) {
 /// Recorta la ventana a donde esta el cajon ahora (se llama cada vez que se mueve).
 pub fn recortar<P: Panel>(titulo: &str, p: &P) {
     let (desde, ancho, alto) = p.donde();
-    let hasta = desde + if p.abajo() { ancho } else { alto };
+    let acostada = p.lado().acostado();
+    let hasta = desde + if acostada { ancho } else { alto };
     let (desde, hasta) = match RECORRIDOS.with(|m| m.borrow().get(titulo).copied()) {
         Some((a, b)) => ((desde - MARGEN).max(a), (hasta + MARGEN).min(b)),
         None => (desde, hasta),
@@ -127,7 +130,7 @@ pub fn recortar<P: Panel>(titulo: &str, p: &P) {
         titulo,
         p,
         (desde, hasta),
-        if p.abajo() { alto } else { ancho },
+        if acostada { alto } else { ancho },
     );
 }
 
@@ -143,12 +146,13 @@ fn recortar_a<P: Panel>(titulo: &str, p: &P, (desde, hasta): (f32, f32), grueso:
     let (a, b, g) = (px(desde), px(hasta), px(grueso));
     unsafe {
         // Windows se queda con la region: no hay que borrarla
-        let r = if p.abajo() {
-            // No w.size(): recien cambiada, la ventana todavia contesta el alto de antes
-            let pie = px(hondo_de(titulo));
-            CreateRectRgn(a, pie - g, b, pie)
-        } else {
-            CreateRectRgn(0, a, g, b)
+        // No w.size(): recien cambiada, la ventana todavia contesta el tamano de antes
+        let fin = px(hondo_de(titulo));
+        let r = match p.lado() {
+            Lado::Izquierda => CreateRectRgn(0, a, g, b),
+            Lado::Arriba => CreateRectRgn(a, 0, b, g),
+            Lado::Derecha => CreateRectRgn(fin - g, a, fin, b),
+            Lado::Abajo => CreateRectRgn(a, fin - g, b, fin),
         };
         SetWindowRgn(h as _, r, 1);
     }
@@ -174,11 +178,12 @@ pub fn ir<P: Panel>(titulo: &str, p: &P, lugar: Lugar, nueva: Caja, y: f32, abie
         return;
     }
     let serie = antes.map_or(0, |a| a.serie.wrapping_add(1));
-    let abajo = lugar.abajo;
-    // Con la barra abajo, la ventana esta agarrada de su borde de abajo: si cambiara de alto se moveria. Nace
-    // con aire de sobra y mientras siga abierta no se achica
+    let (acostada, lejos) = (lugar.lado.acostado(), lugar.lado.lejano());
+    let grueso = if acostada { nueva.alto } else { nueva.ancho };
+    // Con la barra abajo o a la derecha, la ventana esta agarrada de ese borde: si cambiara de tamano se moveria.
+    // Nace con aire de sobra y mientras siga abierta no se achica
     let antes = antes.filter(|_| abierto);
-    let hondo = antes.map_or(HONDO, |a| a.hondo).max(nueva.alto);
+    let hondo = antes.map_or(HONDO, |a| a.hondo).max(grueso);
     PUESTOS.with(|m| {
         m.borrow_mut().insert(
             titulo.to_string(),
@@ -193,17 +198,16 @@ pub fn ir<P: Panel>(titulo: &str, p: &P, lugar: Lugar, nueva: Caja, y: f32, abie
     // El inicio se mide con la escala del monitor y lo demas con la del panel (los popups pueden ir mas
     // chicos): todo se pasa a px del panel, donde se dibuja el cajon.
     let (k, sf) = (lugar.m.escala, p.window().scale_factor());
-    let franja = lugar.franja(sf, if abajo { hondo } else { nueva.ancho });
+    let franja = lugar.franja(sf, if lejos { hondo } else { grueso });
     let tope = (franja.desde * k).round();
     let en_franja = move |c: &Caja| {
         let desde = ((c.desde * k).round() - tope) / sf;
-        (desde, desde + if abajo { c.ancho } else { c.alto })
+        (desde, desde + if acostada { c.ancho } else { c.alto })
     };
-    let grueso = if abajo { nueva.alto } else { nueva.ancho };
     let n = en_franja(&nueva);
 
     let vieja =
-        antes.filter(|a| p.animar() && (a.y - y).abs() <= VECINO && (!abajo || a.hondo == hondo));
+        antes.filter(|a| p.animar() && (a.y - y).abs() <= VECINO && (!lejos || a.hondo == hondo));
     let Some(vieja) = vieja else {
         p.caja(n.0, nueva.ancho, nueva.alto, false);
         mostrar_despues(p);
