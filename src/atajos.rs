@@ -1,7 +1,8 @@
 //! Los atajos de teclado que andan desde cualquier programa (CAE-56 a CAE-60).
 
 use crate::{
-    juegos, tema, ui_ajustes, ui_color, ui_lanzador, ui_sesion, ui_tablero, ui_utilidades,
+    juegos, tema, ui_agenda, ui_ajustes, ui_color, ui_lanzador, ui_sesion, ui_tablero,
+    ui_utilidades,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -16,7 +17,7 @@ const WIN_ALT: HOT_KEY_MODIFIERS = MOD_WIN | MOD_ALT;
 
 /// Se llaman en el hilo de las ventanas. El primero es el del lanzador.
 /// Win+Alt+K no esta: la atrapa el gancho de la tecla Win (CAE-80).
-const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 9] = [
+const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 10] = [
     (MOD_ALT, VK_SPACE, || ui_lanzador::alternar(None, "")),
     (MOD_ALT, b'E' as u16, || {
         ui_lanzador::alternar(None, ui_lanzador::FONDOS)
@@ -32,7 +33,11 @@ const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 9] = [
     (WIN_ALT, b'U' as u16, || ui_utilidades::alternar(None)),
     (WIN_ALT, b'C' as u16, ui_color::alternar),
     (WIN_ALT, b'S' as u16, ui_ajustes::alternar),
+    (WIN_ALT, b'H' as u16, ui_agenda::alternar),
 ];
+
+/// El de la agenda (CAE-90), que va ultimo: solo se toma en la PC que la tiene.
+const AGENDA: usize = ATAJOS.len() - 1;
 
 static SOLA: AtomicBool = AtomicBool::new(false);
 
@@ -60,6 +65,9 @@ pub fn arrancar(al_jugar: impl Fn(bool) + Send + 'static) {
                 return;
             }
             for (i, (con, tecla, _)) in ATAJOS.iter().enumerate() {
+                if i == AGENDA && !ui_agenda::prendida() {
+                    continue;
+                }
                 tomados[i] = tomados[i]
                     || RegisterHotKey(nadie, i as i32, con | MOD_NOREPEAT, *tecla as u32) != 0;
             }

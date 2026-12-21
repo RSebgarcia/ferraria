@@ -139,7 +139,9 @@ fn herramienta(nombre: &str, que: &str, props: Value, pide: &[&str], tipo: &str)
 fn herramientas() -> Vec<Value> {
     let texto = |d: &str| json!({"type": "string", "description": d});
     let si_no = |d: &str| json!({"type": "boolean", "description": d});
-    let fecha = texto("AAAA-MM-DD, «hoy» o «mañana». Vacío la quita (y también la hora).");
+    let fecha = texto(
+        "AAAA-MM-DD, o como la diría una persona: hoy, mañana, vie, 28/12, en 2 semanas. Vacío la quita (y también la hora).",
+    );
     let hora = texto("HH:MM. Con hora y sin fecha, es para hoy. Vacío la quita.");
     let repetir = json!({"type": "integer", "minimum": 0, "description":
         "Cada cuántos días vuelve: 1 todos los días, 7 cada semana, 14, 30... 0 = una vez. Al tildarla aparece la próxima."});
@@ -328,25 +330,28 @@ fn numero(a: &Value, k: &str) -> Result<Option<u32>, String> {
     }
 }
 
-/// Una fecha: "hoy" y "mañana" se entienden.
+/// Una fecha como la escribiria una persona ("mañana", "vie", "28/12"). Si no se entiende queda tal cual, y la
+/// agenda dice que esta mal.
 fn dia(s: &str, hoy: &str) -> String {
-    match s.to_lowercase().as_str() {
-        "hoy" => hoy.to_string(),
-        "mañana" | "manana" => agenda::sumar(hoy, 1),
-        _ => s.to_string(),
-    }
+    agenda::entender_fecha(s, hoy)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| s.to_string())
+}
+
+/// Lo mismo con una hora ("18", "18.30").
+fn hora(s: &str) -> String {
+    agenda::entender_hora(s)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| s.to_string())
 }
 
 /// Para cambiar: ausente = no se toca; vacio o null = se quita.
-fn quitar_o_poner(a: &Value, k: &str, hoy: &str) -> Option<Option<String>> {
+fn quitar_o_poner(a: &Value, k: &str, f: impl Fn(&str) -> String) -> Option<Option<String>> {
     match a.get(k)? {
         Value::Null => Some(None),
-        v => Some(
-            v.as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(|s| dia(s, hoy)),
-        ),
+        v => Some(v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(f)),
     }
 }
 
@@ -568,7 +573,7 @@ fn usar(ruta: &Path, nombre: &str, a: &Value) -> Result<String, String> {
                 titulo: pedir(a, "titulo")?,
                 proyecto,
                 fecha: txt(a, "fecha").map(|f| dia(&f, hoy)),
-                hora: txt(a, "hora"),
+                hora: txt(a, "hora").map(|h| hora(&h)),
                 esperando: bool_de(a, "esperando").unwrap_or(false),
                 repetir: numero(a, "repetir_dias")?.unwrap_or(0),
             };
@@ -583,8 +588,8 @@ fn usar(ruta: &Path, nombre: &str, a: &Value) -> Result<String, String> {
             let c = Cambios {
                 titulo: txt(a, "titulo"),
                 proyecto: id_de_proyecto(ag, a)?,
-                fecha: quitar_o_poner(a, "fecha", hoy),
-                hora: quitar_o_poner(a, "hora", hoy),
+                fecha: quitar_o_poner(a, "fecha", |s| dia(s, hoy)),
+                hora: quitar_o_poner(a, "hora", hora),
                 esperando: bool_de(a, "esperando"),
                 repetir: numero(a, "repetir_dias")?,
                 en_curso: bool_de(a, "en_curso"),
