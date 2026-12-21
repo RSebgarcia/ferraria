@@ -15,15 +15,41 @@ pub fn pedir(servidor: *const u16, ruta: &str) -> Option<String> {
 
 /// GET por HTTPS. None tambien si pasa de `tope` bytes.
 pub fn bajar(servidor: *const u16, ruta: &str, tope: usize) -> Option<Vec<u8>> {
-    hablar(servidor, ruta, None, tope)
+    hablar(servidor, ruta, None, tope, Vec::new(), |_| {})
 }
 
 /// POST por HTTPS de un JSON, y lo que contesta. Como mucho 4 MB.
 pub fn enviar(servidor: *const u16, ruta: &str, json: &str) -> Option<String> {
-    String::from_utf8(hablar(servidor, ruta, Some(json), 4 * 1024 * 1024)?).ok()
+    const TOPE: usize = 4 * 1024 * 1024;
+    String::from_utf8(hablar(
+        servidor,
+        ruta,
+        Some(json),
+        TOPE,
+        Vec::new(),
+        |_| {},
+    )?)
+    .ok()
 }
 
-fn hablar(servidor: *const u16, ruta: &str, json: Option<&str>, tope: usize) -> Option<Vec<u8>> {
+/// GET por HTTPS de algo grande, que mide `bytes`: va contando cuanto lleva.
+pub fn bajar_contando(
+    servidor: *const u16,
+    ruta: &str,
+    bytes: usize,
+    van: impl FnMut(usize),
+) -> Option<Vec<u8>> {
+    hablar(servidor, ruta, None, bytes, Vec::with_capacity(bytes), van).filter(|b| b.len() == bytes)
+}
+
+fn hablar(
+    servidor: *const u16,
+    ruta: &str,
+    json: Option<&str>,
+    tope: usize,
+    mut todo: Vec<u8>,
+    mut van: impl FnMut(usize),
+) -> Option<Vec<u8>> {
     struct Manija(*mut std::ffi::c_void);
     impl Drop for Manija {
         fn drop(&mut self) {
@@ -70,7 +96,6 @@ fn hablar(servidor: *const u16, ruta: &str, json: Option<&str>, tope: usize) -> 
         {
             return None;
         }
-        let mut todo = Vec::new();
         let mut parte = vec![0u8; 64 * 1024];
         loop {
             let mut n = 0;
@@ -90,6 +115,7 @@ fn hablar(servidor: *const u16, ruta: &str, json: Option<&str>, tope: usize) -> 
             if todo.len() > tope {
                 return None;
             }
+            van(todo.len());
         }
     }
 }

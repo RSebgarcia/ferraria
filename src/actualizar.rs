@@ -18,8 +18,7 @@ use windows_sys::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_H
 use windows_sys::Win32::System::Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-const ULTIMA: &str = "/repos/RSebgarcia/ferraria/releases/latest";
-const DE_GITHUB: &str = "https://github.com/RSebgarcia/ferraria/releases/download/";
+const REPO: &str = "RSebgarcia/ferraria";
 const ARCHIVO: &str = "ferraria.exe";
 /// Con esto abierta se da por buena.
 const A_PRUEBA: Duration = Duration::from_secs(60);
@@ -168,9 +167,12 @@ fn mirar() {
 }
 
 fn intentar(exe: &Path, actual: &str) -> Result<Option<String>, &'static str> {
-    let texto = web::pedir(w!("api.github.com"), ULTIMA)
-        .ok_or("Could not reach GitHub. Try again later")?;
-    let Some(nueva) = entender(&texto)? else {
+    let texto = web::pedir(
+        w!("api.github.com"),
+        &format!("/repos/{REPO}/releases/latest"),
+    )
+    .ok_or("Could not reach GitHub. Try again later")?;
+    let Some(nueva) = entender(&texto, REPO, |n| n == ARCHIVO)? else {
         return Ok(None);
     };
     let mala = estado::leer().actualizacion.mala;
@@ -193,16 +195,22 @@ fn intentar(exe: &Path, actual: &str) -> Result<Option<String>, &'static str> {
 }
 
 #[derive(Debug, PartialEq)]
-struct Nueva {
-    version: String,
+pub struct Nueva {
+    pub version: String,
+    pub archivo: String,
     /// Dentro de github.com
-    ruta: String,
-    sha256: String,
+    pub ruta: String,
+    pub sha256: String,
+    pub bytes: usize,
 }
 
 /// Lo que cuenta GitHub de la ultima version. None: todavia no hay ninguna. La huella la calcula GitHub al subirla;
-/// si no viene, o el archivo no es de este repo, no se baja.
-fn entender(texto: &str) -> Result<Option<Nueva>, &'static str> {
+/// si no viene, o el archivo no es de ese repo, no se baja. `elegir` dice, por el nombre, cual de los archivos es.
+pub fn entender(
+    texto: &str,
+    repo: &str,
+    elegir: impl Fn(&str) -> bool,
+) -> Result<Option<Nueva>, &'static str> {
     const RARO: &str = "GitHub answered something unexpected";
     let v: serde_json::Value = serde_json::from_str(texto).map_err(|_| RARO)?;
     let Some(tag) = v["tag_name"].as_str() else {
@@ -213,20 +221,26 @@ fn entender(texto: &str) -> Result<Option<Nueva>, &'static str> {
         };
     };
     let a = (v["assets"].as_array())
-        .and_then(|a| a.iter().find(|a| a["name"].as_str() == Some(ARCHIVO)))
+        .and_then(|a| a.iter().find(|a| a["name"].as_str().is_some_and(&elegir)))
         .ok_or("The published version has no program file")?;
     let direccion = a["browser_download_url"].as_str().unwrap_or_default();
     let sha256 = (a["digest"].as_str())
         .and_then(|d| d.strip_prefix("sha256:"))
         .filter(|d| d.len() == 64);
-    let (true, Some(sha256)) = (direccion.starts_with(DE_GITHUB), sha256) else {
+    let (true, Some(sha256)) = (direccion.starts_with(&de_github(repo)), sha256) else {
         return Err("The published version cannot be verified");
     };
     Ok(Some(Nueva {
         version: tag.trim_start_matches('v').into(),
         ruta: direccion["https://github.com".len()..].into(),
         sha256: sha256.to_lowercase(),
+        archivo: a["name"].as_str().unwrap_or_default().into(),
+        bytes: a["size"].as_u64().unwrap_or_default() as usize,
     }))
+}
+
+fn de_github(repo: &str) -> String {
+    format!("https://github.com/{repo}/releases/download/")
 }
 
 fn mas_nueva(a: &str, b: &str) -> bool {
@@ -234,7 +248,7 @@ fn mas_nueva(a: &str, b: &str) -> bool {
     matches!((n(a), n(b)), (Some(a), Some(b)) if a > b)
 }
 
-fn sha256(bytes: &[u8]) -> Option<String> {
+pub fn sha256(bytes: &[u8]) -> Option<String> {
     let mut h = [0u8; 32];
     let r = unsafe {
         BCryptHash(
@@ -304,8 +318,9 @@ mod tests {
 
     #[test]
     fn entiende_a_github() {
+        let entender = |t: &str| entender(t, REPO, |n| n == ARCHIVO);
         let (d, h) = (
-            format!("{DE_GITHUB}v0.3.0/ferraria.exe"),
+            format!("{}v0.3.0/ferraria.exe", de_github(REPO)),
             format!("sha256:{}", "Ab".repeat(32)),
         );
         let n = entender(&respuesta(&d, &h)).unwrap().unwrap();
