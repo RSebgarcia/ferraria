@@ -1,6 +1,6 @@
 [package]
 name = "ferraria"
-version = "0.2.4"
+version = "0.2.5"
 license = "GPL-3.0-only"
 edition = "2021"
 # Desde que esta el conector de la agenda (src/bin) hay dos programas
