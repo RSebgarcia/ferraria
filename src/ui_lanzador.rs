@@ -550,9 +550,30 @@ impl Lanzador {
         }
     }
 
+    /// Si se instalo o se saco algo desde la ultima lectura, se lee todo de nuevo (CAE-82). Sin los iconos, la lista
+    /// es rapida, y va en otro hilo: no demora la apertura.
+    fn mirar_instaladas(&self) {
+        aparte(|| {
+            let hay: Vec<_> = inicio::lista().into_iter().map(|a| a.id).collect();
+            con_el_lanzador(move |l| {
+                // Sin ninguna, la primera lectura todavia no termino
+                let cambio = {
+                    let apps = l.apps.borrow();
+                    !apps.is_empty()
+                        && !hay.is_empty()
+                        && !hay.iter().eq(apps.iter().map(|(a, _)| &a.id))
+                };
+                if cambio {
+                    l.apps_leidas.set(None);
+                    l.leer_apps();
+                }
+            });
+        });
+    }
+
     fn leer_apps(self: &Rc<Self>) {
         if (self.apps_leidas.get()).is_some_and(|c| c.elapsed() < FRESCO) {
-            return;
+            return self.mirar_instaladas();
         }
         self.apps_leidas.set(Some(Instant::now()));
         let lado = (32.0 * self.escala.get()).round() as u32;
