@@ -4,7 +4,7 @@
 use crate::config::Config;
 use crate::monitores::{self, Monitor};
 use crate::sistema::{self, Energia};
-use crate::{ui_inactividad, PanelSesion};
+use crate::{apagado, ui_inactividad, Barra, PanelSesion};
 use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -15,8 +15,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegr
 
 pub const TITULO: &str = "ferraria-sesion";
 /// Medidas del panel en px logicos (como en ui/panel-sesion.slint).
-const ANCHO: f32 = 114.0;
-const ALTO: f32 = 554.0;
+/// El ancho es con lo de programar el apagado abierto.
+const ANCHO: f32 = 364.0;
+const ALTO: f32 = 642.0;
 
 /// En el orden de los botones.
 const ACCIONES: [Accion; 6] = [
@@ -37,6 +38,10 @@ enum Accion {
 
 struct Sesion {
     panel: PanelSesion,
+    /// Para que el boton de la barra diga que hay un apagado programado
+    barras: Vec<slint::Weak<Barra>>,
+    /// En cuanto se apagaria, en minutos
+    minutos: Cell<i64>,
     mons: Vec<Monitor>,
     borde: f32,
     radio: f32,
@@ -61,11 +66,45 @@ pub fn alternar(i: Option<usize>) {
         return s.cerrar();
     }
     let i = i.or_else(|| monitores::cual(&s.mons, monitores::mouse()));
-    s.abrir(s.mons[i.unwrap_or(0)]);
+    s.abrir(s.mons[i.unwrap_or(0)], true);
+}
+
+/// Cambio el apagado programado, o paso un segundo.
+pub fn repasar() {
+    if let Some(s) = LA_SESION.with_borrow(|s| s.clone()) {
+        s.pintar();
+    }
+}
+
+/// Falta un minuto: sale con el boton de cancelar a mano, sin sacarle el teclado a nadie.
+pub fn avisar_apagado() {
+    let Some(s) = LA_SESION.with_borrow(|s| s.clone()) else {
+        return;
+    };
+    if s.panel.get_abierto() {
+        return s.panel.set_programando(true);
+    }
+    let i = monitores::cual(&s.mons, monitores::mouse());
+    s.abrir(s.mons[i.unwrap_or(0)], false);
+    monitores::al_frente(TITULO);
 }
 
 impl Sesion {
-    fn abrir(self: &Rc<Self>, m: Monitor) {
+    fn pintar(&self) {
+        let (p, hay) = (&self.panel, apagado::programado());
+        let ayuda = (hay.as_ref()).map_or(String::new(), |h| format!("Shuts down at {}", h.0));
+        for b in self.barras.iter().filter_map(|b| b.upgrade()) {
+            b.set_apagado_ayuda(ayuda.as_str().into());
+        }
+        p.set_programado(hay.is_some());
+        p.set_urgente(apagado::ya_casi());
+        let (hora, falta) = hay.unwrap_or_else(|| apagado::seria(self.minutos.get()));
+        p.set_hora(hora.into());
+        p.set_falta(falta.into());
+        p.set_minutos(self.minutos.get() as i32);
+    }
+
+    fn abrir(self: &Rc<Self>, m: Monitor, con_teclado: bool) {
         let (p, k) = (&self.panel, m.escala);
         let alto = ALTO + 2.0 * self.radio;
         let w = p.window();
@@ -77,10 +116,12 @@ impl Sesion {
         self.cierre.stop();
         self.tuvo.set(false);
         p.set_elegido(0);
+        self.pintar();
+        p.set_programando(p.get_programado());
         monitores::mostrar(TITULO, true);
-        unsafe {
-            self.antes.set(GetForegroundWindow() as isize);
-            SetForegroundWindow(monitores::ventana(TITULO) as HWND);
+        self.antes.set(unsafe { GetForegroundWindow() } as isize);
+        if con_teclado {
+            unsafe { SetForegroundWindow(monitores::ventana(TITULO) as HWND) };
         }
         p.invoke_enfocar();
         p.set_abierto(true);
@@ -128,6 +169,7 @@ impl Sesion {
 pub fn armar(
     mons: &[Monitor],
     cfg: &Config,
+    barras: &[Barra],
 ) -> Result<slint::Weak<PanelSesion>, slint::PlatformError> {
     let panel = PanelSesion::new()?;
     panel.set_radio(cfg.medidas.cajones);
@@ -136,6 +178,8 @@ pub fn armar(
     let debil = panel.as_weak();
     let s = Rc::new(Sesion {
         panel,
+        barras: barras.iter().map(|b| b.as_weak()).collect(),
+        minutos: Cell::new(60),
         mons: mons.to_vec(),
         borde: cfg.medidas.borde,
         radio: cfg.medidas.cajones,
@@ -162,6 +206,71 @@ pub fn armar(
             Accion::Inactividad => ui_inactividad::empezar(),
         });
     });
+    let yo = s.clone();
+    s.panel.on_elegir_minutos(move |m| {
+        yo.minutos.set(m.into());
+        yo.pintar();
+    });
+    let yo = s.clone();
+    s.panel.on_paso(move |mas| {
+        yo.minutos.set(apagado::paso(yo.minutos.get(), mas));
+        yo.pintar();
+    });
+    let yo = s.clone();
+    s.panel
+        .on_programar(move || apagado::programar(yo.minutos.get()));
+    s.panel.on_demorar(|| apagado::demorar(30));
+    let yo = s.clone();
+    s.panel.on_cancelar(move || {
+        apagado::cancelar();
+        yo.cerrar();
+    });
     LA_SESION.set(Some(s));
+    apagado::arrancar();
     Ok(debil)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Dibuja el menu como siempre, eligiendo la hora, programado y en el ultimo minuto:
+    /// `FERRARIA_VOLCAR=carpeta cargo test dibuja_la_sesion -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_la_sesion() {
+        crate::pruebas::motor_de_dibujo();
+        let casos = [(false, false), (true, false), (true, true), (true, true)];
+        let paneles: Vec<_> = (casos.iter().enumerate())
+            .map(|(i, (programando, programado))| {
+                let p = PanelSesion::new().unwrap();
+                p.set_programando(*programando);
+                p.set_programado(*programado);
+                p.set_urgente(i == 3);
+                p.set_hora("23:45".into());
+                p.set_falta(if i == 3 { "in 52 s" } else { "in 1 h 30 min" }.into());
+                p.set_minutos(120);
+                p.set_elegido(if i == 0 { 1 } else { 6 });
+                p.set_animar(false);
+                p.set_abierto(true);
+                let w = p.window();
+                w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+                w.set_size(slint::LogicalSize::new(ANCHO, ALTO + 50.0));
+                p.show().unwrap();
+                p
+            })
+            .collect();
+        slint::Timer::single_shot(Duration::from_millis(900), move || {
+            for (i, p) in paneles.iter().enumerate() {
+                let f = p.window().take_snapshot().unwrap();
+                if let Ok(c) = std::env::var("FERRARIA_VOLCAR") {
+                    let color = image::ColorType::Rgba8;
+                    let ruta = format!("{c}/sesion-{i}.png");
+                    image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+                }
+            }
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop().unwrap();
+    }
 }

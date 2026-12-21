@@ -3,6 +3,7 @@
 import { Cajon } from "cajon.slint";
 import { Toque } from "ayuda.slint";
 import { TintaMini } from "panel-mini.slint";
+import { ProgramarApagado } from "programar-apagado.slint";
 
 component Boton inherits Rectangle {
     in property <string> icono;
@@ -72,35 +73,99 @@ export component PanelSesion inherits Window {
     // 0 bloquear, 1 la pantalla de inactividad, 2 suspender, 3 cerrar sesion, 4 reiniciar, 5 apagar
     callback accion(int);
     callback cerrar();
+    // El apagado programado (CAE-141): con el septimo boton, el panel crece a la izquierda
+    in-out property <bool> programando;
+    in property <bool> programado;
+    in property <bool> urgente;
+    in property <string> hora;
+    in property <string> falta;
+    in property <int> minutos: 60;
+    callback elegir-minutos(int);
+    callback paso(bool);
+    callback programar();
+    callback demorar();
+    callback cancelar();
+    function elegir(i: int) {
+        if (i == 6) {
+            root.programando = !root.programando;
+        } else {
+            root.accion(i);
+        }
+    }
     public function enfocar() {
         teclas.focus();
     }
 
     title: "ferraria-sesion";
+    default-font-family: "Google Sans Flex";
     no-frame: true;
     background: transparent;
 
     teclas := FocusScope {
         key-pressed(e) => {
-            if (e.text == Key.Escape) {
+            if (e.text == Key.Escape && root.programando && !root.programado) {
+                root.programando = false;
+            } else if (e.text == Key.Escape) {
                 root.cerrar();
+            } else if (root.programando && !root.programado && (e.text == Key.UpArrow || e.text == Key.DownArrow)) {
+                root.paso(e.text == Key.UpArrow);
+            } else if (root.programando && !root.programado && e.text == Key.Return && !e.repeat) {
+                root.programar();
             } else if (e.text == Key.DownArrow || e.text == Key.Tab) {
-                root.elegido = Math.mod(root.elegido + 1, 6);
+                root.elegido = Math.mod(root.elegido + 1, 7);
             } else if (e.text == Key.UpArrow || e.text == Key.Backtab) {
-                root.elegido = Math.mod(root.elegido + 5, 6);
+                root.elegido = Math.mod(root.elegido + 6, 7);
             } else if ((e.text == Key.Return || e.text == " ") && !e.repeat) {
-                root.accion(root.elegido);
+                root.elegir(root.elegido);
             }
             return accept;
         }
 
+        // Lo que la ventana ocupa y no se ve: un clic ahi es afuera
+        TouchArea {
+            clicked => {
+                root.cerrar();
+            }
+        }
+
         Cajon {
+            // El ancho cambia de una: animado, el dibujado por software deja cuadradas las esquinas
+            width: programando ? 364px : 114px;
+            x: parent.width - self.width;
             lado: 2;
             abierto: root.abierto;
             animar: root.animar;
             radio: root.radio;
             superficie: TintaMini.superficie;
+            if programando: ProgramarApagado {
+                x: 0px;
+                width: 250px;
+                padding-left: 24px;
+                padding-right: 6px;
+                programado: root.programado;
+                urgente: root.urgente;
+                hora: root.hora;
+                falta: root.falta;
+                minutos: root.minutos;
+                elegir(m) => {
+                    root.elegir-minutos(m);
+                }
+                paso(mas) => {
+                    root.paso(mas);
+                }
+                programar => {
+                    root.programar();
+                }
+                demorar => {
+                    root.demorar();
+                }
+                cancelar => {
+                    root.cancelar();
+                }
+            }
             VerticalLayout {
+                x: parent.width - self.width;
+                width: 114px;
                 padding: 18px;
                 spacing: 10px;
                 for b[i] in [
@@ -110,18 +175,19 @@ export component PanelSesion inherits Window {
                     { icono: "\u{e9ba}", nombre: "Sign out", forma: @image-url("formas/gema.png") },
                     { icono: "\u{f053}", nombre: "Restart", forma: @image-url("formas/estallido.png") },
                     { icono: "\u{e8ac}", nombre: "Shut down", forma: @image-url("formas/flor.png") },
+                    { icono: "\u{e425}", nombre: programado ? "Scheduled shutdown" : "Schedule shutdown", forma: @image-url("formas/galleta.png") },
                 ]: Boton {
                     icono: b.icono;
                     nombre: b.nombre;
                     forma: b.forma;
-                    peligro: i >= 4;
+                    peligro: i == 4 || i == 5;
                     elegido: root.elegido == i;
                     animar: root.animar;
                     encima => {
                         root.elegido = i;
                     }
                     clic => {
-                        root.accion(i);
+                        root.elegir(i);
                     }
                 }
             }

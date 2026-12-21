@@ -4,6 +4,7 @@
 mod actualizar;
 mod aeri;
 mod ajustes;
+mod apagado;
 mod apps;
 mod archivos;
 mod atajos;
@@ -703,7 +704,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         ui_estado::armar(&barras, &bandeja, &mons, &cfg, (&mons_p, &cfg_p), &activas)?;
 
     // Menu de sesion, panel de volumen y bordes sensibles (CAE-56)
-    let sesion = ui_sesion::armar(&mons_p, &cfg_p)?;
+    let sesion = ui_sesion::armar(&mons_p, &cfg_p, &barras)?;
     // El menu de los iconos de la bandeja (CAE-116)
     let menu = ui_menu::armar(&barras, &mons_p, &cfg_p)?;
     let osd = ui_osd::armar(&mons_p, &cfg_p, a_sistema.clone())?;

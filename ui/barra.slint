@@ -100,6 +100,8 @@ export component Barra inherits Window {
     in property <string> clima-icono;
     in property <string> clima-grados;
     in property <string> clima-ayuda;
+    // El apagado programado (CAE-141): "Shuts down at 23:45"; vacio = no hay
+    in property <string> apagado-ayuda;
     in property <[IconoEstado]> estado;
     // Hay una notita sin ver (CAE-97)
     in property <bool> nota-nueva;
@@ -964,7 +966,7 @@ export component Barra inherits Window {
                         background: alerta.transparentize(toque-a.pressed ? 0.86 : toque-a.has-hover ? 0.92 : 1);
                         animate background { duration: 200ms; }
                         Simbolo {
-                            text: "\u{f8c7}";  // power_settings_new
+                            text: apagado-ayuda != "" ? "\u{e425}" : "\u{f8c7}";  // timer, power_settings_new
                             font-size: 21px;
                             color: alerta;
                         }
@@ -975,7 +977,7 @@ export component Barra inherits Window {
                                 root.apagar();
                             }
                             changed has-hover => {
-                                root.ayuda(self.has-hover ? "Session" : "", self.centro);
+                                root.ayuda(self.has-hover ? (apagado-ayuda != "" ? apagado-ayuda : "Session") : "", self.centro);
                             }
                         }
                     }

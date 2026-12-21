@@ -1,0 +1,158 @@
+// La parte del menu de apagado que lo programa (CAE-141): sale a la izquierda de los botones. Sin nada programado se
+// elige en cuanto; programado, muestra cuanto falta y se puede cancelar. Las cuentas las hace src/apagado.rs.
+import { TintaMini } from "panel-mini.slint";
+import { Simbolo } from "panel-tablero.slint";
+
+component Redondo inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    callback clic();
+    width: 40px;
+    height: 40px;
+    border-radius: toque.pressed ? 12px : 20px;
+    background: toque.has-hover ? TintaMini.realce : TintaMini.contenedor;
+    animate border-radius, background { duration: 150ms; }
+    accessible-role: button;
+    accessible-label: nombre;
+    Simbolo {
+        text: icono;
+        font-size: 22px;
+        color: TintaMini.texto;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+component Largo inherits Rectangle {
+    in property <string> texto;
+    in property <bool> principal;
+    in property <bool> elegido;
+    property <color> tinta: principal || elegido ? TintaMini.sobre-primario : TintaMini.texto;
+    callback clic();
+    height: 40px;
+    border-radius: toque.pressed ? 12px : 20px;
+    background: principal || elegido ? TintaMini.primario : toque.has-hover ? TintaMini.realce : TintaMini.contenedor;
+    animate border-radius, background { duration: 150ms; }
+    accessible-role: button;
+    accessible-label: texto;
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: tinta.transparentize(principal && toque.has-hover ? 0.9 : 1);
+    }
+    Text {
+        text: texto;
+        font-size: 14px;
+        font-weight: principal ? 600 : 500;
+        color: tinta;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clic();
+        }
+    }
+}
+
+export component ProgramarApagado inherits VerticalLayout {
+    in property <bool> programado;
+    // El ultimo minuto
+    in property <bool> urgente;
+    in property <string> hora;
+    in property <string> falta;
+    in property <int> minutos;
+    callback elegir(int);
+    callback paso(bool);
+    callback programar();
+    callback demorar();
+    callback cancelar();
+    alignment: center;
+
+    Text {
+        text: programado ? (urgente ? "Shutting down soon" : "Shuts down at") : "Shut down at";
+        font-size: 15px;
+        font-weight: 600;
+        color: urgente ? TintaMini.error : TintaMini.texto-suave;
+        horizontal-alignment: center;
+    }
+    Rectangle { height: 6px; }
+    HorizontalLayout {
+        alignment: space-between;
+        Rectangle {
+            width: 40px;
+            if !programado: Redondo {
+                icono: "\u{e15b}";
+                nombre: "Sooner";
+                clic => {
+                    root.paso(false);
+                }
+            }
+        }
+        Text {
+            text: hora;
+            font-family: "Rubik";
+            font-size: 44px;
+            font-weight: 700;
+            color: urgente ? TintaMini.error : TintaMini.texto;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 40px;
+            if !programado: Redondo {
+                icono: "\u{e145}";
+                nombre: "Later";
+                clic => {
+                    root.paso(true);
+                }
+            }
+        }
+    }
+    Text {
+        text: falta;
+        font-size: 15px;
+        color: TintaMini.texto;
+        horizontal-alignment: center;
+    }
+    Rectangle { height: 20px; }
+    if !programado: VerticalLayout {
+        spacing: 8px;
+        for fila in [[{ m: 30, t: "30 min" }, { m: 60, t: "1 hour" }], [{ m: 120, t: "2 hours" }, { m: 180, t: "3 hours" }]]: HorizontalLayout {
+            spacing: 8px;
+            for o in fila: Largo {
+                width: (root.width - root.padding-left - root.padding-right - 8px) / 2;
+                texto: o.t;
+                elegido: minutos == o.m;
+                clic => {
+                    root.elegir(o.m);
+                }
+            }
+        }
+        Rectangle { height: 4px; }
+        Largo {
+            texto: "Schedule";
+            principal: true;
+            clic => {
+                root.programar();
+            }
+        }
+    }
+    if programado: VerticalLayout {
+        spacing: 8px;
+        Largo {
+            texto: "Cancel shutdown";
+            principal: true;
+            clic => {
+                root.cancelar();
+            }
+        }
+        Largo {
+            texto: "30 minutes more";
+            clic => {
+                root.demorar();
+            }
+        }
+    }
+}
