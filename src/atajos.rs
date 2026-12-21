@@ -15,7 +15,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 const WIN_ALT: HOT_KEY_MODIFIERS = MOD_WIN | MOD_ALT;
 
 /// Se llaman en el hilo de las ventanas. El primero es el del lanzador.
-const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 10] = [
+/// Win+Alt+K no esta: la atrapa el gancho de la tecla Win (CAE-80).
+const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 9] = [
     (MOD_ALT, VK_SPACE, || ui_lanzador::alternar(None, "")),
     (MOD_ALT, b'E' as u16, || {
         ui_lanzador::alternar(None, ui_lanzador::FONDOS)
@@ -25,9 +26,6 @@ const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 10] = [
     }),
     (WIN_ALT, VK_OEM_PERIOD, || {
         ui_lanzador::alternar(None, ui_lanzador::EMOJIS)
-    }),
-    (WIN_ALT, b'K' as u16, || {
-        ui_lanzador::alternar(None, ui_lanzador::ATAJOS)
     }),
     (WIN_ALT, b'P' as u16, || ui_sesion::alternar(None)),
     (WIN_ALT, b'A' as u16, || ui_tablero::alternar(None, None)),
