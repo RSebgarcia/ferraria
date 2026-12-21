@@ -25,6 +25,7 @@ use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_color;
 use crate::ui_tablero;
 use crate::ventanas;
+use crate::widgets::Forma;
 use crate::{
     ajustes, ui_ajustes, ui_inactividad, ui_utilidades, AppFijada, FilaFicha, FilaLanzador,
     FondoLanzador, PanelLanzador,
@@ -47,6 +48,8 @@ pub const TITULO: &str = "ferraria-lanzador";
 /// Medidas en px logicos (como en ui/panel-lanzador.slint).
 const ANCHO: f32 = 640.0;
 const ALTO: f32 = 574.0;
+/// Lo que se achica sin el encabezado o solo con las apps fijadas (CAE-145).
+const BAJO: [f32; 3] = [0.0, 44.0, 104.0];
 /// Cuanto se ensancha, mitad para cada lado (CAE-101), para mostrar lo de una app (CAE-94).
 const FICHA: f32 = 270.0;
 /// Cuanto hay que quedarse sobre una app para que salga.
@@ -429,7 +432,14 @@ impl Lanzador {
         let s = ajustes::sitio(Panel::Lanzador);
         p.set_lado(s.lado() as i32);
         p.set_esquina(s.esquina());
-        let t = s.con_curvas((ANCHO + FICHA, ALTO), self.med.cajones);
+        // Sin las fijadas, el bajo no tendria nada adentro
+        let forma = match ajustes::encabezados().lanzador {
+            Forma::Bajo if !ajustes::si(Opcion::Fijadas) => Forma::Sin,
+            f => f,
+        } as i32;
+        p.set_cabecera(forma);
+        let alto = ALTO - BAJO[forma as usize];
+        let t = s.con_curvas((ANCHO + FICHA, alto), self.med.cajones);
         crate::tamano::medir(p.window(), t.0, t.1);
         p.window().set_position(s.donde(&m, &self.med, t));
         self.cierre.stop();

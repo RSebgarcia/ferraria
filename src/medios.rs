@@ -6,6 +6,7 @@ use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::{
@@ -22,6 +23,13 @@ use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 const LADO: u32 = 128;
 
 static SUENA: AtomicBool = AtomicBool::new(false);
+
+static TITULO: Mutex<String> = Mutex::new(String::new());
+
+/// Como se llama lo que suena ahora; vacio = nada.
+pub fn titulo() -> String {
+    TITULO.lock().map(|t| t.clone()).unwrap_or_default()
+}
 
 /// Si algo esta sonando ahora.
 pub fn suena() -> bool {
@@ -121,7 +129,11 @@ pub fn arrancar(pintar: impl Fn(Option<Cancion>, bool) + Send + 'static) -> Send
                 ultimas.insert(id, k);
             }
             primera = false;
-            SUENA.store(c.as_ref().is_some_and(|c| c.suena), Ordering::Relaxed);
+            let sonando = c.as_ref().filter(|c| c.suena);
+            SUENA.store(sonando.is_some(), Ordering::Relaxed);
+            if let Ok(mut t) = TITULO.lock() {
+                *t = sonando.map(|c| c.titulo.clone()).unwrap_or_default();
+            }
             pintar(c, nueva);
 
             let mut p = match falta {
