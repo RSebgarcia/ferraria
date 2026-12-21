@@ -31,5 +31,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME target\instalador\Ferraria-Setup.exe target\release\ferraria.exe --title "Ferraria $env:VERSION" --generate-notes
+          gh release create $env:GITHUB_REF_NAME target\instalador\Ferraria-Setup.exe target\release\ferraria.exe target\release\ferraria-agenda.exe --title "Ferraria $env:VERSION" --generate-notes
           if ($LASTEXITCODE) { throw "No se publico" }
