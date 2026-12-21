@@ -151,6 +151,11 @@ pub fn arrancar(c: &mut Config) {
     for (o, _) in TODAS {
         VALORES[o as usize].store(*campo(c, o), Ordering::Relaxed);
     }
+    cargar(c);
+}
+
+/// Lo que no son llaves, tal como esta en la configuracion.
+pub fn cargar(c: &Config) {
     con(|g| {
         *g = Otros {
             orden: c.barra.orden.clone(),

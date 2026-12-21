@@ -1,10 +1,10 @@
-// La ventana de ajustes (CAE-60), como la de Stellaria: a la izquierda las 8 paginas; a la derecha, la destacada de la
-// pagina y sus secciones. Que hay en cada una lo arma src/ui_ajustes.rs; aca esta como se dibuja cada tipo de fila.
+// La ventana de ajustes (CAE-60, reordenada en CAE-143): a la izquierda el buscador y las paginas, por grupo; a la
+// derecha, la pagina y sus secciones. Que hay en cada una lo arma src/ui_ajustes.rs; aca esta como se dibuja cada
+// tipo de fila.
 import { TintaMini } from "panel-mini.slint";
 import { Toque } from "ayuda.slint";
 import { Forma, Formas } from "formas.slint";
 import { Simbolo, Linea, Destacada } from "panel-tablero.slint";
-import { Chip } from "panel-utilidades.slint";
 
 // Algo para elegir, un atajo, una tarjeta o una parte de la barra, segun la fila
 export struct OpcionAjuste {
@@ -25,8 +25,9 @@ export struct OpcionAjuste {
 }
 
 // tipo: 0 si o no, 1 deslizador, 2 boton (sin texto = solo informa), 3 para escribir, 4 para elegir (chips),
-// 5 para elegir (pegados), 6 esquemas de color, 7 parte de la barra, 8 atajos, 9 la barra en chico, 10 texto,
-// 11 tarjetas, 12 botones sueltos, 13 un panel en chico (mide valor x maximo)
+// 5 para elegir (pegados), 6 esquemas de color, 7 parte que se ordena arrastrando, 8 atajos, 10 texto, 11 tarjetas,
+// 12 botones sueltos, 13 como quedan las partes (mide valor x maximo, achicado a `paso`; `texto` y `unidad` son sus
+// puntas), 14 lleva a otra pagina, 15 titulo chico
 export struct FilaAjuste {
     tipo: int,
     clave: string,
@@ -34,9 +35,12 @@ export struct FilaAjuste {
     titulo: string,
     detalle: string,
     prendido: bool,
-    // Sin esto no se puede mover mas arriba o mas abajo
-    sube: bool,
-    baja: bool,
+    // Su lugar entre las que se ven (desde 0; las que no se ven, -1), hasta donde se puede mover, y si solo va a las
+    // puntas
+    lugar: int,
+    primero: int,
+    ultimo: int,
+    puntas: bool,
     valor: float,
     minimo: float,
     maximo: float,
@@ -270,58 +274,65 @@ component Teclas inherits HorizontalLayout {
 component Fila inherits Rectangle {
     in property <FilaAjuste> f;
     in property <bool> animar;
+    // La que se esta arrastrando
+    in property <bool> levantada;
+    // La que el teclado acaba de mover: se queda con el foco
+    in property <string> foco;
     callback alternar(string, bool);
     callback numero(string, float);
     callback hacer(string);
     callback elegir(string, string);
     callback escrito(string, string);
+    // Arrastrarla: donde esta el mouse en la ventana
+    callback tomar(length);
+    callback llevar(length);
+    callback soltar();
+    callback paso(int);
 
     // Cuantas por renglon, en las que van en grilla
-    property <int> por-renglon: f.tipo == 8 ? 2 : f.tipo == 11 ? 3 : 5;
+    property <int> por-renglon: f.tipo == 8 ? 2 : f.tipo == 11 ? 3 : f.tipo == 4 ? 4 : 5;
     property <int> renglones: ceil(f.opciones.length / por-renglon);
     property <length> cada: (self.width - 12px - (por-renglon - 1) * 8px) / por-renglon;
-    // Cuanto se achica el panel del tipo 13
-    property <length> chico: min(0.34px, 170px / max(1, f.maximo));
     // Las que tienen icono, nombre y algo a la derecha
-    property <bool> comun: f.tipo <= 2 || f.tipo == 5 || f.tipo == 7;
-    property <length> control: f.tipo == 0 ? 52px : f.tipo == 1 ? 264px : f.tipo == 5 ? f.opciones.length * 96px : f.tipo == 7 ? 140px : f.boton != "" ? boton.width : 0px;
+    property <bool> comun: f.tipo <= 2 || f.tipo == 5 || f.tipo == 7 || f.tipo == 14;
+    property <length> control: f.tipo == 0 ? 52px : f.tipo == 1 ? 264px : f.tipo == 5 ? f.opciones.length * 88px : f.tipo == 7 ? 52px : f.tipo == 14 ? 24px : f.boton != "" ? boton.width : 0px;
 
-    height: comun ? 60px
+    height: comun ? 56px
         : f.tipo == 3 ? 64px
         : f.tipo == 4 ? renglones * 42px + 8px
         : f.tipo == 6 ? renglones * 90px + 4px
         : f.tipo == 8 ? renglones * 60px + 4px
-        : f.tipo == 9 ? 64px
         : f.tipo == 10 ? parrafo.preferred-height + 12px
         : f.tipo == 11 ? 116px
-        : f.tipo == 13 ? f.maximo * chico + 36px : 52px;
+        : f.tipo == 13 ? f.maximo * f.paso * 1px + (f.texto != "" ? 58px : 40px)
+        : f.tipo == 15 ? 30px : 52px;
     border-radius: 14px;
 
     if comun: Rectangle {
+        property <length> texto-x: f.lugar >= 0 && f.tipo == 7 ? 78px : 50px;
+        opacity: f.tipo == 7 && !f.prendido ? 0.6 : 1;
         Rectangle {
-            x: 14px;
-            width: 38px;
-            height: 38px;
-            border-radius: 19px;
-            background: TintaMini.realce;
+            x: texto-x - 38px;
+            width: 28px;
             Simbolo {
                 text: f.icono;
-                font-size: 20px;
-                color: TintaMini.sobre-realce;
+                font-size: 22px;
+                color: levantada ? TintaMini.sobre-realce : TintaMini.texto-suave;
             }
         }
         Linea {
-            x: 68px;
-            y: f.detalle == "" ? 20px : 11px;
-            width: root.width - 68px - 30px - control;
+            x: texto-x;
+            y: f.detalle == "" ? 18px : 9px;
+            width: root.width - texto-x - 30px - control;
             height: 20px;
             text: f.titulo;
             font-size: 14.5px;
+            font-weight: 500;
         }
         Linea {
-            x: 68px;
-            y: 32px;
-            width: root.width - 68px - 30px - control;
+            x: texto-x;
+            y: 30px;
+            width: root.width - texto-x - 30px - control;
             height: 17px;
             text: f.detalle;
             font-size: 12.5px;
@@ -425,15 +436,13 @@ component Fila inherits Rectangle {
     }
     if f.tipo == 4: Rectangle {
         for o[i] in f.opciones: Rectangle {
-            x: 6px + mod(i, 5) * (cada + 8px);
-            y: 4px + floor(i / 5) * 42px;
+            x: 6px + mod(i, 4) * (cada + 8px);
+            y: 4px + floor(i / 4) * 42px;
             width: cada;
             height: 34px;
-            border-radius: o.elegida ? 17px : 10px;
-            border-width: o.elegida ? 0px : 1px;
-            border-color: TintaMini.realce;
-            background: o.elegida ? TintaMini.realce : transparent;
-            animate border-radius, background { duration: root.animar ? 200ms : 0ms; }
+            border-radius: 17px;
+            background: o.elegida ? TintaMini.primario : TintaMini.contenedor-alto;
+            animate background { duration: root.animar ? 200ms : 0ms; }
             Capa {
                 border-radius: parent.border-radius;
                 sobre: t4.has-hover;
@@ -445,12 +454,13 @@ component Fila inherits Rectangle {
                 if o.elegida || o.icono != "": Simbolo {
                     text: o.elegida ? "\u{e668}" : o.icono;
                     font-size: 18px;
-                    color: o.elegida ? TintaMini.sobre-realce : TintaMini.texto-suave;
+                    color: o.elegida ? TintaMini.sobre-primario : TintaMini.texto-suave;
                 }
                 Text {
                     text: o.nombre;
                     font-size: 13px;
-                    color: o.elegida ? TintaMini.sobre-realce : TintaMini.texto;
+                    font-weight: o.elegida ? 600 : 400;
+                    color: o.elegida ? TintaMini.sobre-primario : TintaMini.texto;
                     vertical-alignment: center;
                 }
             }
@@ -466,37 +476,32 @@ component Fila inherits Rectangle {
     }
     if f.tipo == 5: Rectangle {
         x: parent.width - self.width - 14px;
-        width: f.opciones.length * 96px;
+        width: f.opciones.length * 88px;
         height: 38px;
-        border-radius: 19px;
-        border-width: 1px;
-        border-color: TintaMini.contorno;
         for o[i] in f.opciones: Rectangle {
-            x: i * 96px;
-            width: 96px;
-            property <length> izquierda: i == 0 ? 19px : 0px;
-            property <length> derecha: i == f.opciones.length - 1 ? 19px : 0px;
+            x: i * 88px;
+            width: 88px - (i == f.opciones.length - 1 ? 0px : 3px);
+            property <length> izquierda: i == 0 ? 19px : 6px;
+            property <length> derecha: i == f.opciones.length - 1 ? 19px : 6px;
             border-top-left-radius: izquierda;
             border-bottom-left-radius: izquierda;
             border-top-right-radius: derecha;
             border-bottom-right-radius: derecha;
-            border-width: 1px;
-            border-color: TintaMini.contorno;
-            background: o.elegida ? TintaMini.realce : t5.has-hover ? TintaMini.texto.transparentize(0.92) : transparent;
+            background: o.elegida ? TintaMini.primario : t5.has-hover ? TintaMini.realce : TintaMini.contenedor-alto;
             animate background { duration: 200ms; }
             HorizontalLayout {
                 alignment: center;
                 spacing: 6px;
-                Simbolo {
+                if o.icono != "": Simbolo {
                     text: o.icono;
                     font-size: 18px;
-                    color: o.elegida ? TintaMini.sobre-realce : TintaMini.texto;
+                    color: o.elegida ? TintaMini.sobre-primario : TintaMini.texto;
                 }
                 Text {
                     text: o.nombre;
                     font-size: 13px;
-                    font-weight: 500;
-                    color: o.elegida ? TintaMini.sobre-realce : TintaMini.texto;
+                    font-weight: o.elegida ? 600 : 500;
+                    color: o.elegida ? TintaMini.sobre-primario : TintaMini.texto;
                     vertical-alignment: center;
                 }
             }
@@ -585,22 +590,57 @@ component Fila inherits Rectangle {
         }
     }
     if f.tipo == 7: Rectangle {
-        Flecha {
-            x: parent.width - 154px;
-            icono: "\u{e5d8}";
-            nombre: "Move up";
-            puede: f.sube;
-            clic => {
-                root.elegir("subir", f.clave);
+        if f.lugar >= 0: agarre := TouchArea {
+            mouse-cursor: self.pressed ? grabbing : grab;
+            property <length> alto: self.absolute-position.y + self.mouse-y;
+            pointer-event(ev) => {
+                if ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down {
+                    root.tomar(self.alto);
+                } else if ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel {
+                    root.soltar();
+                }
+            }
+            moved => {
+                root.llevar(self.alto);
+            }
+            Capa {
+                border-radius: 14px;
+                sobre: agarre.has-hover;
             }
         }
-        Flecha {
-            x: parent.width - 116px;
-            icono: "\u{e5db}";
-            nombre: "Move down";
-            puede: f.baja;
-            clic => {
-                root.elegir("bajar", f.clave);
+        if f.lugar >= 0: Rectangle {
+            x: 10px;
+            width: 26px;
+            height: 34px;
+            border-radius: 10px;
+            border-width: teclas.has-focus ? 2px : 0px;
+            border-color: TintaMini.primario;
+            Simbolo {
+                text: "\u{e945}";
+                font-size: 20px;
+                color: TintaMini.texto-suave.transparentize(levantada || teclas.has-focus ? 0 : 0.45);
+            }
+            teclas := FocusScope {
+                focus-on-click: false;
+                accessible-role: button;
+                accessible-label: "Move " + f.titulo + " with the arrow keys";
+                key-pressed(e) => {
+                    if (e.text == Key.UpArrow) {
+                        root.paso(-1);
+                        return accept;
+                    }
+                    if (e.text == Key.DownArrow) {
+                        root.paso(1);
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+            property <bool> es-esta: root.foco == f.clave;
+            changed es-esta => {
+                if (self.es-esta) {
+                    teclas.focus();
+                }
             }
         }
         // El separador no se esconde
@@ -647,56 +687,37 @@ component Fila inherits Rectangle {
             }
         }
     }
-    if f.tipo == 9: Rectangle {
-        x: 14px;
-        y: 8px;
-        width: parent.width - 28px;
-        height: 48px;
-        border-radius: 16px;
-        background: TintaMini.superficie;
-        HorizontalLayout {
-            padding: 6px;
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 8px;
-            for o in f.opciones: Rectangle {
-                horizontal-stretch: o.id == "|" ? 1 : 0;
-                min-width: o.id == "|" ? 8px : 52px;
-                max-width: o.id == "|" ? 800px : 52px;
-                border-radius: 18px;
-                background: o.id == "|" || o.id == "logo" ? transparent : TintaMini.contenedor-alto;
-                if o.id != "|": Simbolo {
-                    text: o.icono;
-                    font-size: 18px;
-                    color: o.id == "logo" ? TintaMini.primario : o.id == "apagado" ? TintaMini.error : TintaMini.texto-suave;
-                }
+    if f.tipo == 14: Rectangle {
+        Capa {
+            border-radius: 14px;
+            sobre: t14.has-hover;
+            apretado: t14.pressed;
+        }
+        Rectangle {
+            x: parent.width - 42px;
+            width: 24px;
+            Simbolo {
+                text: "\u{e5cc}";
+                font-size: 22px;
+                color: TintaMini.texto-suave;
+            }
+        }
+        t14 := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: f.titulo;
+            clicked => {
+                root.hacer(f.clave);
             }
         }
     }
-    if f.tipo == 13: Rectangle {
+    if f.tipo == 15: Linea {
         x: 14px;
         y: 8px;
-        width: parent.width - 28px;
-        height: parent.height - 16px;
-        border-radius: 16px;
-        background: TintaMini.superficie;
-        Rectangle {
-            width: f.valor * chico;
-            height: f.maximo * chico;
-            for o in f.opciones: Rectangle {
-                x: o.x * chico;
-                y: o.y * chico;
-                width: o.ancho * chico;
-                height: o.alto * chico;
-                border-radius: min(8px, self.height / 3);
-                background: o.icono == "" ? TintaMini.contenedor : TintaMini.realce;
-                Simbolo {
-                    text: o.icono;
-                    font-size: min(18px, parent.height * 0.7);
-                    color: TintaMini.sobre-realce;
-                }
-            }
-        }
+        height: 18px;
+        text: f.titulo;
+        font-size: 12.5px;
+        color: TintaMini.texto-suave;
     }
     parrafo := Text {
         visible: f.tipo == 10;
@@ -766,35 +787,277 @@ component Fila inherits Rectangle {
     }
 }
 
+// Como quedan las partes, en chico (tipo 13). Al arrastrar una se acomodan, y esa se ve de otro color
+component Chico inherits Rectangle {
+    in property <FilaAjuste> f;
+    in property <bool> animar;
+    property <float> k: f.paso;
+    border-radius: 16px;
+    background: TintaMini.superficie;
+    Rectangle {
+        y: 16px;
+        width: f.valor * k * 1px;
+        height: f.maximo * k * 1px;
+        for o in f.opciones: Rectangle {
+            x: o.x * k * 1px;
+            y: o.y * k * 1px;
+            width: o.ancho * k * 1px;
+            height: o.alto * k * 1px;
+            property <bool> hueco: o.id == "|" || o.icono == "";
+            border-radius: min(12px, self.height / 3);
+            border-width: hueco ? 1.5px : 0px;
+            border-color: o.elegida ? TintaMini.primario : TintaMini.realce;
+            background: hueco ? transparent : o.elegida ? TintaMini.primario : TintaMini.contenedor-alto;
+            animate x, y, width, height { duration: animar ? 260ms : 0ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+            animate background { duration: 160ms; }
+            Simbolo {
+                text: o.icono;
+                font-size: min(20px, parent.height * 0.7);
+                color: !o.elegida ? TintaMini.texto-suave : hueco ? TintaMini.primario : TintaMini.sobre-primario;
+            }
+        }
+    }
+    if f.texto != "": Rectangle {
+        y: parent.height - 26px;
+        width: f.valor * k * 1px;
+        height: 16px;
+        Text {
+            x: 2px;
+            text: f.texto;
+            font-size: 12px;
+            color: TintaMini.texto-suave;
+        }
+        Text {
+            x: parent.width - self.width - 2px;
+            text: f.unidad;
+            font-size: 12px;
+            color: TintaMini.texto-suave;
+        }
+    }
+}
+
+component Seccion inherits Rectangle {
+    in property <SeccionAjuste> s;
+    in property <bool> animar;
+    in property <string> foco;
+    // Cuanto de la seccion quedo escondido arriba, y donde empieza y termina lo que se ve
+    in property <length> tapado;
+    in property <length> desde;
+    in property <length> hasta;
+    in property <length> deslizado;
+    callback alternar(string, bool);
+    callback numero(string, float);
+    callback hacer(string);
+    callback elegir(string, string);
+    callback escrito(string, string);
+    // Se esta llevando esa parte a ese lugar, y se solto ahi
+    callback previa(string, int);
+    callback mover(string, int, bool);
+    callback correr(length);
+
+    // El arrastre guiado (CAE-143): solo para arriba y para abajo, y solo donde puede ir
+    property <length> cada: 58px;
+    property <FilaAjuste> tirada;
+    property <bool> tomada;
+    property <bool> tira;
+    property <bool> suelta;
+    property <length> tomada-en;
+    property <length> deslizado-en;
+    property <length> base;
+    property <length> corre;
+    property <int> va;
+    property <bool> con-vista: s.filas.length > 0 && s.filas[0].tipo == 13;
+
+    function ir-a(n: int) {
+        if (!tira || n != va) {
+            va = n;
+            tira = true;
+            root.previa(tirada.clave, n);
+        }
+    }
+    function llevar(y: length) {
+        if (!tomada || suelta || (!tira && abs((y - tomada-en) / 1px) < 4)) {
+            return;
+        }
+        corre = max((tirada.primero - tirada.lugar) * cada, min((tirada.ultimo - tirada.lugar) * cada, y - tomada-en + deslizado - deslizado-en));
+        if (tirada.puntas) {
+            ir-a(tirada.lugar + corre / cada > (tirada.primero + tirada.ultimo) / 2 ? tirada.ultimo : tirada.primero);
+        } else {
+            ir-a(round(tirada.lugar + corre / cada));
+        }
+        if (y > hasta - 40px) {
+            root.correr(10px);
+        } else if (y < desde + 40px) {
+            root.correr(-10px);
+        }
+    }
+    function soltar() {
+        tomada = false;
+        if (tira) {
+            suelta = true;
+        }
+    }
+    Timer {
+        interval: root.animar ? 170ms : 10ms;
+        running: suelta;
+        triggered => {
+            suelta = false;
+            root.mover(tirada.clave, va, false);
+            tira = false;
+        }
+    }
+
+    border-radius: 20px;
+    background: TintaMini.contenedor;
+    if s.numero > 0: Rectangle {
+        x: 16px;
+        y: 16px;
+        width: 34px;
+        height: 34px;
+        border-radius: 17px;
+        background: TintaMini.contenedor-primario;
+        Text {
+            text: s.numero;
+            font-size: 14px;
+            font-weight: 700;
+            color: TintaMini.sobre-contenedor-primario;
+        }
+    }
+    VerticalLayout {
+        padding: 8px;
+        padding-left: s.numero > 0 ? 52px : 8px;
+        spacing: 2px;
+        if s.titulo != "": Rectangle {
+            height: 34px;
+            Linea {
+                x: 14px;
+                y: 6px;
+                width: parent.width - 28px;
+                height: 24px;
+                text: s.titulo;
+                font-size: 13.5px;
+                font-weight: 600;
+                color: TintaMini.primario;
+            }
+        }
+        for f in s.filas: renglon := Rectangle {
+            height: fila.height;
+            property <bool> otra: tira && f.tipo == 7 && f.lugar >= 0;
+            // Las que no se pueden cambiar de lugar con la que se lleva
+            opacity: otra && !tirada.puntas && (f.puntas || f.primero != tirada.primero) ? 0.4 : 1;
+            fila := Fila {
+                y: !otra ? 0px : f.lugar > tirada.lugar && f.lugar <= va ? -cada : f.lugar < tirada.lugar && f.lugar >= va ? cada : 0px;
+                animate y { duration: tira && root.animar ? 200ms : 0ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                opacity: otra && f.clave == tirada.clave ? 0 : 1;
+                f: f;
+                animar: root.animar;
+                foco: root.foco;
+                alternar(c, v) => {
+                    root.alternar(c, v);
+                }
+                numero(c, v) => {
+                    root.numero(c, v);
+                }
+                hacer(c) => {
+                    root.hacer(c);
+                }
+                elegir(c, v) => {
+                    root.elegir(c, v);
+                }
+                escrito(c, v) => {
+                    root.escrito(c, v);
+                }
+                tomar(y) => {
+                    if (!suelta) {
+                        tirada = f;
+                        tomada = true;
+                        tomada-en = y;
+                        deslizado-en = deslizado;
+                        corre = 0px;
+                        base = renglon.absolute-position.y - root.absolute-position.y;
+                    }
+                }
+                llevar(y) => {
+                    root.llevar(y);
+                }
+                soltar => {
+                    root.soltar();
+                }
+                paso(d) => {
+                    if (f.puntas) {
+                        root.mover(f.clave, d < 0 ? f.primero : f.ultimo, true);
+                    } else if (f.lugar + d >= f.primero && f.lugar + d <= f.ultimo) {
+                        root.mover(f.clave, f.lugar + d, true);
+                    }
+                }
+            }
+        }
+    }
+    if tira: Rectangle {
+        x: 8px;
+        y: base + (suelta ? (va - tirada.lugar) * cada : corre);
+        width: parent.width - 16px;
+        height: 56px;
+        animate y { duration: suelta && root.animar ? 160ms : 0ms; easing: ease-out; }
+        border-radius: 14px;
+        background: TintaMini.realce;
+        Fila {
+            f: tirada;
+            levantada: true;
+        }
+    }
+    // Queda a la vista mientras se baja por la lista
+    if con-vista: Rectangle {
+        property <length> propia: s.titulo != "" ? 44px : 8px;
+        property <length> alto: s.filas[0].maximo * s.filas[0].paso * 1px + (s.filas[0].texto != "" ? 54px : 36px);
+        property <bool> pegada: tapado > propia - 8px;
+        x: 4px;
+        y: max(propia, min(tapado + 8px, root.height - alto - 16px)) - 8px;
+        width: parent.width - 8px;
+        height: alto + 14px;
+        background: pegada ? TintaMini.contenedor : transparent;
+        Chico {
+            x: 4px;
+            y: 8px;
+            width: parent.width - 8px;
+            height: alto;
+            f: s.filas[0];
+            animar: root.animar;
+        }
+    }
+}
+
 component Pagina inherits Rectangle {
     in property <string> icono;
     in property <string> nombre;
     in property <bool> actual;
     callback clic();
-    width: 104px;
-    height: 58px;
+    height: 35px;
+    border-radius: 17.5px;
+    background: actual ? TintaMini.primario : toque.has-hover ? TintaMini.contenedor-alto : transparent;
+    animate background { duration: 150ms; }
     accessible-role: tab;
     accessible-label: nombre;
+    accessible-action-default => {
+        root.clic();
+    }
     Rectangle {
-        y: 3px;
-        width: 56px;
-        height: 32px;
-        border-radius: 16px;
-        background: actual ? TintaMini.realce : TintaMini.texto.transparentize(toque.has-hover ? 0.92 : 1);
-        animate background { duration: 200ms; }
+        x: 12px;
+        width: 22px;
         Simbolo {
             text: icono;
-            font-size: 22px;
+            font-size: 20px;
             lleno: actual;
-            color: actual ? TintaMini.sobre-realce : TintaMini.texto-suave;
+            color: actual ? TintaMini.sobre-primario : TintaMini.texto-suave;
         }
     }
-    Text {
-        y: 39px;
+    Linea {
+        x: 44px;
+        width: parent.width - 52px;
         text: nombre;
-        font-size: 12px;
-        font-weight: 500;
-        color: actual ? TintaMini.texto : TintaMini.texto-suave;
+        font-size: 14px;
+        font-weight: actual ? 600 : 400;
+        color: actual ? TintaMini.sobre-primario : TintaMini.texto-suave;
     }
     toque := TouchArea {
         mouse-cursor: pointer;
@@ -809,14 +1072,16 @@ export component PanelAjustes inherits Window {
     in property <bool> animar: true;
     in property <int> pagina: 1;
     in property <[SeccionAjuste]> secciones;
-    // La destacada de la pagina
-    in property <string> heroe-titulo: "Colors and mode";
-    in property <string> heroe-texto;
-    in property <string> heroe-icono: "\u{e40a}";
-    in property <int> heroe-forma;
-    in property <[OpcionAjuste]> heroe-chips;
-    // Solo en la pagina del fondo
+    // Las paginas por grupo: `detalle` es el titulo del grupo, en la primera de cada uno; `id`, su numero
+    in property <[OpcionAjuste]> paginas;
+    in property <string> titulo: "Theme";
+    in property <string> texto;
+    // En la pagina del fondo, el fondo de ahora
     in property <image> vista;
+    // Lo que se busca en todas las paginas
+    in-out property <string> busca;
+    // La parte que el teclado acaba de mover
+    in property <string> foco;
     // Hay cambios que esperan a que se reinicie
     in property <bool> falta-reiniciar;
 
@@ -826,6 +1091,9 @@ export component PanelAjustes inherits Window {
     callback hacer(string);
     callback elegir(string, string);
     callback escrito(string, string);
+    callback previa(string, int);
+    callback mover-parte(string, int, bool);
+    callback buscar();
     callback cerrar();
     // Se tomo el encabezado para mover la ventana, y se esta moviendo
     callback tomar();
@@ -844,24 +1112,22 @@ export component PanelAjustes inherits Window {
     default-font-family: "Google Sans Flex";
     no-frame: true;
     background: transparent;
-    width: 940px;
-    height: 680px;
-
-    property <[{icono: string, nombre: string}]> paginas: [
-        { icono: "\u{e766}", nombre: "Welcome" },
-        { icono: "\u{e40a}", nombre: "Appearance" },
-        { icono: "\u{e1bc}", nombre: "Wallpaper" },
-        { icono: "\u{e30c}", nombre: "Desktop" },
-        { icono: "\u{f7e5}", nombre: "Panels" },
-        { icono: "\u{e312}", nombre: "Shortcuts" },
-        { icono: "\u{e87b}", nombre: "Extras" },
-        { icono: "\u{e88e}", nombre: "About" },
-    ];
+    width: 980px;
+    height: 732px;
 
     teclas := FocusScope {
         key-pressed(e) => {
             if (e.text == Key.Escape) {
-                root.cerrar();
+                if (root.busca != "") {
+                    root.busca = "";
+                    root.buscar();
+                } else {
+                    root.cerrar();
+                }
+                return accept;
+            }
+            if (e.modifiers.control && e.text == "f") {
+                campo.focus();
                 return accept;
             }
             return reject;
@@ -869,7 +1135,7 @@ export component PanelAjustes inherits Window {
 
         Rectangle {
             y: root.abierto ? 0px : 16px;
-            height: 664px;
+            height: 716px;
             opacity: root.abierto ? 1 : 0;
             border-radius: 28px;
             background: TintaMini.superficie;
@@ -881,41 +1147,99 @@ export component PanelAjustes inherits Window {
             Rectangle {
                 x: 1px;
                 y: 1px;
-                width: 104px;
+                width: 212px;
                 height: parent.height - 2px;
                 border-top-left-radius: 27px;
                 border-bottom-left-radius: 27px;
                 background: TintaMini.contenedor;
-                Forma {
-                    y: 24px;
-                    width: 52px;
-                    height: 52px;
-                    forma: Formas.sol;
-                    tinta: TintaMini.contenedor-primario;
-                    Simbolo {
-                        text: "\u{e65f}";
-                        font-size: 26px;
-                        lleno: true;
-                        color: TintaMini.sobre-contenedor-primario;
+                Rectangle {
+                    x: 12px;
+                    y: 16px;
+                    width: parent.width - 24px;
+                    height: 42px;
+                    border-radius: 21px;
+                    background: TintaMini.contenedor-alto;
+                    border-width: campo.has-focus ? 2px : 0px;
+                    border-color: TintaMini.primario;
+                    TouchArea {
+                        mouse-cursor: text;
+                        clicked => {
+                            campo.focus();
+                        }
+                    }
+                    Rectangle {
+                        x: 13px;
+                        width: 22px;
+                        Simbolo {
+                            text: "\u{e8b6}";
+                            font-size: 20px;
+                            color: TintaMini.texto-suave;
+                        }
+                    }
+                    Rectangle {
+                        x: 42px;
+                        width: parent.width - 56px;
+                        clip: true;
+                        Linea {
+                            text: "Search settings";
+                            visible: root.busca == "";
+                            width: parent.width;
+                            font-size: 14px;
+                            color: TintaMini.texto-suave;
+                        }
+                        campo := TextInput {
+                            width: parent.width;
+                            height: parent.height;
+                            text <=> root.busca;
+                            single-line: true;
+                            vertical-alignment: center;
+                            font-size: 14px;
+                            color: TintaMini.texto;
+                            selection-background-color: TintaMini.primario;
+                            selection-foreground-color: TintaMini.sobre-primario;
+                            accessible-role: text-input;
+                            accessible-label: "Search settings";
+                            edited => {
+                                root.buscar();
+                            }
+                        }
                     }
                 }
-                for p[i] in paginas: Pagina {
-                    x: 0px;
-                    y: 98px + i * 64px;
-                    icono: p.icono;
-                    nombre: p.nombre;
-                    actual: i == root.pagina;
-                    clic => {
-                        root.elegir-pagina(i);
+                VerticalLayout {
+                    x: 12px;
+                    y: 60px;
+                    width: parent.width - 24px;
+                    alignment: start;
+                    for p in paginas: VerticalLayout {
+                        if p.detalle != "": Rectangle {
+                            height: 32px;
+                            Linea {
+                                x: 12px;
+                                y: 10px;
+                                height: 20px;
+                                text: p.detalle;
+                                font-size: 12.5px;
+                                font-weight: 600;
+                                color: TintaMini.primario;
+                            }
+                        }
+                        Pagina {
+                            icono: p.icono;
+                            nombre: p.nombre;
+                            actual: p.elegida;
+                            clic => {
+                                root.elegir-pagina(p.id.to-float());
+                            }
+                        }
                     }
                 }
             }
 
             TouchArea {
-                x: 105px;
+                x: 213px;
                 y: 0px;
-                width: parent.width - 105px;
-                height: 76px;
+                width: parent.width - 213px;
+                height: 90px;
                 pointer-event(ev) => {
                     if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
                         root.tomar();
@@ -926,17 +1250,26 @@ export component PanelAjustes inherits Window {
                 }
             }
             Linea {
-                x: 136px;
-                y: 22px;
-                width: 400px;
-                height: 40px;
-                text: paginas[root.pagina].nombre;
-                font-size: 30px;
+                x: 240px;
+                y: 18px;
+                width: parent.width - 240px - (root.falta-reiniciar ? 330px : 78px);
+                height: 36px;
+                text: root.titulo;
+                font-size: 27px;
                 font-weight: 500;
+            }
+            Linea {
+                x: 240px;
+                y: 55px;
+                width: parent.width - 240px - 78px;
+                height: 20px;
+                text: root.texto;
+                font-size: 13.5px;
+                color: TintaMini.texto-suave;
             }
             if root.falta-reiniciar: Boton {
                 x: parent.width - 78px - self.width;
-                y: 22px;
+                y: 14px;
                 icono: "\u{f053}";
                 texto: "Restart Ferraria to apply";
                 principal: true;
@@ -946,7 +1279,7 @@ export component PanelAjustes inherits Window {
             }
             Flecha {
                 x: parent.width - 64px;
-                y: 22px;
+                y: 14px;
                 width: 40px;
                 height: 40px;
                 icono: "\u{e5cd}";
@@ -958,27 +1291,27 @@ export component PanelAjustes inherits Window {
             }
 
             lista := Flickable {
-                x: 136px;
-                y: 78px;
-                width: 788px;
-                height: parent.height - 78px - 2px;
+                x: 238px;
+                y: 90px;
+                width: 726px;
+                height: parent.height - 90px - 2px;
                 interactive: false;
                 content-width: self.width;
                 content-height: max(self.height, caja.preferred-height);
                 caja := VerticalLayout {
                     x: 0px;
-                    width: 776px;
+                    width: 716px;
                     alignment: start;
                     padding-bottom: 28px;
-                    spacing: 14px;
+                    spacing: 12px;
 
-                    Destacada {
-                        height: 190px;
+                    if (root.pagina == 0 || root.vista.width > 0) && root.busca == "": Destacada {
+                        height: 150px;
                         border-radius: 28px;
                         background: TintaMini.contenedor-alto;
                         r1: 420px;
                         r2: 320px;
-                        adorno: root.heroe-forma == 1 ? Formas.estallido : Formas.flor;
+                        adorno: Formas.flor;
                         adorno-lado: 260px;
                         adorno-x: self.width - 200px;
                         adorno-y: -80px;
@@ -986,10 +1319,10 @@ export component PanelAjustes inherits Window {
                             x: 28px;
                             width: 96px;
                             height: 96px;
-                            forma: root.heroe-forma == 1 ? Formas.flor : root.heroe-forma == 2 ? Formas.gema : root.heroe-forma == 3 ? Formas.estallido : root.heroe-forma == 4 ? Formas.trebol : Formas.galleta;
+                            forma: Formas.galleta;
                             tinta: TintaMini.primario;
                             Simbolo {
-                                text: root.heroe-icono;
+                                text: "\u{e65f}";
                                 font-size: 46px;
                                 lleno: true;
                                 color: TintaMini.sobre-primario;
@@ -1003,86 +1336,55 @@ export component PanelAjustes inherits Window {
                         }
                         VerticalLayout {
                             x: root.vista.width > 0 ? 228px : 148px;
-                            width: 520px;
+                            width: 460px;
                             alignment: center;
                             spacing: 6px;
                             Text {
-                                text: root.heroe-titulo;
-                                font-size: 26px;
+                                text: root.vista.width > 0 ? "Your wallpaper, your colors" : "Make it yours";
+                                font-size: 24px;
                                 font-weight: 500;
                                 color: TintaMini.texto;
                             }
                             Text {
-                                text: root.heroe-texto;
+                                text: root.vista.width > 0 ? "Each wallpaper gives a matching palette. Shortcut: Alt+E." : "You can change everything later in this window.";
                                 font-size: 13.5px;
                                 color: TintaMini.texto-suave;
                                 wrap: word-wrap;
                             }
-                            if root.heroe-chips.length > 0: HorizontalLayout {
-                                padding-top: 8px;
-                                spacing: 8px;
-                                alignment: start;
-                                for c in root.heroe-chips: Chip {
-                                    icono: c.icono;
-                                    texto: c.nombre;
-                                }
-                            }
                         }
                     }
 
-                    for s in root.secciones: Rectangle {
-                        border-radius: 20px;
-                        background: TintaMini.contenedor;
-                        if s.numero > 0: Rectangle {
-                            x: 16px;
-                            y: 16px;
-                            width: 34px;
-                            height: 34px;
-                            border-radius: 17px;
-                            background: TintaMini.contenedor-primario;
-                            Text {
-                                text: s.numero;
-                                font-size: 14px;
-                                font-weight: 700;
-                                color: TintaMini.sobre-contenedor-primario;
-                            }
+                    for s in root.secciones: Seccion {
+                        s: s;
+                        animar: root.animar;
+                        foco: root.foco;
+                        tapado: max(0px, -lista.content-y - self.y);
+                        desde: lista.absolute-position.y;
+                        hasta: lista.absolute-position.y + lista.height;
+                        deslizado: -lista.content-y;
+                        alternar(c, v) => {
+                            root.alternar(c, v);
                         }
-                        VerticalLayout {
-                            padding: 8px;
-                            padding-left: s.numero > 0 ? 52px : 8px;
-                            spacing: 2px;
-                            if s.titulo != "": Rectangle {
-                                height: 34px;
-                                Linea {
-                                    x: 14px;
-                                    y: 6px;
-                                    width: parent.width - 28px;
-                                    height: 24px;
-                                    text: s.titulo;
-                                    font-size: 13px;
-                                    font-weight: 600;
-                                    color: TintaMini.primario;
-                                }
-                            }
-                            for f in s.filas: Fila {
-                                f: f;
-                                animar: root.animar;
-                                alternar(c, v) => {
-                                    root.alternar(c, v);
-                                }
-                                numero(c, v) => {
-                                    root.numero(c, v);
-                                }
-                                hacer(c) => {
-                                    root.hacer(c);
-                                }
-                                elegir(c, v) => {
-                                    root.elegir(c, v);
-                                }
-                                escrito(c, v) => {
-                                    root.escrito(c, v);
-                                }
-                            }
+                        numero(c, v) => {
+                            root.numero(c, v);
+                        }
+                        hacer(c) => {
+                            root.hacer(c);
+                        }
+                        elegir(c, v) => {
+                            root.elegir(c, v);
+                        }
+                        escrito(c, v) => {
+                            root.escrito(c, v);
+                        }
+                        previa(c, n) => {
+                            root.previa(c, n);
+                        }
+                        mover(c, n, t) => {
+                            root.mover-parte(c, n, t);
+                        }
+                        correr(d) => {
+                            lista.content-y = min(0px, max(lista.height - lista.content-height, lista.content-y - d));
                         }
                     }
                 }

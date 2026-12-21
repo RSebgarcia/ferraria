@@ -1,5 +1,5 @@
-//! La ventana de ajustes (CAE-60), la de Stellaria: Win+Alt+S o el lanzador. Ocho paginas que se arman aca como una
-//! lista de secciones y filas; ui/panel-ajustes.slint sabe dibujar cada tipo de fila.
+//! La ventana de ajustes (CAE-60): Win+Alt+S o el lanzador. Las paginas van por grupo, con un buscador (CAE-143). Se
+//! arman aca como una lista de secciones y filas; ui/panel-ajustes.slint sabe dibujar cada tipo de fila.
 //!
 //! Casi todo se aplica en el momento. Las medidas y GlazeWM piden reiniciar Ferraria: hay un boton que lo hace y
 //! vuelve a la misma pagina.
@@ -14,9 +14,9 @@ use crate::ui_lanzador::{self, LISTA_ATAJOS, VARIANTES};
 use crate::ui_notas::Pareja;
 use crate::widgets::{self, Widget, DEL_TABLERO, UTILES};
 use crate::{
-    actualizar, avisos, campanita, clima, estado, extras, fondos, inactividad, inicio, tecla_win,
-    tema, ui_bandeja, ui_inactividad, ui_notas, ui_reloj, ui_tablero, ui_utilidades, ventanas,
-    Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
+    actualizar, avisos, campanita, clima, estado, extras, fondos, inactividad, inicio, lanzador,
+    tecla_win, tema, ui_bandeja, ui_inactividad, ui_notas, ui_reloj, ui_tablero, ui_utilidades,
+    ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -32,15 +32,23 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
 
 pub const TITULO: &str = "ferraria-ajustes";
 /// Medidas en px logicos; las mismas que ui/panel-ajustes.slint.
-const TAMANO: (f32, f32) = (940.0, 680.0);
+const TAMANO: (f32, f32) = (980.0, 732.0);
 
 const BIENVENIDA: usize = 0;
-const APARIENCIA: usize = 1;
+const TEMA: usize = 1;
 const FONDO: usize = 2;
-const ESCRITORIO: usize = 3;
-const PANELES: usize = 4;
-const ATAJOS: usize = 5;
-const EXTRAS: usize = 6;
+const TAMANOS: usize = 3;
+const QUIETA: usize = 4;
+const LUGARES: usize = 5;
+const BARRA: usize = 6;
+const WINDOWS: usize = 7;
+const TABLERO: usize = 8;
+const UTILIDADES: usize = 9;
+const LANZADOR: usize = 10;
+const AVISOS: usize = 11;
+const ATAJOS: usize = 12;
+const EXTRAS: usize = 13;
+const ACERCA: usize = 14;
 
 /// Las partes de la barra: nombre, icono, como se llama y que muestra.
 const PARTES: [(&str, &str, &str, &str); 10] = [
@@ -48,7 +56,7 @@ const PARTES: [(&str, &str, &str, &str); 10] = [
     ("espacios", "\u{e8ec}", "Workspaces", "One dot for each"),
     ("tareas", "\u{e5c3}", "Open apps", "Grouped by app"),
     ("app", "\u{e6fa}", "Active window", "Its icon and title"),
-    ("|", "\u{f830}", "Gap", "What follows goes to the bottom"),
+    ("|", "\u{f830}", "Gap", "What follows goes to the other end"),
     (
         "bandeja",
         "\u{e66b}",
@@ -84,6 +92,8 @@ struct Ventana {
     tx: Sender<Orden>,
     barras: Vec<slint::Weak<Barra>>,
     secciones: Rc<VecModel<SeccionAjuste>>,
+    /// Las paginas, a la izquierda
+    entradas: Rc<VecModel<OpcionAjuste>>,
     pagina: Cell<usize>,
     /// Con las que arranco Ferraria y las elegidas
     medidas: (Medidas, Cell<Medidas>),
@@ -137,13 +147,8 @@ pub fn abrir(pagina: Option<usize>) {
     }
 }
 
-/// En lo del lanzador, que es lo ultimo de la pagina de los paneles (CAE-93).
 pub fn abrir_en_el_lanzador() {
-    if let Some(v) = ventana() {
-        v.abrir(Some(PANELES));
-        // Cuando la pagina ya tiene su alto
-        slint::Timer::single_shot(Duration::from_millis(50), move || v.panel.invoke_abajo());
-    }
+    abrir(Some(LANZADOR));
 }
 
 // --- Reiniciar ---
@@ -291,24 +296,171 @@ fn seccion(titulo: &str, filas: Vec<FilaAjuste>) -> SeccionAjuste {
     }
 }
 
-/// La parte de arriba de cada pagina.
-struct Heroe {
+// --- Las paginas ---
+
+/// Una pagina de la izquierda. Las que no tienen grupo van con las de arriba; la bienvenida no esta en la lista.
+struct Pagina {
+    n: usize,
+    grupo: &'static str,
     icono: &'static str,
-    /// Que dibujo va atras del icono (el orden esta en el .slint)
-    forma: i32,
-    titulo: &'static str,
+    nombre: &'static str,
     texto: &'static str,
-    chips: Vec<OpcionAjuste>,
 }
 
-fn chip(icono: &str, texto: &str) -> OpcionAjuste {
-    opcion("", icono, texto, false)
+const fn pagina(
+    n: usize,
+    grupo: &'static str,
+    icono: &'static str,
+    nombre: &'static str,
+    texto: &'static str,
+) -> Pagina {
+    Pagina {
+        n,
+        grupo,
+        icono,
+        nombre,
+        texto,
+    }
+}
+
+/// En el orden en que se ven, con el titulo del grupo en la primera de cada uno.
+const PAGINAS: [Pagina; 14] = [
+    pagina(
+        TEMA,
+        "Look",
+        "\u{e40a}",
+        "Theme",
+        "Colors, glass and motion.",
+    ),
+    pagina(
+        FONDO,
+        "",
+        "\u{e1bc}",
+        "Wallpaper",
+        "The colors of everything come from here.",
+    ),
+    pagina(
+        TAMANOS,
+        "",
+        "\u{e91a}",
+        "Size and shape",
+        "How big everything is and how round.",
+    ),
+    pagina(
+        QUIETA,
+        "",
+        "\u{f6c4}",
+        "Idle screen",
+        "What shows when nobody touches the PC.",
+    ),
+    pagina(
+        LUGARES,
+        "Screen",
+        "\u{e8d4}",
+        "Positions",
+        "Where the bar goes.",
+    ),
+    pagina(
+        BARRA,
+        "",
+        "\u{f7e5}",
+        "Bar",
+        "What the bar shows. Drag the parts to change their order.",
+    ),
+    pagina(
+        WINDOWS,
+        "",
+        "\u{e30c}",
+        "Windows",
+        "How Ferraria gets along with Windows.",
+    ),
+    pagina(
+        TABLERO,
+        "Panels",
+        "\u{e871}",
+        "Dashboard",
+        "Drag the widgets to change their order. The music goes at either end.",
+    ),
+    pagina(
+        UTILIDADES,
+        "",
+        "\u{e1bd}",
+        "Utilities",
+        "Drag the cards to change their order.",
+    ),
+    pagina(
+        LANZADOR,
+        "",
+        "\u{e8b6}",
+        "Launcher",
+        "Apps, files, music and answers.",
+    ),
+    pagina(
+        AVISOS,
+        "",
+        "\u{e7f4}",
+        "Notifications",
+        "What tells you things, and when.",
+    ),
+    pagina(
+        ATAJOS,
+        "Help",
+        "\u{e312}",
+        "Shortcuts",
+        "Everything from the keyboard and the mouse.",
+    ),
+    pagina(
+        EXTRAS,
+        "",
+        "\u{e87b}",
+        "Extras",
+        "Free programs that Ferraria works with. Each one is optional and comes from its authors.",
+    ),
+    pagina(
+        ACERCA,
+        "",
+        "\u{e88e}",
+        "About",
+        concat!(
+            "Ferraria for Windows ",
+            env!("CARGO_PKG_VERSION"),
+            ", GPL-3.0 license."
+        ),
+    ),
+];
+
+/// Una fila que lleva a otra pagina.
+fn ir(pagina: usize, titulo: &str, detalle: &str) -> FilaAjuste {
+    let icono = PAGINAS
+        .iter()
+        .find(|p| p.n == pagina)
+        .map_or("", |p| p.icono);
+    fila(14, &format!("ir:{pagina}"), icono, titulo, detalle)
+}
+
+fn regla(
+    clave: &str,
+    icono: &str,
+    titulo: &str,
+    detalle: &str,
+    valor: f32,
+    (minimo, maximo): (f32, f32),
+    unidad: &str,
+) -> FilaAjuste {
+    FilaAjuste {
+        valor: valor.clamp(minimo, maximo),
+        minimo,
+        maximo,
+        unidad: unidad.into(),
+        ..fila(1, clave, icono, titulo, detalle)
+    }
 }
 
 impl Ventana {
     fn abrir(self: &Rc<Self>, pagina: Option<usize>) {
         if let Some(p) = pagina {
-            self.pagina.set(p.min(7));
+            self.pagina.set(p.min(ACERCA));
+            self.panel.set_busca("".into());
         }
         if !self.panel.get_abierto() {
             self.cierre.stop();
@@ -369,21 +521,50 @@ impl Ventana {
             return;
         }
         let n = self.pagina.get();
-        let (h, v) = match n {
-            BIENVENIDA => self.bienvenida(),
-            APARIENCIA => self.apariencia(),
-            FONDO => self.fondo(),
-            ESCRITORIO => self.escritorio(),
-            PANELES => self.paneles(),
-            ATAJOS => self.atajos(),
-            EXTRAS => self.extras(),
-            _ => self.acerca(),
+        let busca = p.get_busca().trim().to_string();
+        let v = if busca.is_empty() {
+            self.pagina(n)
+        } else {
+            self.encontradas(&busca)
         };
-        p.set_heroe_icono(h.icono.into());
-        p.set_heroe_forma(h.forma);
-        p.set_heroe_titulo(h.titulo.into());
-        p.set_heroe_texto(h.texto.into());
-        p.set_heroe_chips(lista(h.chips));
+        let (titulo, texto) = if !busca.is_empty() {
+            let cuantas: usize = v
+                .iter()
+                .flat_map(|s| s.filas.iter())
+                .filter(|f| f.tipo != 15)
+                .count();
+            match cuantas {
+                0 => (
+                    "Nothing found".into(),
+                    "Try another word, like volume, corner or color.",
+                ),
+                1 => ("1 result".into(), "You can change it right here."),
+                c => (format!("{c} results"), "You can change them right here."),
+            }
+        } else {
+            let p = PAGINAS.iter().find(|p| p.n == n);
+            let p = p.map_or(
+                ("Welcome to Ferraria", "Five quick steps to make it yours."),
+                |p| (p.nombre, p.texto),
+            );
+            (p.0.to_string(), p.1)
+        };
+        p.set_titulo(titulo.into());
+        p.set_texto(texto.into());
+        let entradas = PAGINAS.iter().map(|p| OpcionAjuste {
+            detalle: p.grupo.into(),
+            ..opcion(
+                &p.n.to_string(),
+                p.icono,
+                p.nombre,
+                p.n == n && busca.is_empty(),
+            )
+        });
+        for (i, e) in entradas.enumerate() {
+            if self.entradas.row_data(i).as_ref() != Some(&e) {
+                self.entradas.set_row_data(i, e);
+            }
+        }
         p.set_falta_reiniciar(
             self.medidas.0 != self.medidas.1.get()
                 || self.tamano.0 != self.tamano.1.get()
@@ -421,17 +602,86 @@ impl Ventana {
         }
     }
 
-    // --- Las paginas ---
+    fn pagina(&self, n: usize) -> Vec<SeccionAjuste> {
+        match n {
+            BIENVENIDA => self.bienvenida(),
+            TEMA => self.tema(),
+            FONDO => self.fondo(),
+            TAMANOS => self.tamanos(),
+            QUIETA => self.quieta(),
+            LUGARES => self.lugares(),
+            BARRA => self.barra(),
+            WINDOWS => self.windows(),
+            TABLERO => self.tablero(),
+            UTILIDADES => self.utilidades(),
+            LANZADOR => vec![seccion("", self.del_lanzador())],
+            AVISOS => self.avisos(),
+            ATAJOS => self.atajos(),
+            EXTRAS => vec![seccion("Programs", de_extras(&extras::estan()))],
+            _ => self.acerca(),
+        }
+    }
 
-    fn bienvenida(&self) -> (Heroe, Vec<SeccionAjuste>) {
-        let h = Heroe {
-            icono: "\u{e65f}",
-            forma: 0,
-            titulo: "Welcome to Ferraria",
-            texto:
-                "Five quick steps to make it yours. You can change everything later in this window.",
-            chips: Vec::new(),
+    /// Todo lo que tiene esas palabras, de todas las paginas: se cambia ahi mismo.
+    fn encontradas(&self, busca: &str) -> Vec<SeccionAjuste> {
+        let palabras = lanzador::normal(busca);
+        let palabras: Vec<&str> = palabras.split_whitespace().collect();
+        let esta = |t: &str| {
+            let t = lanzador::normal(t);
+            palabras.iter().all(|p| t.contains(p))
         };
+        let mut v = Vec::new();
+        for p in &PAGINAS {
+            let mut filas = Vec::new();
+            for s in self.pagina(p.n) {
+                for f in s.filas.iter() {
+                    let nombres: Vec<String> =
+                        f.opciones.iter().map(|o| o.nombre.to_string()).collect();
+                    let todo = format!(
+                        "{} {} {} {} {}",
+                        p.nombre,
+                        s.titulo,
+                        f.titulo,
+                        f.detalle,
+                        nombres.join(" ")
+                    );
+                    match f.tipo {
+                        // Los titulos, los dibujos y los atajos a otra pagina no son una opcion
+                        10..=15 => {}
+                        // De los atajos, solo los que dicen eso
+                        8 => {
+                            let dice = |o: &OpcionAjuste| {
+                                let teclas: Vec<String> = o.teclas.iter().map(Into::into).collect();
+                                esta(&format!("shortcut {} {}", o.nombre, teclas.join(" ")))
+                            };
+                            let van: Vec<_> = f.opciones.iter().filter(dice).collect();
+                            if !van.is_empty() {
+                                filas.push(con_opciones(fila(8, "", "", "", ""), van));
+                            }
+                        }
+                        // Aca no se ordena: solo se prende o se apaga
+                        7 if esta(&todo) && f.clave != "|" => {
+                            filas.push(FilaAjuste { lugar: -1, ..f })
+                        }
+                        7 => {}
+                        // Las opciones sueltas no dicen de que son: eso lo dice su seccion
+                        4 | 6 if esta(&todo) => {
+                            filas.push(fila(15, "", "", &s.titulo, ""));
+                            filas.push(f);
+                        }
+                        _ if esta(&todo) => filas.push(f),
+                        _ => {}
+                    }
+                }
+            }
+            if !filas.is_empty() {
+                v.push(seccion(p.nombre, filas));
+            }
+        }
+        v
+    }
+
+    fn bienvenida(&self) -> Vec<SeccionAjuste> {
         let texto = |t: &str| fila(10, "", "", "", t);
         let botones = |v| con_opciones(fila(12, "", "", "", ""), v);
         let esenciales = vec![
@@ -440,35 +690,20 @@ impl Ventana {
             atajo("Win + Alt + U", "Utilities"),
             atajo("Win + Alt + K", "All the shortcuts"),
         ];
+        let elegir = opcion("elegir_fondo", "\u{e413}", "Choose a wallpaper", false);
         let pasos = vec![
             seccion(
                 "Wallpaper",
                 vec![
                     texto("The colors of everything come from your wallpaper."),
-                    botones(vec![opcion(
-                        "elegir_fondo",
-                        "\u{e413}",
-                        "Choose a wallpaper",
-                        false,
-                    )]),
+                    botones(vec![elegir]),
                 ],
             ),
             seccion(
                 "Essential shortcuts",
                 vec![con_opciones(fila(8, "", "", "", ""), esenciales)],
             ),
-            seccion(
-                "Appearance",
-                vec![
-                    claridad(),
-                    llave(
-                        "isla",
-                        "\u{f06a}",
-                        "Dynamic island",
-                        "New songs and notifications at the top of the screen",
-                    ),
-                ],
-            ),
+            seccion("Appearance", vec![claridad(), isla()]),
             seccion("Extras", de_extras(&extras::estan())),
             seccion(
                 "Ready",
@@ -482,32 +717,12 @@ impl Ventana {
             numero: i as i32 + 1,
             ..s
         });
-        (h, numerados.collect())
+        numerados.collect()
     }
 
-    fn apariencia(&self) -> (Heroe, Vec<SeccionAjuste>) {
+    fn tema(&self) -> Vec<SeccionAjuste> {
         let a = tema::ajustes();
         let del_fondo = a.esquema.is_empty();
-        let variante = (VARIANTES.iter().find(|v| v.0 == a.variante)).map_or("", |v| v.1);
-        let puesto = tema::esquemas()
-            .iter()
-            .find(|e| es_esquema(&a.esquema, &e.id));
-        let nombre = match puesto {
-            Some(e) => e.nombre.clone(),
-            None => format!("Dynamic · {variante}"),
-        };
-        let (luz, modo) = if a.oscuro() {
-            ("\u{e51c}", "Dark")
-        } else {
-            ("\u{e518}", "Light")
-        };
-        let h = Heroe {
-            icono: "\u{e40a}",
-            forma: 1,
-            titulo: "Colors and mode",
-            texto: "A full Material You palette, from your wallpaper or from a fixed scheme, applied to everything.",
-            chips: vec![chip(luz, modo), chip("\u{e997}", &nombre)],
-        };
         let mut esquemas = vec![opcion("", "", "Dynamic", del_fondo)];
         esquemas.extend(tema::esquemas().iter().map(|e| OpcionAjuste {
             c1: e.colores[0],
@@ -519,7 +734,7 @@ impl Ventana {
             .iter()
             .map(|v| opcion(v.0, "", v.1, del_fondo && a.variante == v.0))
             .collect();
-        let v = vec![
+        vec![
             seccion("Mode", vec![claridad()]),
             seccion(
                 "Color scheme",
@@ -535,105 +750,127 @@ impl Ventana {
                         "Smart scheme",
                         "A black and white wallpaper gives a palette without color",
                     ),
+                ],
+            ),
+            seccion(
+                "Glass and motion",
+                vec![
                     llave(
                         "vidrio",
                         "\u{e3a5}",
                         "Glass",
                         "The bar and the panels let the wallpaper show through",
                     ),
-                    FilaAjuste {
-                        valor: tema::ajustes().opacidad,
-                        minimo: 20.0,
-                        maximo: 100.0,
-                        unidad: "%".into(),
-                        ..fila(
-                            1,
-                            "opacidad",
-                            "\u{e91c}",
-                            "Glass opacity",
-                            "How much the glass covers",
-                        )
-                    },
+                    regla(
+                        "opacidad",
+                        "\u{e91c}",
+                        "Glass opacity",
+                        "How much the glass covers",
+                        a.opacidad,
+                        (20.0, 100.0),
+                        "%",
+                    ),
+                    llave(
+                        "animaciones",
+                        "\u{e71c}",
+                        "Animations",
+                        "Panels slide out of the edges; off, they just appear",
+                    ),
                 ],
             ),
-            self.tamanos(),
-            seccion(
-                "Motion",
-                vec![llave(
-                    "animaciones",
-                    "\u{e71c}",
-                    "Animations",
-                    "Panels slide out of the edges; off, they just appear",
-                )],
-            ),
-            seccion(
-                "Desktop",
-                vec![llave(
-                    "reloj_escritorio",
-                    "\u{e8b5}",
-                    "Desktop clock",
-                    "The time and date over the wallpaper, bottom right",
-                )],
-            ),
-        ];
-        (h, v)
+        ]
     }
 
-    /// El tamano de la interfaz y el de los popups (CAE-92), hasta donde entran en la pantalla.
-    fn tamanos(&self) -> SeccionAjuste {
-        let t = self.tamano.1.get();
-        let topes = tamano::topes(&monitores::lista(), &self.medidas.1.get(), t.interfaz);
-        let regla = |clave, icono, titulo, detalle, valor: f32, maximo| FilaAjuste {
-            valor: valor.clamp(tamano::MINIMO, maximo),
-            minimo: tamano::MINIMO,
-            maximo,
-            unidad: "%".into(),
-            // El 100 se vuelve a encontrar facil
+    /// El tamano de la interfaz y el de los popups (CAE-92), hasta donde entran en la pantalla, y las medidas del marco.
+    fn tamanos(&self) -> Vec<SeccionAjuste> {
+        let (t, m) = (self.tamano.1.get(), self.medidas.1.get());
+        let topes = tamano::topes(&monitores::lista(), &m, t.interfaz);
+        // De a 5: el 100 se vuelve a encontrar facil
+        let grande = |clave, icono, titulo, detalle, valor, maximo| FilaAjuste {
             paso: 5.0,
-            ..fila(1, clave, icono, titulo, detalle)
+            ..regla(
+                clave,
+                icono,
+                titulo,
+                detalle,
+                valor,
+                (tamano::MINIMO, maximo),
+                "%",
+            )
         };
-        seccion(
-            "Size",
-            vec![
-                regla(
-                    "tamano_interfaz",
-                    "\u{f7e5}",
-                    "Interface",
-                    "The bar, the clock, the notifications and this window",
-                    t.interfaz,
-                    topes.0,
-                ),
-                regla(
-                    "tamano_popups",
-                    "\u{e8d0}",
-                    "Popups",
-                    "The launcher, the dashboard and all the panels that slide out",
-                    t.popups,
-                    topes.1,
-                ),
-            ],
-        )
+        vec![
+            seccion(
+                "Size",
+                vec![
+                    grande(
+                        "tamano_interfaz",
+                        "\u{f7e5}",
+                        "Interface",
+                        "The bar, the clock, the notifications and this window",
+                        t.interfaz,
+                        topes.0,
+                    ),
+                    grande(
+                        "tamano_popups",
+                        "\u{e8d0}",
+                        "Panels",
+                        "The launcher, the dashboard and everything that slides out",
+                        t.popups,
+                        topes.1,
+                    ),
+                ],
+            ),
+            seccion(
+                "Frame",
+                vec![
+                    regla(
+                        "barra",
+                        "\u{f7e5}",
+                        "Bar thickness",
+                        "Stellaria uses 48",
+                        m.barra,
+                        (44.0, 72.0),
+                        "px",
+                    ),
+                    regla(
+                        "borde",
+                        "\u{e91a}",
+                        "Border thickness",
+                        "The frame on the other three sides",
+                        m.borde,
+                        (4.0, 24.0),
+                        "px",
+                    ),
+                    regla(
+                        "radio",
+                        "\u{e920}",
+                        "Frame corners",
+                        "8 matches Windows 11 windows",
+                        m.radio,
+                        (0.0, 40.0),
+                        "px",
+                    ),
+                    regla(
+                        "cajones",
+                        "\u{e920}",
+                        "Panel corners",
+                        "The curves of the panels that slide out",
+                        m.cajones,
+                        (8.0, 40.0),
+                        "px",
+                    ),
+                ],
+            ),
+        ]
     }
 
-    fn fondo(&self) -> (Heroe, Vec<SeccionAjuste>) {
-        let motor = tema::programa_de_fondos().is_some();
-        let h = Heroe {
-            icono: "\u{e1bc}",
-            forma: 0,
-            titulo: "Your wallpaper, your colors",
-            texto: "Each wallpaper gives a matching palette. Shortcut: Alt+E.",
-            chips: vec![if motor {
-                chip("\u{e1bc}", "Wallpaper Engine")
-            } else {
-                chip("\u{e2c7}", "Images from a folder")
-            }],
-        };
-        let nota = if motor {
+    fn fondo(&self) -> Vec<SeccionAjuste> {
+        let nota = if tema::programa_de_fondos().is_some() {
             "Wallpaper Engine is open: its wallpapers are used instead of this folder"
         } else {
             "Add or remove images, the picker updates itself"
         };
-        let v = vec![
+        vec![
             seccion(
                 "Change it",
                 vec![
@@ -669,57 +906,86 @@ impl Ventana {
                     ),
                 ],
             ),
-        ];
-        (h, v)
+        ]
     }
 
-    fn escritorio(&self) -> (Heroe, Vec<SeccionAjuste>) {
-        let inactiva = ui_inactividad::diseno();
-        let estado = |o, nombre| {
-            let icono = if si(o) { "\u{f0be}" } else { "\u{f08f}" };
-            chip(icono, nombre)
-        };
-        let h = Heroe {
-            icono: "\u{e30c}",
-            forma: 2,
-            titulo: "Your desktop",
-            texto: "What Ferraria adds around your windows: the frame, the island, the hot corner and the workspaces.",
-            chips: vec![
-                estado(Opcion::Isla, "Dynamic island"),
-                estado(Opcion::Esquina, "Hot corner"),
-                estado(Opcion::GlazeWm, "GlazeWM"),
+    fn quieta(&self) -> Vec<SeccionAjuste> {
+        let espera = ui_inactividad::diseno().espera();
+        let esperas = ["5 min", "10 min", "20 min", "Never"].iter().enumerate();
+        vec![seccion(
+            "",
+            vec![
+                con_opciones(
+                    fila(
+                        5,
+                        "inactividad_espera",
+                        "\u{e425}",
+                        "Appears after",
+                        "Never over a video or a full-screen game",
+                    ),
+                    esperas
+                        .map(|(i, n)| opcion(&i.to_string(), "", n, i == espera))
+                        .collect(),
+                ),
+                llave(
+                    "inactividad_musica",
+                    "\u{e405}",
+                    "Even while music plays",
+                    "Off, it waits until the music stops",
+                ),
+                boton(
+                    "inactividad_editar",
+                    "\u{e429}",
+                    "How it looks",
+                    "Clock, background and what is around it",
+                    ("\u{f097}", "Customize"),
+                ),
+                boton(
+                    "inactividad_empezar",
+                    "\u{f6c4}",
+                    "See it now",
+                    "Also in the power menu and the launcher",
+                    ("\u{e037}", "Start"),
+                ),
             ],
-        };
+        )]
+    }
+
+    fn lugares(&self) -> Vec<SeccionAjuste> {
         let m = self.medidas.1.get();
-        let regla = |clave, icono, titulo, detalle, valor, (minimo, maximo)| FilaAjuste {
-            valor,
-            minimo,
-            maximo,
-            unidad: "px".into(),
-            ..fila(1, clave, icono, titulo, detalle)
-        };
-        let v = vec![
-            seccion(
-                "Desktop",
+        vec![seccion(
+            "",
+            vec![con_opciones(
+                fila(
+                    5,
+                    "lugar_barra",
+                    "\u{f7e5}",
+                    "Bar position",
+                    "On the left edge or along the bottom",
+                ),
                 vec![
-                    llave(
-                        "isla",
-                        "\u{f06a}",
-                        "Dynamic island",
-                        "New songs and notifications at the top of the screen",
-                    ),
-                    llave(
-                        "solo_isla",
-                        "\u{e7f6}",
-                        "Only the island",
-                        "Windows doesn't show its own pop-up: one notice per message",
-                    ),
-                    llave(
-                        "esquina",
-                        "\u{e6fa}",
-                        "Hot corner",
-                        "The top right corner opens the task view",
-                    ),
+                    opcion("izquierda", "", "Left", !m.abajo),
+                    opcion("abajo", "", "Bottom", m.abajo),
+                ],
+            )],
+        )]
+    }
+
+    fn barra(&self) -> Vec<SeccionAjuste> {
+        let o = ajustes::otros();
+        let iconos = ICONOS
+            .iter()
+            .map(|(id, nombre)| opcion(id, "", nombre, o.estado.iter().any(|e| e == id)))
+            .collect();
+        vec![
+            seccion("Parts", partes(&o.orden, self.medidas.1.get().abajo)),
+            seccion(
+                "Status icons",
+                vec![con_opciones(fila(4, "estado", "", "", ""), iconos)],
+            ),
+            seccion(
+                "Details",
+                vec![
                     llave(
                         "segundos",
                         "\u{e425}",
@@ -727,144 +993,11 @@ impl Ventana {
                         "In the clocks of the bar and the dashboard",
                     ),
                     llave(
-                        "barra_windows",
-                        "\u{f7e6}",
-                        "Replace the Windows taskbar",
-                        "Hides it while Ferraria is open; it comes back by itself",
+                        "minipaneles",
+                        "\u{f716}",
+                        "Mini panels",
+                        "Rest the mouse on sound, network, keyboard or a window",
                     ),
-                    llave(
-                        "glazewm",
-                        "\u{e9b0}",
-                        "Open GlazeWM with Ferraria",
-                        "Separate workspaces on each screen; off, Windows desktops",
-                    ),
-                ],
-            ),
-            seccion(
-                "Idle screen",
-                vec![
-                    con_opciones(
-                        fila(
-                            5,
-                            "inactividad_espera",
-                            "\u{e425}",
-                            "Appears after",
-                            "Without touching the PC; never over a video or a full-screen game",
-                        ),
-                        ["5 min", "10 min", "20 min", "Never"]
-                            .iter()
-                            .enumerate()
-                            .map(|(i, n)| opcion(&i.to_string(), "", n, i == inactiva.espera()))
-                            .collect(),
-                    ),
-                    llave(
-                        "inactividad_musica",
-                        "\u{e405}",
-                        "Even while music plays",
-                        "Off, it waits until the music stops",
-                    ),
-                    boton(
-                        "inactividad_editar",
-                        "\u{e429}",
-                        "How it looks",
-                        "Clock, background and what is around it",
-                        ("\u{f097}", "Customize"),
-                    ),
-                    boton(
-                        "inactividad_empezar",
-                        "\u{f6c4}",
-                        "See it now",
-                        "Also in the power menu and the launcher",
-                        ("\u{e037}", "Start"),
-                    ),
-                ],
-            ),
-            seccion(
-                "Frame",
-                vec![
-                    con_opciones(
-                        fila(
-                            5,
-                            "lugar_barra",
-                            "\u{e8d4}",
-                            "Bar position",
-                            "On the left edge or along the bottom",
-                        ),
-                        vec![
-                            opcion("izquierda", "\u{f7e5}", "Left", !m.abajo),
-                            opcion("abajo", "\u{f7e6}", "Bottom", m.abajo),
-                        ],
-                    ),
-                    regla(
-                        "barra",
-                        "\u{f7e5}",
-                        "Bar thickness",
-                        "Stellaria uses 48",
-                        m.barra,
-                        (44.0, 72.0),
-                    ),
-                    regla(
-                        "borde",
-                        "\u{e91a}",
-                        "Border thickness",
-                        "The frame on the other three sides",
-                        m.borde,
-                        (4.0, 24.0),
-                    ),
-                    regla(
-                        "radio",
-                        "\u{e920}",
-                        "Frame corners",
-                        "8 matches Windows 11 windows",
-                        m.radio,
-                        (0.0, 40.0),
-                    ),
-                    regla(
-                        "cajones",
-                        "\u{e920}",
-                        "Panel corners",
-                        "The curves of the panels that slide out",
-                        m.cajones,
-                        (8.0, 40.0),
-                    ),
-                ],
-            ),
-            seccion(
-                "Performance",
-                vec![llave(
-                    "juego",
-                    "\u{e6ec}",
-                    "Game mode",
-                    "Turns off the animations of the panels",
-                )],
-            ),
-        ];
-        (h, v)
-    }
-
-    fn paneles(&self) -> (Heroe, Vec<SeccionAjuste>) {
-        let h = Heroe {
-            icono: "\u{f7e5}",
-            forma: 3,
-            titulo: "Bar and panels",
-            texto: "Panels slide out of the edges of the screen. Choose what opens by itself and what the bar shows.",
-            chips: vec![
-                chip("\u{f1e0}", "Top: dashboard"),
-                chip("\u{f1df}", "Right: volume"),
-                chip("\u{f1e4}", "Corner: utilities"),
-            ],
-        };
-        let o = ajustes::otros();
-        let iconos = ICONOS
-            .iter()
-            .map(|(id, nombre)| opcion(id, "", nombre, o.estado.iter().any(|e| e == id)))
-            .collect();
-        let v = vec![
-            seccion("The bar", self.partes(&o.orden)),
-            seccion(
-                "Status icons",
-                vec![
-                    con_opciones(fila(4, "estado", "", "", ""), iconos),
                     llave(
                         "plegar",
                         "\u{e66b}",
@@ -875,63 +1008,69 @@ impl Ventana {
             ),
             seccion("System tray", de_la_bandeja()),
             seccion(
-                "Open on hover",
+                "More",
                 vec![
-                    llave("tablero", "\u{e871}", "Dashboard", "Center of the top edge"),
-                    llave(
-                        "volumen",
-                        "\u{e050}",
-                        "Volume, microphone and brightness",
-                        "Middle of the right edge",
-                    ),
-                    llave("utilidades", "\u{e1bd}", "Utilities", "Bottom right corner"),
-                    llave(
-                        "minipaneles",
-                        "\u{f716}",
-                        "Bar mini panels",
-                        "Sound, network, keyboard, window and notifications",
-                    ),
+                    ir(LUGARES, "Where the bar goes", "In Positions"),
+                    ir(TAMANOS, "Bar thickness", "In Size and shape"),
                 ],
             ),
+        ]
+    }
+
+    fn windows(&self) -> Vec<SeccionAjuste> {
+        vec![seccion(
+            "",
+            vec![
+                llave(
+                    "barra_windows",
+                    "\u{f7e6}",
+                    "Replace the Windows taskbar",
+                    "Hides it while Ferraria is open; it comes back by itself",
+                ),
+                llave(
+                    "glazewm",
+                    "\u{e9b0}",
+                    "Open GlazeWM with Ferraria",
+                    "Separate workspaces on each screen; off, Windows desktops",
+                ),
+                llave(
+                    "esquina",
+                    "\u{e6fa}",
+                    "Hot corner",
+                    "The top right corner opens the task view",
+                ),
+                llave(
+                    "reloj_escritorio",
+                    "\u{e8b5}",
+                    "Desktop clock",
+                    "The time and date over the wallpaper, bottom right",
+                ),
+                llave(
+                    "juego",
+                    "\u{e6ec}",
+                    "Game mode",
+                    "Turns off the animations of the panels",
+                ),
+            ],
+        )]
+    }
+
+    fn tablero(&self) -> Vec<SeccionAjuste> {
+        let o = ajustes::otros();
+        let ciudad = FilaAjuste {
+            texto: o.ciudad.nombre.into(),
+            ..fila(
+                3,
+                "ciudad",
+                "",
+                "City",
+                "City for the weather (empty: approximate, from your connection)",
+            )
+        };
+        vec![
+            seccion("Widgets", del_tablero(&o.widgets, "")),
             seccion(
-                "Notifications",
-                vec![
-                    llave(
-                        "no_molestar",
-                        "\u{e7f8}",
-                        "Do not disturb",
-                        "The same switch as in Windows: nothing pops up, the history stays complete",
-                    ),
-                    llave(
-                        "al_cambiar_volumen",
-                        "\u{e429}",
-                        "Volume on every change",
-                        "Shows the volume panel when it changes",
-                    ),
-                    llave(
-                        "confirmaciones",
-                        "\u{e7f5}",
-                        "Notices",
-                        "Small confirmations at the bottom right",
-                    ),
-                    llave(
-                        "sistema",
-                        "\u{e7f7}",
-                        "System events",
-                        "Audio devices, keyboard layout, Caps Lock, Num Lock and charger",
-                    ),
-                    llave(
-                        "bateria",
-                        "\u{e19c}",
-                        "Low battery",
-                        "Warns at 20, 10 and 5 %",
-                    ),
-                ],
-            ),
-            seccion("Dashboard widgets", del_tablero(&o.widgets)),
-            seccion("Utilities", de_utiles(&o.utiles)),
-            seccion(
-                "Dashboard",
+                "Weather and lyrics",
                 vec![
                     llave(
                         "clima",
@@ -939,16 +1078,7 @@ impl Ventana {
                         "Weather",
                         "From Open-Meteo. Off, nothing is sent",
                     ),
-                    FilaAjuste {
-                        texto: o.ciudad.nombre.into(),
-                        ..fila(
-                            3,
-                            "ciudad",
-                            "",
-                            "City",
-                            "City for the weather (empty: approximate, from your connection)",
-                        )
-                    },
+                    ciudad,
                     llave(
                         "letras",
                         "\u{ec0b}",
@@ -957,46 +1087,49 @@ impl Ventana {
                     ),
                 ],
             ),
+            seccion(
+                "How it opens",
+                vec![llave(
+                    "tablero",
+                    "\u{e871}",
+                    "Open with the mouse",
+                    "At the center of the top edge",
+                )],
+            ),
             seccion("Notes between two PCs", notitas()),
-            seccion("Launcher", self.del_lanzador()),
-        ];
-        (h, v)
+        ]
     }
 
-    /// La barra en chico y una fila por parte: primero las que se ven, en su orden.
-    fn partes(&self, orden: &[String]) -> Vec<FilaAjuste> {
-        let parte = |id: &str| PARTES.iter().find(|p| p.0 == id);
-        let puestas: Vec<_> = orden.iter().filter_map(|p| parte(p)).collect();
-        let chica = puestas
-            .iter()
-            .map(|p| opcion(p.0, p.1, p.2, false))
-            .collect();
-        let mut v = vec![con_opciones(fila(9, "", "", "", ""), chica)];
-        let n = puestas.len();
-        v.extend(puestas.iter().enumerate().map(|(i, p)| FilaAjuste {
-            prendido: true,
-            sube: i > 0,
-            baja: i + 1 < n,
-            ..fila(7, p.0, p.1, p.2, p.3)
-        }));
-        let faltan = PARTES.iter().filter(|p| !orden.iter().any(|o| o == p.0));
-        v.extend(faltan.map(|p| fila(7, p.0, p.1, p.2, p.3)));
-        v
+    fn utilidades(&self) -> Vec<SeccionAjuste> {
+        vec![
+            seccion("Cards", de_utiles(&ajustes::otros().utiles, "")),
+            seccion(
+                "How it opens",
+                vec![llave(
+                    "utilidades",
+                    "\u{e1bd}",
+                    "Open with the mouse",
+                    "At the bottom right corner",
+                )],
+            ),
+        ]
     }
 
     fn del_lanzador(&self) -> Vec<FilaAjuste> {
-        let mut v = vec![llave(
-            "tecla_win",
-            "\u{eae7}",
-            "Win key opens the launcher",
-            "Off, it opens the Start menu",
-        )];
-        v.push(llave(
-            "fijadas",
-            "\u{e6aa}",
-            "Pinned apps at the top",
-            "Up to ten: wheel to see them all, drag to reorder, right click to unpin",
-        ));
+        let mut v = vec![
+            llave(
+                "tecla_win",
+                "\u{eae7}",
+                "Win key opens the launcher",
+                "Off, it opens the Start menu",
+            ),
+            llave(
+                "fijadas",
+                "\u{e6aa}",
+                "Pinned apps at the top",
+                "Up to ten: wheel to see them all, drag to reorder, right click to unpin",
+            ),
+        ];
         let nombres = self.apps.borrow();
         let ocultas = estado::leer().lanzador.ocultas;
         if ocultas.is_empty() {
@@ -1016,17 +1149,33 @@ impl Ventana {
         v
     }
 
-    fn atajos(&self) -> (Heroe, Vec<SeccionAjuste>) {
-        let h = Heroe {
-            icono: "\u{e312}",
-            forma: 4,
-            titulo: "Everything from the keyboard",
-            texto: "Each panel has its shortcut. Win opens the launcher and Win+Alt+K shows this list anywhere.",
-            chips: vec![
-                chip("\u{eae7}", "Win: launcher"),
-                chip("\u{e8fd}", "Win+Alt+K: help"),
-            ],
-        };
+    fn avisos(&self) -> Vec<SeccionAjuste> {
+        vec![
+            seccion(
+                "Messages",
+                vec![
+                    llave("no_molestar", "\u{e7f8}", "Do not disturb", "The same switch as in Windows: nothing pops up, the history stays complete"),
+                    isla(),
+                    llave("solo_isla", "\u{e7f6}", "Only the island", "Windows doesn't show its own pop-up: one notice per message"),
+                ],
+            ),
+            seccion(
+                "Notices from Ferraria",
+                vec![
+                    llave("confirmaciones", "\u{e7f5}", "Notices", "Small confirmations at the bottom right"),
+                    llave("al_cambiar_volumen", "\u{e429}", "Volume on every change", "Shows the volume panel when it changes"),
+                    llave("sistema", "\u{e7f7}", "System events", "Audio devices, keyboard layout, Caps Lock, Num Lock and charger"),
+                    llave("bateria", "\u{e19c}", "Low battery", "Warns at 20, 10 and 5 %"),
+                ],
+            ),
+            seccion(
+                "Volume, microphone and brightness",
+                vec![llave("volumen", "\u{e050}", "Open with the mouse", "In the middle of the right edge")],
+            ),
+        ]
+    }
+
+    fn atajos(&self) -> Vec<SeccionAjuste> {
         let de_teclado = |t: &str| t == "Win" || t.starts_with("Win +") || t.starts_with("Alt +");
         let (teclado, mouse): (Vec<_>, Vec<_>) = LISTA_ATAJOS
             .iter()
@@ -1045,39 +1194,14 @@ impl Ventana {
             let v = v.into_iter().map(|(t, que)| atajo(t, que)).collect();
             vec![con_opciones(fila(8, "", "", "", ""), v)]
         };
-        let v = vec![
+        vec![
             seccion("Keyboard", grilla(teclado)),
             seccion("Mouse", grilla(mouse)),
             seccion("In the launcher", grilla(en_lanzador.to_vec())),
-        ];
-        (h, v)
+        ]
     }
 
-    fn extras(&self) -> (Heroe, Vec<SeccionAjuste>) {
-        let estan = extras::estan();
-        let hay = estan.iter().filter(|e| **e).count();
-        let h = Heroe {
-            icono: "\u{e87b}",
-            forma: 2,
-            titulo: "Better together",
-            texto: "Free programs that Ferraria works with. Each one is optional and comes from its authors, checked before it opens.",
-            chips: vec![chip(
-                "\u{e86c}",
-                &format!("{hay} of {} installed", extras::EXTRAS.len()),
-            )],
-        };
-        (h, vec![seccion("Programs", de_extras(&estan))])
-    }
-
-    fn acerca(&self) -> (Heroe, Vec<SeccionAjuste>) {
-        let version = concat!("Version ", env!("CARGO_PKG_VERSION"));
-        let h = Heroe {
-            icono: "\u{e65f}",
-            forma: 0,
-            titulo: "Ferraria for Windows",
-            texto: "A Material You desktop for Windows 11, native and light: bar, panels and expressive motion around your usual windows.",
-            chips: vec![chip("\u{e88e}", version), chip("\u{e873}", "GPL-3.0 license")],
-        };
+    fn acerca(&self) -> Vec<SeccionAjuste> {
         let tarjeta = |icono, nombre, detalle: &str| OpcionAjuste {
             detalle: detalle.into(),
             ..opcion("", icono, nombre, false)
@@ -1118,10 +1242,13 @@ impl Ventana {
         let mut versiones = vec![match paso {
             _ if !actualizar::se_actualiza() => fila(2, "", icono, "Updates", &detalle),
             Paso::Mirando | Paso::Bajando(_) => fila(2, "", icono, "Updates", &detalle),
-            Paso::Lista(_) => {
-                let b = ("\u{f053}", "Restart");
-                boton("reiniciar", icono, "Updates", &detalle, b)
-            }
+            Paso::Lista(_) => boton(
+                "reiniciar",
+                icono,
+                "Updates",
+                &detalle,
+                ("\u{f053}", "Restart"),
+            ),
             _ => boton(
                 "buscar_version",
                 icono,
@@ -1139,61 +1266,78 @@ impl Ventana {
             ));
         }
         let credito = |icono, titulo, detalle| fila(2, "", icono, titulo, detalle);
-        let v = vec![
-            seccion("", vec![con_opciones(fila(11, "", "", "", ""), tarjetas)]),
+        vec![
             seccion("Updates", versiones),
-            seccion(
-                "Credits",
-                vec![
-                    credito(
-                        "\u{e65f}",
-                        "Stellaria",
-                        "SMIDR76: the design that Ferraria follows (GPL-3.0)",
-                    ),
-                    credito(
-                        "\u{e87e}",
-                        "Caelestia",
-                        "caelestia-dots: the original design, colors and motion (GPL-3.0)",
-                    ),
-                    credito("\u{e9b0}", "glzr", "GlazeWM, and systray-util for the tray"),
-                    credito(
-                        "\u{e86f}",
-                        "Built with",
-                        "Rust, Slint, Material Color Utilities, Open-Meteo, LRCLIB, Google Sans Flex, Rubik",
-                    ),
-                ],
-            ),
             seccion(
                 "More",
                 vec![
-                    boton(
-                        "archivo",
-                        "\u{e873}",
-                        "Advanced options",
-                        "Workspace names and GlazeWM paths are in ferraria.toml",
-                        ("\u{e89e}", "Open file"),
-                    ),
-                    boton(
-                        "ver_bienvenida",
-                        "\u{e766}",
-                        "Welcome",
-                        "See the first steps again",
-                        ("\u{e766}", "Show"),
-                    ),
-                    boton(
-                        "reiniciar",
-                        "\u{f053}",
-                        "Restart Ferraria",
-                        "Takes a couple of seconds",
-                        ("\u{f053}", "Restart"),
-                    ),
+                    boton("archivo", "\u{e873}", "Advanced options", "Workspace names and GlazeWM paths are in ferraria.toml", ("\u{e89e}", "Open file")),
+                    boton("ver_bienvenida", "\u{e766}", "Welcome", "See the first steps again", ("\u{e766}", "Show")),
+                    boton("reiniciar", "\u{f053}", "Restart Ferraria", "Takes a couple of seconds", ("\u{f053}", "Restart")),
                 ],
             ),
-        ];
-        (h, v)
+            seccion("", vec![con_opciones(fila(11, "", "", "", ""), tarjetas)]),
+            seccion(
+                "Credits",
+                vec![
+                    credito("\u{e65f}", "Stellaria", "SMIDR76: the design that Ferraria follows (GPL-3.0)"),
+                    credito("\u{e87e}", "Caelestia", "caelestia-dots: the original design, colors and motion (GPL-3.0)"),
+                    credito("\u{e9b0}", "glzr", "GlazeWM, and systray-util for the tray"),
+                    credito("\u{e86f}", "Built with", "Rust, Slint, Material Color Utilities, Open-Meteo, LRCLIB, Google Sans Flex, Rubik"),
+                ],
+            ),
+        ]
     }
 
     // --- Lo que se toca ---
+
+    /// Mientras se arrastra esa parte: como quedaria todo si se la suelta en ese lugar.
+    fn previa(&self, clave: &str, a: usize) {
+        let o = ajustes::otros();
+        let nueva = if let Some(id) = clave.strip_prefix("tablero:") {
+            del_tablero(&widgets::mover(&o.widgets, id, a), id)
+        } else if let Some(id) = clave.strip_prefix("utiles:") {
+            de_utiles(&llevar(o.utiles, id, a), id)
+        } else {
+            let mut v = partes(&llevar(o.orden, clave, a), self.medidas.1.get().abajo);
+            resaltar(&mut v, clave);
+            v
+        };
+        let Some(dibujo) = nueva.first() else { return };
+        // La seccion de lo que se ordena es siempre la primera. Se cambian los mismos rectangulos: asi se animan
+        let Some(ahora) = self.secciones.row_data(0).and_then(|s| s.filas.row_data(0)) else {
+            return;
+        };
+        for (i, o) in dibujo.opciones.iter().enumerate() {
+            ahora.opciones.set_row_data(i, o);
+        }
+    }
+
+    /// Se solto ahi, o se movio con el teclado.
+    fn mover_parte(self: &Rc<Self>, clave: &str, a: usize, teclado: bool) {
+        if let Some(id) = clave.strip_prefix("tablero:") {
+            ajustes::poner_widgets(widgets::mover(&ajustes::otros().widgets, id, a));
+            ui_tablero::repasar_widgets();
+        } else if let Some(id) = clave.strip_prefix("utiles:") {
+            ajustes::poner_utiles(llevar(ajustes::otros().utiles, id, a));
+            ui_utilidades::repasar_tarjetas();
+        } else {
+            self.poner_orden(llevar(ajustes::otros().orden, clave, a));
+        }
+        self.panel.set_foco("".into());
+        self.pintar(false);
+        // El que la movio con las flechas la puede seguir moviendo
+        if teclado {
+            self.panel.set_foco(clave.into());
+        }
+    }
+
+    fn poner_orden(&self, v: Vec<String>) {
+        for b in self.barras.iter().filter_map(|b| b.upgrade()) {
+            b.set_orden(lista(v.iter().map(|p| p.into()).collect()));
+        }
+        ajustes::poner_orden(v);
+    }
 
     fn alternar(self: &Rc<Self>, clave: &str, v: bool) {
         match clave {
@@ -1288,13 +1432,7 @@ impl Ventana {
                 ajustes::poner_utiles(reordenar(ajustes::otros().utiles, clave, id));
                 ui_utilidades::repasar_tarjetas();
             }
-            _ => {
-                let v = reordenar(ajustes::otros().orden, clave, id);
-                for b in self.barras.iter().filter_map(|b| b.upgrade()) {
-                    b.set_orden(lista(v.iter().map(|p| p.into()).collect()));
-                }
-                ajustes::poner_orden(v);
-            }
+            _ => self.poner_orden(reordenar(ajustes::otros().orden, clave, id)),
         }
         self.pintar(false);
     }
@@ -1356,7 +1494,7 @@ impl Ventana {
         match que {
             "reiniciar" => reiniciar(self.pagina.get()),
             "buscar_version" => actualizar::buscar(),
-            "empezar" => self.abrir(Some(APARIENCIA)),
+            "empezar" => self.abrir(Some(TEMA)),
             "ver_bienvenida" => self.abrir(Some(BIENVENIDA)),
             "elegir_fondo" => {
                 self.cerrar();
@@ -1377,7 +1515,9 @@ impl Ventana {
                 sistema::abrir(&config::archivo().to_string_lossy());
             }
             _ => {
-                if let Some(nombre) = que.strip_prefix("extra:") {
+                if let Some(n) = que.strip_prefix("ir:") {
+                    self.abrir(n.parse().ok());
+                } else if let Some(nombre) = que.strip_prefix("extra:") {
                     extras::instalar(nombre);
                 } else if let Some(clave) = que.strip_prefix("mostrar_icono:") {
                     ui_bandeja::ocultar(clave, false);
@@ -1554,6 +1694,15 @@ fn notitas() -> Vec<FilaAjuste> {
     }
 }
 
+fn isla() -> FilaAjuste {
+    llave(
+        "isla",
+        "\u{f06a}",
+        "Dynamic island",
+        "New songs and notifications at the top of the screen",
+    )
+}
+
 fn claridad() -> FilaAjuste {
     let modo = tema::ajustes().modo;
     let v = [
@@ -1578,22 +1727,127 @@ fn es_esquema(puesto: &str, id: &str) -> bool {
     puesto == id || id.split_once('/').is_some_and(|(f, _)| f == puesto)
 }
 
-/// Un panel en chico: cada rectangulo en su lugar.
-fn en_chico(ancho: f32, alto: f32, v: Vec<OpcionAjuste>) -> FilaAjuste {
+/// Como quedan las partes, en chico: cada rectangulo en su lugar, achicado a `k`.
+fn en_chico(ancho: f32, alto: f32, k: f32, v: Vec<OpcionAjuste>) -> FilaAjuste {
     let f = FilaAjuste {
         valor: ancho,
         maximo: alto,
+        paso: k,
         ..fila(13, "", "", "", "")
     };
     con_opciones(f, v)
 }
 
-/// El inicio del tablero en chico y una fila por widget (CAE-96): primero los que se ven, en su orden.
-fn del_tablero(orden: &[String]) -> Vec<FilaAjuste> {
+/// Marca en el dibujo la que se esta llevando.
+fn resaltar(filas: &mut [FilaAjuste], id: &str) {
+    let Some(f) = filas.first_mut() else { return };
+    let marcada = |o: OpcionAjuste| OpcionAjuste {
+        elegida: !id.is_empty() && o.id == id,
+        ..o
+    };
+    f.opciones = lista(f.opciones.iter().map(marcada).collect());
+}
+
+/// Las filas que se ordenan, en su orden y con hasta donde llega cada una, y abajo las que no se ven.
+fn en_filas(
+    puestas: Vec<FilaAjuste>,
+    faltan: Vec<FilaAjuste>,
+    donde: impl Fn(usize) -> (usize, usize, bool),
+) -> impl Iterator<Item = FilaAjuste> {
+    let puestas = puestas.into_iter().enumerate().map(move |(i, f)| {
+        let (primero, ultimo, puntas) = donde(i);
+        FilaAjuste {
+            prendido: true,
+            lugar: i as i32,
+            primero: primero as i32,
+            ultimo: ultimo as i32,
+            puntas,
+            ..f
+        }
+    });
+    let titulo = (!faltan.is_empty()).then(|| fila(15, "", "", "Not shown", ""));
+    let faltan = faltan.into_iter().map(|f| FilaAjuste { lugar: -1, ..f });
+    puestas
+        .collect::<Vec<_>>()
+        .into_iter()
+        .chain(titulo)
+        .chain(faltan)
+}
+
+/// La barra en chico y una fila por parte.
+fn partes(orden: &[String], abajo: bool) -> Vec<FilaAjuste> {
+    let una = |p: &(&str, &str, &str, &str)| fila(7, p.0, p.1, p.2, p.3);
+    let puestas: Vec<_> = (orden.iter())
+        .filter_map(|o| PARTES.iter().find(|p| p.0 == o))
+        .collect();
+    // Lo que ocupa cada una, mas o menos; el hueco, lo que sobra
+    let mide = |id: &str| match id {
+        "espacios" => 88.0,
+        "tareas" | "estado" => 104.0,
+        "app" => 112.0,
+        "bandeja" => 76.0,
+        "clima" | "reloj" => 58.0,
+        _ => 40.0,
+    };
+    const AIRE: f32 = 6.0;
+    const LARGO: f32 = 650.0;
+    const HUECO: f32 = 28.0;
+    let fijas = puestas.iter().filter(|p| p.0 != "|");
+    let fijas: f32 = fijas.map(|p| mide(p.0)).sum();
+    let aires = AIRE * puestas.len().saturating_sub(1) as f32;
+    // Si no entran todas, se achican parejo
+    let k = ((LARGO - aires - HUECO) / fijas.max(1.0)).min(1.0);
+    let mut lugares = HashMap::new();
+    let mut x = 0.0;
+    for p in &puestas {
+        let ancho = if p.0 == "|" {
+            LARGO - aires - fijas * k
+        } else {
+            mide(p.0) * k
+        };
+        lugares.insert(p.0, (x, ancho));
+        x += ancho + AIRE;
+    }
+    // Siempre en el mismo orden: asi, al mover una, cada rectangulo viaja a su lugar
+    let chica = PARTES.iter().filter_map(|p| {
+        let (x, ancho) = *lugares.get(p.0)?;
+        Some(OpcionAjuste {
+            x,
+            ancho,
+            alto: 38.0,
+            ..opcion(p.0, p.1, p.2, false)
+        })
+    });
+    let (desde, hasta) = if abajo {
+        ("Left", "Right")
+    } else {
+        ("Top", "Bottom")
+    };
+    let dibujo = FilaAjuste {
+        texto: desde.into(),
+        unidad: hasta.into(),
+        ..en_chico(LARGO, 38.0, 1.0, chica.collect())
+    };
+    let ultimo = puestas.len().saturating_sub(1);
+    let faltan = PARTES.iter().filter(|p| !orden.iter().any(|o| o == p.0));
+    let faltan = faltan.map(una).collect();
+    let filas = en_filas(puestas.into_iter().map(una).collect(), faltan, |_| {
+        (0, ultimo, false)
+    });
+    std::iter::once(dibujo).chain(filas).collect()
+}
+
+/// El inicio del tablero en chico y una fila por widget (CAE-96).
+fn del_tablero(orden: &[String], resalta: &str) -> Vec<FilaAjuste> {
     let orden = widgets::en_orden(orden);
     let una = |w: &Widget| {
-        let clave = format!("tablero:{}", w.id);
-        fila(7, &clave, w.icono, w.nombre, w.detalle)
+        fila(
+            7,
+            &format!("tablero:{}", w.id),
+            w.icono,
+            w.nombre,
+            w.detalle,
+        )
     };
     let (sitios, ancho, alto) = widgets::tablero(&orden, false, false);
     let chico = (DEL_TABLERO.iter().zip(&sitios))
@@ -1605,66 +1859,71 @@ fn del_tablero(orden: &[String]) -> Vec<FilaAjuste> {
             alto: s.alto,
             ..opcion(w.id, w.icono, w.nombre, false)
         });
-    let mut v = vec![en_chico(ancho, alto, chico.collect())];
-    for (i, id) in orden.iter().enumerate() {
-        let (sube, baja) = widgets::se_mueve(&orden, i);
-        v.extend(
-            DEL_TABLERO
-                .iter()
-                .filter(|w| w.id == id)
-                .map(|w| FilaAjuste {
-                    prendido: true,
-                    sube,
-                    baja,
-                    ..una(w)
-                }),
-        );
-    }
+    let mut v = vec![en_chico(ancho, alto, 0.5, chico.collect())];
+    resaltar(&mut v, resalta);
+    let puestas = orden
+        .iter()
+        .filter_map(|id| DEL_TABLERO.iter().find(|w| w.id == id));
     let faltan = DEL_TABLERO
         .iter()
         .filter(|w| !orden.iter().any(|o| o == w.id));
-    v.extend(faltan.map(una));
+    let (puestas, faltan) = (puestas.map(una).collect(), faltan.map(una).collect());
+    v.extend(en_filas(puestas, faltan, |i| widgets::donde(&orden, i)));
     v
 }
 
 /// Lo mismo con las tarjetas de las utilidades.
-fn de_utiles(orden: &[String]) -> Vec<FilaAjuste> {
-    let una = |w: &Widget| {
-        let clave = format!("utiles:{}", w.id);
-        fila(7, &clave, w.icono, w.nombre, w.detalle)
-    };
+fn de_utiles(orden: &[String], resalta: &str) -> Vec<FilaAjuste> {
+    let una = |w: &Widget| fila(7, &format!("utiles:{}", w.id), w.icono, w.nombre, w.detalle);
     let (lugares, ancho, alto) = widgets::utiles(orden, ui_utilidades::tope());
-    let caja = |x: f32, y: f32, ancho: f32, alto: f32, icono: &str| OpcionAjuste {
-        x,
-        y,
-        ancho,
-        alto,
-        ..opcion("", icono, "", false)
+    // Mas petiso de lo que es, para que la lista quede a la vista
+    const A: f32 = 0.5;
+    const B: f32 = 0.2;
+    let caja = |x: f32, y: f32, ancho: f32, alto: f32, o: OpcionAjuste| OpcionAjuste {
+        x: x * A,
+        y: y * B,
+        ancho: ancho * A,
+        alto: alto * B,
+        ..o
     };
     // Arriba, el encabezado, que esta siempre
-    let mut chico = vec![caja(16.0, 16.0, ancho - 32.0, 110.0, "")];
+    let mut chico = vec![caja(
+        16.0,
+        16.0,
+        ancho - 32.0,
+        110.0,
+        opcion("", "", "", false),
+    )];
     let puestas = UTILES.iter().zip(&lugares).filter(|(_, s)| s.ve);
-    chico.extend(puestas.map(|(u, s)| caja(s.x, s.y, s.ancho, s.alto, u.0.icono)));
-    let mut v = vec![en_chico(ancho, alto, chico)];
-    for (i, id) in orden.iter().enumerate() {
-        v.extend(UTILES.iter().filter(|u| u.0.id == id).map(|u| FilaAjuste {
-            prendido: true,
-            sube: i > 0,
-            baja: i + 1 < orden.len(),
-            ..una(&u.0)
-        }));
-    }
+    chico.extend(puestas.map(|(u, s)| {
+        let o = opcion(u.0.id, u.0.icono, u.0.nombre, false);
+        caja(s.x, s.y, s.ancho, s.alto, o)
+    }));
+    let mut v = vec![en_chico(ancho * A, alto * B, 1.0, chico)];
+    resaltar(&mut v, resalta);
+    let puestas = orden
+        .iter()
+        .filter_map(|id| UTILES.iter().find(|u| u.0.id == id));
+    let puestas: Vec<_> = puestas.map(|u| una(&u.0)).collect();
     let faltan = UTILES.iter().filter(|u| !orden.iter().any(|o| o == u.0.id));
-    v.extend(faltan.map(|u| una(&u.0)));
+    let faltan = faltan.map(|u| una(&u.0)).collect();
+    let ultimo = puestas.len().saturating_sub(1);
+    v.extend(en_filas(puestas, faltan, |_| (0, ultimo, false)));
     v
 }
 
-/// Mueve, esconde o muestra una parte de la barra o una tarjeta de las utilidades.
+/// Lleva una parte de la barra o una tarjeta de las utilidades a ese lugar.
+fn llevar(mut v: Vec<String>, parte: &str, a: usize) -> Vec<String> {
+    if let Some(i) = v.iter().position(|p| p == parte) {
+        let p = v.remove(i);
+        v.insert(a.min(v.len()), p);
+    }
+    v
+}
+
+/// La esconde o la muestra.
 fn reordenar(mut v: Vec<String>, que: &str, parte: &str) -> Vec<String> {
-    let donde = v.iter().position(|p| p == parte);
-    match (que, donde) {
-        ("subir", Some(i)) if i > 0 => v.swap(i, i - 1),
-        ("bajar", Some(i)) if i + 1 < v.len() => v.swap(i, i + 1),
+    match (que, v.iter().position(|p| p == parte)) {
         ("esconder", Some(i)) => drop(v.remove(i)),
         ("mostrar", None) => v.push(parte.into()),
         _ => {}
@@ -1704,7 +1963,7 @@ fn leer_vista() {
             *p = Rgba8Pixel::new(c[0], c[1], c[2], a);
         }
         con_la_ventana(move |w| {
-            if w.pagina.get() == FONDO && w.panel.get_abierto() {
+            if w.pagina.get() == FONDO && w.panel.get_abierto() && w.panel.get_busca().is_empty() {
                 w.panel.set_vista(Image::from_rgba8(b));
             }
         });
@@ -1720,6 +1979,8 @@ pub fn armar(
     let panel = PanelAjustes::new()?;
     let secciones = Rc::new(VecModel::default());
     panel.set_secciones(secciones.clone().into());
+    let entradas = Rc::new(VecModel::from(vec![OpcionAjuste::default(); PAGINAS.len()]));
+    panel.set_paginas(entradas.clone().into());
     panel.show()?;
     let debil = panel.as_weak();
     let v = Rc::new(Ventana {
@@ -1728,7 +1989,8 @@ pub fn armar(
         tx,
         barras: barras.iter().map(|b| b.as_weak()).collect(),
         secciones,
-        pagina: Cell::new(APARIENCIA),
+        entradas,
+        pagina: Cell::new(TEMA),
         medidas: (cfg.medidas, Cell::new(cfg.medidas)),
         tamano: (cfg.tamano, Cell::new(cfg.tamano)),
         glaze: cfg.glazewm.abrir,
@@ -1741,9 +2003,16 @@ pub fn armar(
     p.on_cerrar(move || yo.cerrar());
     let yo = v.clone();
     p.on_elegir_pagina(move |i| {
+        yo.panel.set_busca("".into());
         yo.pagina.set(i as usize);
         yo.pintar(true);
     });
+    let yo = v.clone();
+    p.on_buscar(move || yo.pintar(true));
+    let yo = v.clone();
+    p.on_previa(move |c, a| yo.previa(&c, a.max(0) as usize));
+    let yo = v.clone();
+    p.on_mover_parte(move |c, a, teclado| yo.mover_parte(&c, a.max(0) as usize, teclado));
     let yo = v.clone();
     p.on_alternar(move |c, v| yo.alternar(&c, v));
     let yo = v.clone();
@@ -1766,44 +2035,57 @@ pub fn armar(
 mod tests {
     use super::*;
 
-    /// Dibuja los extras, instalados y sin instalar, y la bienvenida, afuera de la pantalla, en la carpeta
-    /// FERRARIA_VOLCAR (CAE-137): `cargo test dibuja_los_extras -- --ignored`
+    /// Dibuja todas las paginas, una busqueda y un arrastre a medias, afuera de la pantalla, en la carpeta
+    /// FERRARIA_VOLCAR: `cargo test dibuja_los_ajustes -- --ignored`
     #[test]
     #[ignore]
-    fn dibuja_los_extras() {
+    fn dibuja_los_ajustes() {
+        use slint::platform::{PointerEventButton, WindowEvent};
         crate::pruebas::motor_de_dibujo();
+        ajustes::cargar(&config::interna());
         let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
         let mut dibujos = Vec::new();
-        for (nombre, pagina) in [
-            ("hay", EXTRAS),
-            ("faltan", EXTRAS),
-            ("bienvenida", BIENVENIDA),
-        ] {
+        let paginas = (0..=ACERCA).map(|n| (n, "", 0.0));
+        let otros = [
+            (BARRA, "", 150.0),
+            (TABLERO, "", 116.0),
+            (TEMA, "volume", 0.0),
+        ];
+        for (n, busca, arrastra) in paginas.chain(otros) {
             let (tx, _) = std::sync::mpsc::channel();
             armar(&[], &config::interna(), tx, &[]).unwrap();
             let v = ventana().unwrap();
             let w = v.panel.window();
             w.set_position(slint::PhysicalPosition::new(-30000, -30000));
-            v.pagina.set(pagina);
+            v.panel.set_animar(false);
+            v.panel.set_busca(busca.into());
+            v.pagina.set(n);
             v.pintar(true);
             v.panel.set_abierto(true);
-            if nombre == "faltan" {
-                let filas = de_extras(&[true, false, false, false, false]);
-                v.secciones.set_vec(vec![seccion("Programs", filas)]);
-            }
-            if nombre == "bienvenida" {
+            if arrastra > 0.0 {
                 let v = v.clone();
-                let ms = Duration::from_millis(500);
-                slint::Timer::single_shot(ms, move || v.panel.invoke_abajo());
+                slint::Timer::single_shot(Duration::from_millis(700), move || {
+                    let w = v.panel.window();
+                    let y = if n == BARRA { 330.0 } else { 440.0 };
+                    let en = |y| slint::LogicalPosition::new(500.0, y);
+                    let button = PointerEventButton::Left;
+                    w.dispatch_event(WindowEvent::PointerMoved { position: en(y) });
+                    let position = en(y);
+                    w.dispatch_event(WindowEvent::PointerPressed { position, button });
+                    for p in [0.3, 0.7, 1.0] {
+                        let position = en(y + arrastra * p);
+                        w.dispatch_event(WindowEvent::PointerMoved { position });
+                    }
+                });
             }
-            dibujos.push((nombre, v));
+            dibujos.push((format!("{n}{busca}{arrastra}"), v));
         }
         slint::Timer::single_shot(Duration::from_secs(2), move || {
             for (nombre, v) in &dibujos {
                 let f = v.panel.window().take_snapshot().unwrap();
                 let (an, al) = (f.width(), f.height());
                 let color = image::ColorType::Rgba8;
-                let ruta = format!("{carpeta}/extras-{nombre}.png");
+                let ruta = format!("{carpeta}/ajustes-{nombre}.png");
                 image::save_buffer(ruta, f.as_bytes(), an, al, color).unwrap();
             }
             slint::quit_event_loop().unwrap();
@@ -1817,9 +2099,10 @@ mod tests {
 
     #[test]
     fn partes_de_la_barra() {
-        assert_eq!(reordenar(v("a b c"), "subir", "b"), v("b a c"));
-        assert_eq!(reordenar(v("a b c"), "subir", "a"), v("a b c"));
-        assert_eq!(reordenar(v("a b c"), "bajar", "c"), v("a b c"));
+        assert_eq!(llevar(v("a b c"), "b", 0), v("b a c"));
+        assert_eq!(llevar(v("a b c"), "a", 2), v("b c a"));
+        assert_eq!(llevar(v("a b c"), "a", 9), v("b c a"));
+        assert_eq!(llevar(v("a b c"), "z", 0), v("a b c"));
         assert_eq!(reordenar(v("a b c"), "esconder", "b"), v("a c"));
         assert_eq!(reordenar(v("a c"), "mostrar", "b"), v("a c b"));
         assert_eq!(reordenar(v("a c"), "mostrar", "c"), v("a c"));

@@ -13,7 +13,7 @@ pub const MINIMO: f32 = 80.0;
 pub const MAXIMO: f32 = 140.0;
 /// Lo que ocupa lo mas grande de cada grupo, en px logicos: la ventana de ajustes; y las utilidades de alto y el
 /// tablero de ancho.
-const INTERFAZ: (f32, f32) = (960.0, 700.0);
+const INTERFAZ: (f32, f32) = (1000.0, 745.0);
 const POPUPS: (f32, f32) = (1090.0, 735.0);
 
 fn tope(mons: &[Monitor], saca: (f32, f32), mide: (f32, f32)) -> f32 {
@@ -158,7 +158,7 @@ mod tests {
         // Una notebook con Windows al 125 %
         assert_eq!(
             topes(&pantalla(1920, 1080, 1.25), &MED, 100.0),
-            (120.0, 115.0)
+            (115.0, 115.0)
         );
         // No entra ni al minimo: se queda en el
         assert_eq!(topes(&pantalla(800, 600, 1.5), &MED, 100.0), (80.0, 80.0));
