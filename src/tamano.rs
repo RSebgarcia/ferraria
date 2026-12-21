@@ -103,11 +103,24 @@ pub fn vestir(w: &slint::Window, k: f32, fija: bool) {
     }
 }
 
+/// Los pixeles que se ven enteros. Slint los divide por la escala y los vuelve a multiplicar para saber hasta donde
+/// dibujar: con algunos da 57,99999 y no pinta el ultimo, y ese lado queda sin sus esquinas redondas (CAE-132).
+fn enteros(v: f32, k: f32) -> u32 {
+    let p = (v * k) as u32;
+    (p..p + 8)
+        .find(|&p| (p as f32 / k * k) as u32 == p)
+        .unwrap_or(p)
+}
+
 /// Le pone el tamano a una ventana, en px logicos. Si se lo da asi a Slint, usa la escala de Windows y no la suya.
 pub fn medir(w: &slint::Window, ancho: f32, alto: f32) {
     let t = slint::LogicalSize::new(ancho, alto);
     if w.has_winit_window() {
-        w.set_size(t.to_physical(w.scale_factor()));
+        let k = w.scale_factor();
+        w.set_size(slint::PhysicalSize::new(
+            enteros(ancho, k),
+            enteros(alto, k),
+        ));
     } else {
         w.set_size(t);
     }
@@ -147,6 +160,19 @@ mod tests {
         let en = |g: &Grupo| g.medidas.barra * g.mons[0].escala;
         assert!((en(&i) - 38.4).abs() < 0.01 && (en(&p) - 38.4).abs() < 0.01);
         assert_eq!(p.medidas.cajones, 25.0);
+    }
+
+    #[test]
+    fn todos_los_pixeles_se_pintan() {
+        // Los que fallaban
+        assert_eq!((enteros(65.0, 0.9), enteros(64.4, 1.15)), (59, 75));
+        for k in (80..=140).step_by(5).map(|k| k as f32 / 100.0) {
+            for v in 10..1500 {
+                let (v, p) = (v as f32, enteros(v as f32, k));
+                assert_eq!((p as f32 / k * k) as u32, p, "{v} {k}");
+                assert!(p <= (v * k) as u32 + 3, "{v} {k}");
+            }
+        }
     }
 
     #[test]
