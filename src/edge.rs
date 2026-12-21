@@ -118,7 +118,7 @@ fn copiar_fondo(pestana: &Path, fondo: Option<&Path>) -> Option<String> {
     Some(format!("{nombre}?v={cuando}"))
 }
 
-fn hex(c: slint::Color) -> String {
+pub fn hex(c: slint::Color) -> String {
     format!("#{:02x}{:02x}{:02x}", c.red(), c.green(), c.blue())
 }
 

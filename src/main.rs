@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 
 mod actualizar;
+mod aeri;
 mod ajustes;
 mod apps;
 mod archivos;
@@ -818,6 +819,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         let relojes = relojes.clone();
         std::thread::spawn(move || {
             let mut vista = None;
+            let mut de_aeri = None;
             loop {
                 let f = tema::firma(&tema::ajustes());
                 if vista.as_ref() != Some(&f) {
@@ -826,6 +828,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                     vista = Some(f);
                     // Edge con los mismos colores (CAE-119)
                     edge::escribir(&p, tema::imagen_del_fondo().as_deref());
+                    de_aeri = Some(aeri::armar(&p));
                     let (sup, pri, txt) = (p.de("surface"), p.de("primary"), p.de("onSurface"));
                     // El tema vidrio (CAE-87): la superficie deja ver el fondo, con su tono
                     let tapa = (tema::ajustes().opacidad / 100.0).clamp(0.2, 1.0);
@@ -932,6 +935,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                         }
                     });
                 }
+                // Tambien sin cambios: Aeri puede abrirse por primera vez en cualquier momento (CAE-138)
+                de_aeri.iter().for_each(aeri::poner);
                 tema::esperar();
             }
         });
