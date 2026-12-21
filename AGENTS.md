@@ -19,6 +19,8 @@ Lo lee toda sesión (Claude, Codex o quien sea) antes de tocar algo. `CLAUDE.md`
    (lo hace el candado solo).
 5. **Una historia está lista** cuando se cumple su "Lista cuando:" de Jira, comprobado en pantalla, no sólo compilado.
 6. Lo que aparece y no es de la historia en curso se carga en Jira (proyecto CAE) en el momento, no se arregla de paso.
+7. **Después de cada push** (a `main` o a la rama que sea) se borra lo compilado con `.\scripts\limpiar.ps1`, y los
+   temporales que se hayan generado. Cargo no borra nada solo y llegó a ocupar 74 GB (CAE-148).
 
 ## Lo que no se toca
 
