@@ -3,5 +3,7 @@
 ferraria-estado.toml
 ferraria-notas.*
 ferraria-pendientes.*
+# La agenda (CAE-90): es de cada PC. Con la barra adelante, para no tapar src/bin/ferraria-agenda.rs
+/ferraria-agenda.*
 # Lo que Ferraria le arma a Edge (CAE-119)
 edge-ferraria/

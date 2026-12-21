@@ -160,6 +160,20 @@ emparejan una sola vez:
 - **Si dice "Looking for the other PC" y no aparece:** las dos tienen que estar prendidas y en la misma red, y la
   otra tiene que seguir mostrando el código.
 
+## La agenda (CAE-90)
+
+La agenda personal de ella: proyectos, tareas, recordatorios, notas y entreno. Es la "Mesa de trabajo", la app web
+que usaba antes, pasada a Ferraria. Se hace por etapas; hoy está la primera: los datos y el conector de Claude.
+
+- **Los datos** están en `ferraria-agenda.json`, al lado de `ferraria.toml`. Git no lo sigue y no viaja a la otra
+  PC. **No se borra ni se edita a mano:** se cambia con el conector (o, más adelante, desde Ferraria). Una vez por
+  día queda una copia de cómo estaba en `ferraria-agenda.respaldo`.
+- **El conector de Claude** es `target\release\ferraria-agenda.exe`, un servidor MCP. Está registrado en Claude Code
+  (alcance de usuario) con `claude mcp add --scope user ferraria-agenda -- C:\Ferraria\target\release\ferraria-agenda.exe --carpeta C:\Ferraria`.
+  `actualizar.ps1` lo pone al día junto con Ferraria.
+- **Pasar la Mesa de nuevo:** Claude exporta las colecciones de la Mesa (projects, tasks, notes, training) y
+  `.\scripts\agenda-desde-mesa.ps1` las convierte. La agenda que había queda como `ferraria-agenda.antes.json`.
+
 ## Si algo sale mal
 
 - **Ferraria se cerró sola:** vuelve a abrirse en unos segundos. Si no vuelve, en el menú Inicio está "Ferraria". Por
