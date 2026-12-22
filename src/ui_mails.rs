@@ -69,7 +69,7 @@ struct Mail {
     /// En la papelera: no se ve mas
     borrado: bool,
     /// Lo que hace falta para contestarlo (ver `correo::Cuerpo`)
-    destinos: String,
+    destinos: Vec<String>,
     responder_a: String,
     mensaje: String,
     referencias: String,
@@ -147,6 +147,39 @@ struct Casilla {
     tandas: u32,
     sigue: Option<String>,
     hasta: i64,
+}
+
+impl Casilla {
+    /// La direccion de esta cuenta a la que le escribieron, si es una desde la que tambien manda.
+    fn alias_de(&self, destinos: &[String]) -> Option<&Remitente> {
+        (destinos.iter()).find_map(|d| {
+            let mut r = self.remitentes.iter();
+            r.find(|r| r.correo.to_lowercase() == *d)
+        })
+    }
+
+    /// Por que direccion llego.
+    fn por_donde<'a>(&'a self, m: &'a Mail) -> &'a str {
+        if let Some(r) = self.alias_de(&m.destinos) {
+            return &r.correo;
+        }
+        match &m.destinos[..] {
+            // Una que Gmail no tiene anotada como suya. Si se la mando a si mismo, vino en copia oculta
+            [d] if *d != m.correo.to_lowercase() && *d != self.id.to_lowercase() => d,
+            _ => &self.id,
+        }
+    }
+
+    /// Un alias en poco lugar: lo de antes de la arroba o, si hay otro que empieza igual, lo de despues.
+    fn corto<'a>(&self, alias: &'a str) -> &'a str {
+        let (nombre, sitio) = alias.split_once('@').unwrap_or((alias, alias));
+        let igual = |d: &str| d != alias && d.split('@').next() == Some(nombre);
+        if igual(&self.id) || self.remitentes.iter().any(|r| igual(&r.correo)) {
+            sitio
+        } else {
+            nombre
+        }
+    }
 }
 
 /// Lo que se esta escribiendo.
@@ -401,7 +434,7 @@ impl Bandeja {
             nombre: "All mail".into(),
             icono: "\u{e156}".into(),
             nuevas: casillas.iter().map(nuevas).sum(),
-            afuera: false,
+            ..Default::default()
         };
         let las = casillas.iter().map(|c| CuentaMail {
             id: c.id.as_str().into(),
@@ -409,6 +442,7 @@ impl Bandeja {
             icono: c.icono.into(),
             nuevas: nuevas(c),
             afuera: c.afuera,
+            ..Default::default()
         });
         let visible = |c: &&Casilla| *cuenta == TODAS || *cuenta == c.id;
         let sin_leer = casillas.iter().filter(visible).map(nuevas).sum();
@@ -443,16 +477,24 @@ impl Bandeja {
             let otro = m.dia != dia;
             dia = m.dia;
             let alto = ALTO_FILA + if otro { ALTO_DIA } else { 0.0 };
-            // De cual es, si hay mas de una a la vista
-            let de_cual = (casillas.iter())
-                .find(|c| *cuenta == TODAS && casillas.len() > 1 && c.id == m.cuenta);
+            // El alias por el que llego o, si hay mas de una cuenta a la vista, de cual es
+            let de_cual = casillas.iter().find(|c| c.id == m.cuenta).map(|c| {
+                let por = c.por_donde(m);
+                if por != c.id {
+                    c.corto(por)
+                } else if *cuenta == TODAS && casillas.len() > 1 {
+                    &c.nombre
+                } else {
+                    ""
+                }
+            });
             filas.push(FilaMail {
                 id: m.id,
                 dia: if otro { dia.into() } else { "".into() },
                 de: m.de.as_str().into(),
                 asunto: m.asunto.as_str().into(),
                 hora: m.hora.as_str().into(),
-                cuenta: de_cual.map_or("", |c| c.nombre.as_str()).into(),
+                cuenta: de_cual.unwrap_or_default().into(),
                 nueva: m.nueva,
                 pos: y,
                 alto,
@@ -507,7 +549,14 @@ impl Bandeja {
                 }
                 .into(),
             );
-            p.set_para(self.nombre(&m.cuenta).into());
+            let casillas = self.casillas.borrow();
+            let c = casillas.iter().find(|c| c.id == m.cuenta);
+            // En la prueba las cuentas no tienen direccion
+            let para = c.map_or("", |c| match self.correo {
+                Some(_) => c.por_donde(m),
+                None => &c.nombre,
+            });
+            p.set_para(para.into());
             // Mientras llega entero, como empieza
             let texto = if m.entero { &m.texto } else { &m.resumen };
             p.set_texto(texto.as_str().into());
@@ -594,21 +643,22 @@ impl Bandeja {
         let mut v = Vec::new();
         for c in casillas.iter().filter(|c| c.maneja && !c.afuera) {
             if c.remitentes.is_empty() {
-                v.push((format!("{0} {0}", c.id), c.nombre.clone()));
+                v.push((format!("{0} {0}", c.id), c.id.clone()));
             }
             for r in &c.remitentes {
-                let corto = r.correo.split('@').next().unwrap_or_default();
-                v.push((format!("{} {}", c.id, r.correo), corto.into()));
-            }
-        }
-        // Dos que se llaman igual en distinto lugar: la direccion entera
-        let nombres: Vec<_> = v.iter().map(|r| r.1.clone()).collect();
-        for r in &mut v {
-            if nombres.iter().filter(|n| **n == r.1).count() > 1 {
-                r.1 = r.0.split(' ').nth(1).unwrap_or(&r.1).into();
+                v.push((format!("{} {}", c.id, r.correo), r.correo.clone()));
             }
         }
         v
+    }
+
+    /// Desde donde sale lo que se escribe.
+    fn poner_desde(&self, id: &str) {
+        let las = self.remitentes();
+        let r = las.iter().find(|r| r.0 == id);
+        self.panel.set_w_desde(id.into());
+        self.panel
+            .set_w_desde_nombre(r.map_or("Choose an address", |r| r.1.as_str()).into());
     }
 
     fn maneja(&self, cuenta: &str) -> bool {
@@ -627,13 +677,18 @@ impl Bandeja {
         p.set_desde(modelo(
             desde
                 .map(|(id, nombre)| CuentaMail {
+                    // Si es un alias, de que cuenta
+                    detalle: match id.split_once(' ') {
+                        Some((c, d)) if c != d => c.into(),
+                        _ => "".into(),
+                    },
                     id: id.into(),
                     nombre: nombre.into(),
                     ..Default::default()
                 })
                 .collect(),
         ));
-        p.set_w_desde(b.desde.as_str().into());
+        self.poner_desde(&b.desde);
         p.set_w_para(b.para.as_str().into());
         p.set_w_asunto(b.asunto.as_str().into());
         p.set_w_texto(b.texto.as_str().into());
@@ -701,16 +756,11 @@ impl Bandeja {
             let mut b = respuesta(m);
             if self.correo.is_some() {
                 // Desde la direccion a la que le escribieron; si no se sabe, la que usa siempre esa cuenta
-                let a = m.destinos.to_lowercase();
-                let las = self.remitentes();
-                let suyas =
-                    || (las.iter()).filter_map(|r| r.0.split_once(' ').filter(|r| r.0 == m.cuenta));
-                let cual = suyas().find(|r| {
-                    a.split(|c: char| c.is_whitespace() || "<>,;\"".contains(c))
-                        .any(|d| d == r.1.to_lowercase())
-                });
-                let cual = cual.or_else(|| suyas().next());
-                b.desde = cual.map_or_else(String::new, |r| format!("{} {}", r.0, r.1));
+                let casillas = self.casillas.borrow();
+                if let Some(c) = casillas.iter().find(|c| c.id == m.cuenta) {
+                    let r = c.alias_de(&m.destinos).or(c.remitentes.first());
+                    b.desde = format!("{} {}", c.id, r.map_or(&c.id, |r| &r.correo));
+                }
             }
             b
         });
@@ -1236,21 +1286,20 @@ impl Bandeja {
             };
             c.trayendo = false;
             let cambio = c.cambios != desde || c.en_curso > 0;
-            (
-                !mas && c.tandas > 0 && cambio,
-                c.maneja && c.remitentes.is_empty(),
-            )
+            (!mas && c.tandas > 0 && cambio, c.remitentes.is_empty())
         };
         if sin_saber && r.is_ok() {
             let (de, a) = (cuenta.to_string(), cuenta.to_string());
             self.aparte(
                 move |c| c.remitentes(&de),
                 move |yo, r| {
-                    let mut c = yo.casillas.borrow_mut();
+                    let mut casillas = yo.casillas.borrow_mut();
                     // Si no se pudo saber, queda la suya y se prueba la proxima vez
-                    if let (Some(c), Ok(r)) = (c.iter_mut().find(|c| c.id == a), r) {
+                    if let (Some(c), Ok(r)) = (casillas.iter_mut().find(|c| c.id == a), r) {
                         c.remitentes = r;
                     }
+                    drop(casillas);
+                    yo.repintar();
                 },
             );
         }
@@ -1326,6 +1375,7 @@ impl Bandeja {
                 de: l.de,
                 correo: l.correo,
                 asunto: l.asunto,
+                destinos: l.destinos,
                 cuenta: cuenta.into(),
                 nueva,
                 ..Default::default()
@@ -1461,7 +1511,6 @@ impl Bandeja {
         m.entero = true;
         m.con_diseno = c.con_fotos;
         m.adjuntos = c.adjuntos;
-        m.destinos = c.destinos;
         m.responder_a = c.responder_a;
         m.mensaje = c.mensaje;
         m.referencias = c.referencias;
@@ -1714,7 +1763,7 @@ fn nueva(med: Medidas, correo: Option<Arc<Correo>>) -> Result<Rc<Bandeja>, slint
     let yo = b.clone();
     p.on_todo_leido(move || yo.preguntar_todo_leido());
     let yo = b.clone();
-    p.on_elegir_desde(move |c| yo.panel.set_w_desde(c));
+    p.on_elegir_desde(move |c| yo.poner_desde(&c));
     let yo = b.clone();
     p.on_cambio_para(move || yo.panel.set_w_error("".into()));
     let yo = b.clone();
@@ -2044,14 +2093,32 @@ mod tests {
         b.sumar_tanda(a, false, tanda(1000, 5, false));
         b.pintar();
         let id = b.vistos.borrow()[0].0;
+        let a_quien = |v: &[&str]| {
+            let mut m = b.mails.borrow_mut();
+            let m = m.iter_mut().find(|m| m.id == id).unwrap();
+            m.destinos = v.iter().map(|d| d.to_string()).collect();
+            let c = b.casillas.borrow();
+            let por = c[0].por_donde(m);
+            (por.to_string(), c[0].corto(por).to_string())
+        };
+        // Por donde llego: uno suyo, uno que Gmail no conoce, y cuando no se puede saber
+        assert_eq!(a_quien(&["viejo@y.example"]).0, "viejo@y.example");
+        assert_eq!(
+            a_quien(&["a@y.example"]).1,
+            "y.example",
+            "empieza como la cuenta"
+        );
+        assert_eq!(a_quien(&["uno@w.example", "dos@w.example"]).0, a);
+        assert_eq!(a_quien(&[]).0, a);
+        assert_eq!(a_quien(&["otro@x.example", "ventas@y.example"]).1, "ventas");
         b.elegir(id);
+        assert_eq!(b.panel.get_para(), "ventas@y.example");
         b.responder();
         assert_eq!(b.panel.get_vista(), 1, "todavia no llego entero");
         b.llego_entero(
             id,
             Cuerpo {
                 texto: "Hola".into(),
-                destinos: "Marina <Ventas@y.example>, otro@x.example".into(),
                 responder_a: "respuestas@w.example".into(),
                 mensaje: "<1@w>".into(),
                 ..Default::default()
@@ -2062,6 +2129,7 @@ mod tests {
         let p = &b.panel;
         assert_eq!(p.get_w_desde(), "a@x.example ventas@y.example");
         assert_eq!(p.get_w_para(), "respuestas@w.example");
+        assert_eq!(p.get_w_desde_nombre(), "ventas@y.example");
         // Con Escape no se pierde
         p.set_w_texto("Va".into());
         b.escapar();
@@ -2131,6 +2199,19 @@ mod tests {
                 let ya = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
                 b.sumar_tanda(una, false, tanda(ya.as_secs() as i64 / 60, 50, true));
             }
+            if ["leer", "escribir"].contains(&n) {
+                let r = |c: &str| Remitente {
+                    correo: c.into(),
+                    ..Default::default()
+                };
+                let alias = ["ventas@quiroga.example", "hola@estudio.example"];
+                let mut c = b.casillas.borrow_mut();
+                c[0].remitentes = [una].iter().chain(&alias).map(|c| r(c)).collect();
+                c.push(casilla("taller@x.example".into(), true));
+                for (i, m) in b.mails.borrow_mut().iter_mut().enumerate() {
+                    m.destinos = vec![[alias[0], una, alias[1]][i % 3].into()];
+                }
+            }
             a_la_vista(&b, -30000);
             if n == "leer" {
                 b.elegir(3);
@@ -2154,6 +2235,7 @@ mod tests {
             if n == "escribir" {
                 b.ver_cuenta(una);
                 b.nuevo();
+                b.panel.invoke_abrir_desde();
             }
             if n == "archivar" {
                 b.elegir(3);

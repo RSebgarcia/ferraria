@@ -65,6 +65,8 @@ pub struct Llegado {
     pub de: String,
     pub correo: String,
     pub asunto: String,
+    /// Las direcciones a las que se lo mandaron, en minuscula
+    pub destinos: Vec<String>,
     pub resumen: String,
     /// En ms desde 1970
     pub cuando: i64,
@@ -85,8 +87,6 @@ pub struct Cuerpo {
     pub texto: String,
     pub con_fotos: bool,
     pub adjuntos: Vec<String>,
-    /// A quienes les llego, tal cual
-    pub destinos: String,
     /// Donde pide que le contesten, si no es de donde lo mando
     pub responder_a: String,
     /// Con que se arma la conversacion al contestar
@@ -374,7 +374,7 @@ impl Correo {
                     while let Some(c) = claves.get(va.fetch_add(1, Ordering::Relaxed)) {
                         let r = self.pedir(
                             correo,
-                            &format!("messages/{c}?format=metadata&metadataHeaders=From&metadataHeaders=Subject"),
+                            &format!("messages/{c}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=To&metadataHeaders=Cc"),
                         );
                         let mal = r.as_ref().is_err_and(|f| *f != Fallo::Otro(404));
                         cerrojo(&hechos).push(r);
@@ -711,6 +711,11 @@ fn llegado(v: &Value) -> Option<Llegado> {
         } else {
             asunto.into()
         },
+        destinos: direcciones(&format!(
+            "{},{}",
+            encabezado(&v["payload"], "To"),
+            encabezado(&v["payload"], "Cc")
+        )),
         resumen: entidades(v["snippet"].as_str().unwrap_or_default()),
         cuando: v["internalDate"].as_str()?.parse().ok()?,
         nueva: marca("UNREAD"),
@@ -732,12 +737,24 @@ fn remitente(t: &str) -> (String, String) {
     }
 }
 
+/// Todas las direcciones de un "To", sin los nombres ni repetidas.
+fn direcciones(t: &str) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for d in t.split(|c: char| c.is_whitespace() || "<>,;\"'()".contains(c)) {
+        let d = d.to_lowercase();
+        let entera = (d.split_once('@')).is_some_and(|(a, b)| !a.is_empty() && !b.is_empty());
+        if entera && !v.contains(&d) {
+            v.push(d);
+        }
+    }
+    v
+}
+
 fn cuerpo(p: &Value) -> Cuerpo {
     let mut partes = (String::new(), String::new());
     let mut c = Cuerpo::default();
     recorrer(p, &mut partes, &mut c.adjuntos, 0);
     let (plano, html) = partes;
-    c.destinos = format!("{}, {}", encabezado(p, "To"), encabezado(p, "Cc"));
     c.responder_a = remitente(encabezado(p, "Reply-To")).1;
     c.mensaje = encabezado(p, "Message-ID").into();
     c.referencias = encabezado(p, "References").into();
@@ -1043,6 +1060,8 @@ mod tests {
             "snippet": "Don&#39;t miss it", "internalDate": "1766420000000",
             "payload": { "headers": [
                 { "name": "from", "value": "\"Ferreyra, Lucía\" <lucia@ferreyra.example>" },
+                { "name": "To", "value": "\"Yo, el\" <Ventas@y.example>, a@b.example" },
+                { "name": "Cc", "value": "undisclosed-recipients:;, A@b.example" },
                 { "name": "Subject", "value": "Hola" } ] }
         }))
         .unwrap();
@@ -1051,6 +1070,7 @@ mod tests {
             ("Ferreyra, Lucía", "lucia@ferreyra.example")
         );
         assert_eq!(m.resumen, "Don't miss it");
+        assert_eq!(m.destinos, ["ventas@y.example", "a@b.example"]);
         assert!(m.nueva && m.en_bandeja);
         assert_eq!(remitente("a@b.example").0, "a@b.example");
         assert_eq!(remitente("<a@b.example>").0, "a@b.example");

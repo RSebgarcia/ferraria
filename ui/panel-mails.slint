@@ -12,6 +12,8 @@ export struct CuentaMail {
     nuevas: int,
     // Pide entrar de nuevo
     afuera: bool,
+    // Al escribir: la cuenta de la que es un alias
+    detalle: string,
 }
 
 export struct FilaMail {
@@ -167,6 +169,8 @@ component Fila inherits Rectangle {
             x: parent.width - self.width - 12px;
             y: 30px;
             height: 20px;
+            width: min(self.preferred-width, 116px);
+            overflow: elide;
             text: datos.cuenta;
             font-size: 12.5px;
             color: suave;
@@ -322,6 +326,8 @@ export component PanelMails inherits Window {
 
     in property <[CuentaMail]> desde;
     in property <string> w-desde;
+    in property <string> w-desde-nombre;
+    property <bool> eligiendo;
     in-out property <string> w-para;
     in-out property <string> w-asunto;
     in-out property <string> w-texto;
@@ -420,11 +426,17 @@ export component PanelMails inherits Window {
     public function enfocar() {
         entrada.focus();
     }
+    // Muestra las direcciones para elegir
+    public function abrir-desde() {
+        root.eligiendo = true;
+    }
     public function enfocar-para() {
+        root.eligiendo = false;
         c-para.enfocar();
     }
     // Al responder, el cursor va arriba de lo citado
     public function enfocar-texto() {
+        root.eligiendo = false;
         c-texto.focus();
         c-texto.set-selection-offsets(0, 0);
         hoja.content-y = 0px;
@@ -471,7 +483,9 @@ export component PanelMails inherits Window {
         // Lo que no uso el campo que tiene el cursor
         key-pressed(e) => {
             if (e.text == Key.Escape) {
-                if (!e.repeat) {
+                if (root.eligiendo) {
+                    root.eligiendo = false;
+                } else if (!e.repeat) {
                     root.escapar();
                 }
                 return accept;
@@ -895,16 +909,35 @@ export component PanelMails inherits Window {
                             font-size: 13.5px;
                             color: TintaMini.texto-suave;
                         }
-                        HorizontalLayout {
-                            x: 64px;
-                            y: 18px;
-                            height: 30px;
-                            spacing: 6px;
-                            alignment: start;
-                            for c in root.desde: Pildora {
-                                texto: c.nombre;
-                                prendido: root.w-desde == c.id;
-                                clic => { root.elegir-desde(c.id); }
+                        Rectangle {
+                            x: 54px;
+                            y: 16px;
+                            width: min(sale.preferred-width + 48px, parent.width - 54px);
+                            height: 34px;
+                            border-radius: 12px;
+                            background: root.eligiendo || abre-desde.has-hover ? TintaMini.contenedor-alto : transparent;
+                            accessible-role: button;
+                            accessible-label: "From " + root.w-desde-nombre;
+                            accessible-action-default => { root.eligiendo = !root.eligiendo; }
+                            sale := Text {
+                                x: 10px;
+                                width: parent.width - 44px;
+                                text: root.w-desde-nombre;
+                                font-size: 15px;
+                                color: TintaMini.texto;
+                                overflow: elide;
+                            }
+                            if root.desde.length > 1: Simbolo {
+                                x: parent.width - 30px;
+                                width: 22px;
+                                text: "\u{e5cf}";
+                                font-size: 20px;
+                                color: TintaMini.texto-suave;
+                            }
+                            abre-desde := TouchArea {
+                                enabled: root.desde.length > 1;
+                                mouse-cursor: pointer;
+                                clicked => { root.eligiendo = !root.eligiendo; }
                             }
                         }
                         c-para := Renglon {
@@ -994,6 +1027,62 @@ export component PanelMails inherits Window {
                             icono: "\u{e872}";
                             texto: "Discard";
                             clic => { root.descartar(); }
+                        }
+                        // Las direcciones, encima de lo demas; un clic afuera la cierra
+                        if root.eligiendo: TouchArea {
+                            clicked => { root.eligiendo = false; }
+                        }
+                        if root.eligiendo: Rectangle {
+                            x: 54px;
+                            y: 54px;
+                            width: min(460px, parent.width - 54px);
+                            height: min(root.desde.length * 40px + 12px, parent.height - self.y - 70px);
+                            border-radius: 18px;
+                            background: TintaMini.contenedor-alto;
+                            drop-shadow-blur: 18px;
+                            drop-shadow-offset-y: 6px;
+                            drop-shadow-color: TintaMini.superficie.transparentize(0.3);
+                            Flickable {
+                                x: 6px;
+                                y: 6px;
+                                width: parent.width - 12px;
+                                height: parent.height - 12px;
+                                interactive: false;
+                                content-width: self.width;
+                                content-height: root.desde.length * 40px;
+                                for c[i] in root.desde: Rectangle {
+                                    x: 0px;
+                                    y: i * 40px;
+                                    height: 40px;
+                                    border-radius: 12px;
+                                    property <bool> esta: root.w-desde == c.id;
+                                    background: esta ? TintaMini.realce : encima.has-hover ? TintaMini.contenedor : transparent;
+                                    accessible-role: list-item;
+                                    accessible-label: c.nombre;
+                                    Linea {
+                                        x: 12px;
+                                        width: parent.width - 24px - (c.detalle != "" ? de-quien.width + 12px : 0px);
+                                        text: c.nombre;
+                                        font-size: 14px;
+                                        color: esta ? TintaMini.sobre-realce : TintaMini.texto;
+                                    }
+                                    de-quien := Text {
+                                        x: parent.width - self.width - 12px;
+                                        width: min(self.preferred-width, 170px);
+                                        text: c.detalle;
+                                        font-size: 12.5px;
+                                        color: esta ? TintaMini.sobre-realce : TintaMini.texto-suave;
+                                        overflow: elide;
+                                    }
+                                    encima := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.elegir-desde(c.id);
+                                            root.eligiendo = false;
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
