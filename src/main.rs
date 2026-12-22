@@ -68,6 +68,7 @@ mod tecla_win;
 mod teclado;
 mod tema;
 mod ui_agenda;
+mod ui_agenda_avisos;
 mod ui_agenda_completa;
 mod ui_ajustes;
 mod ui_arrastre;
@@ -757,6 +758,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     // Su Inicio en el segundo monitor y la agenda entera
     let (widgets, cabecera) = ui_inicio::armar(&mons, &cfg.medidas)?;
     let completa = ui_agenda_completa::armar(&mons, &cfg)?;
+    let carteles_agenda = ui_agenda_avisos::armar(&mons, &cfg.medidas)?;
     // Los archivos de los discos, para el lanzador (CAE-81)
     archivos::arrancar();
     let (de_atajos, con_glaze) = (glaze.clone(), cfg.glazewm.abrir);
@@ -827,6 +829,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     ui_ayuda::conectar(&widgets);
     ui_ayuda::conectar(&cabecera);
     ui_ayuda::conectar(&completa);
+    ui_ayuda::conectar(&carteles_agenda);
 
     // El tamano de cada ventana (CAE-92)
     let mut trajes: Vec<Box<dyn Fn()>> = Vec::new();
@@ -857,6 +860,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     traje(t, widgets.clone(), g, false);
     traje(t, cabecera.clone(), g, false);
     traje(t, completa.clone(), g, false);
+    traje(t, carteles_agenda.clone(), g, false);
 
     // Colores Material You (CAE-49): un hilo mira cada 3 s si cambio el fondo o el tema y, si
     // cambio, calcula la paleta nueva y la aplica a todas las ventanas.
@@ -874,7 +878,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         let cambio = cambio.clone();
         let (agenda, mails, correo) = (agenda.clone(), mails.clone(), correo.clone());
         let (widgets, completa) = (widgets.clone(), completa.clone());
-        let cabecera = cabecera.clone();
+        let (cabecera, carteles_agenda) = (cabecera.clone(), carteles_agenda.clone());
         std::thread::spawn(move || {
             let mut vista = None;
             let mut de_aeri = None;
@@ -912,7 +916,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                     let ventana = ventana.clone();
                     let (agenda, mails, correo) = (agenda.clone(), mails.clone(), correo.clone());
                     let (widgets, completa) = (widgets.clone(), completa.clone());
-                    let cabecera = cabecera.clone();
+                    let (cabecera, carteles_agenda) = (cabecera.clone(), carteles_agenda.clone());
                     let (marcos, barras, paneles, globos, listas) = (
                         marcos.clone(),
                         barras.clone(),
@@ -962,7 +966,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                         let (agenda, mails, correo) =
                             (agenda.upgrade(), mails.upgrade(), correo.upgrade());
                         let (widgets, completa) = (widgets.upgrade(), completa.upgrade());
-                        let cabecera = cabecera.upgrade();
+                        let (cabecera, carteles_agenda) =
+                            (cabecera.upgrade(), carteles_agenda.upgrade());
                         let tintas = (minis.iter().map(|m| m.global::<TintaMini>()))
                             .chain(flota.iter().map(|v| v.global::<TintaMini>()))
                             .chain(isla.iter().map(|v| v.global::<TintaMini>()))
@@ -981,6 +986,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                             .chain(widgets.iter().map(|v| v.global::<TintaMini>()))
                             .chain(cabecera.iter().map(|v| v.global::<TintaMini>()))
                             .chain(completa.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(carteles_agenda.iter().map(|v| v.global::<TintaMini>()))
                             .chain(relojes.iter().map(|v| v.global::<TintaMini>()))
                             .chain(inactivas.iter().map(|v| v.global::<TintaMini>()));
                         for t in tintas {
@@ -1072,6 +1078,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         monitores::ubicar(ui_inicio::ARRIBA, Capa::Escritorio);
         monitores::ubicar(ui_agenda_completa::TITULO, Capa::Comun);
         monitores::mostrar(ui_agenda_completa::TITULO, false);
+        monitores::ubicar(ui_agenda_avisos::TITULO, Capa::Arriba);
+        monitores::mostrar(ui_agenda_avisos::TITULO, false);
         monitores::mostrar(ui_ajustes::TITULO, false);
         ui_ajustes::al_arrancar(pagina);
         monitores::ubicar(ui_avisos::ISLA, Capa::Arriba);
