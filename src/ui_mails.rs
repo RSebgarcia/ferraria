@@ -1,20 +1,20 @@
 //! /mail (CAE-150): el lanzador se agranda y queda una bandeja para leer y escribir (ui/panel-mails.slint).
 //!
-//! Con cuentas de Gmail (CAE-152, `correo`) por ahora se lee y nada mas. Aparece solo si esta PC tiene el registro de
-//! Google. Con `FERRARIA_MAILS=1`, los mails son inventados y tambien se escribe: es la prueba de como va a quedar.
+//! Con cuentas de Gmail (CAE-152 y CAE-154, `correo`): leer, archivar, borrar, contestar y escribir. Aparece solo si
+//! esta PC tiene el registro de Google. Con `FERRARIA_MAILS=1`, los mails son inventados y no sale nada.
 
 use crate::ajustes;
 use crate::config::{Config, Medidas};
-use crate::correo::{self, Correo, Cuerpo, Fallo, Llegado, Tanda};
+use crate::correo::{self, Carta, Correo, Cuerpo, Fallo, Llegado, Remitente, Tanda};
 use crate::lanzador::normal;
 use crate::lugares::Panel;
 use crate::monitores::{self, Monitor};
-use crate::{ui_lanzador, ventanas, CuentaMail, FilaMail, PanelMails};
+use crate::{ui_avisos, ui_lanzador, ventanas, CuentaMail, FilaMail, PanelMails};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows_sys::Win32::Foundation::{FILETIME, HWND, SYSTEMTIME};
 use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
@@ -40,6 +40,8 @@ const REFRESCO: Duration = Duration::from_secs(120);
 /// Lo que espera despues de la ultima tecla para buscar en Gmail, y para traer el mail elegido con las flechas.
 const PAUSA: Duration = Duration::from_millis(350);
 const PAUSA_LEER: Duration = Duration::from_millis(120);
+/// Lo que hay que mirar un mail para que quede leido: pasando de largo con las flechas, no.
+const PAUSA_LEIDO: Duration = Duration::from_millis(700);
 
 #[derive(Default)]
 struct Mail {
@@ -64,7 +66,62 @@ struct Mail {
     con_diseno: bool,
     adjuntos: Vec<String>,
     texto: String,
+    /// En la papelera: no se ve mas
+    borrado: bool,
+    /// Lo que hace falta para contestarlo (ver `correo::Cuerpo`)
+    destinos: String,
+    responder_a: String,
+    mensaje: String,
+    referencias: String,
 }
+
+/// Lo que se le puede cambiar a un mail.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Estado {
+    nueva: bool,
+    en_bandeja: bool,
+    borrado: bool,
+}
+
+impl Estado {
+    /// Si esta entre los sin leer que cuenta Gmail
+    fn cuenta(self) -> i32 {
+        (self.nueva && self.en_bandeja && !self.borrado) as i32
+    }
+}
+
+impl Mail {
+    fn estado(&self) -> Estado {
+        Estado {
+            nueva: self.nueva,
+            en_bandeja: self.en_bandeja,
+            borrado: self.borrado,
+        }
+    }
+}
+
+/// Lo que se hace con el mail abierto.
+#[derive(Clone, Copy, PartialEq)]
+enum Que {
+    Archivar,
+    Borrar,
+    SinLeer,
+}
+
+/// Lo que hace el boton del aviso de abajo.
+enum Pregunta {
+    /// No mandar lo que esta por salir
+    Envio,
+    /// Volver los mails a como estaban
+    Cambio(Vec<(i32, Estado)>),
+    Soltar(String),
+    Entrar(String),
+    TodoLeido(Vec<String>),
+    /// Abrir el que no salio
+    Abrir,
+}
+
+type Trabajo = Box<dyn FnOnce(&Correo) + Send>;
 
 /// Una cuenta de la columna.
 #[derive(Default)]
@@ -76,6 +133,13 @@ struct Casilla {
     nuevas: Option<i32>,
     /// Pide entrar de nuevo
     afuera: bool,
+    /// Se puede cambiar y mandar. false = entro cuando solo se leia (CAE-152)
+    maneja: bool,
+    /// Las direcciones desde las que manda. Vacio = todavia no se sabe: la suya
+    remitentes: Vec<Remitente>,
+    /// Los cambios que se hicieron aca y los que Gmail todavia no contesto: lo que se trajo en el medio es viejo
+    cambios: u32,
+    en_curso: u32,
     trayendo: bool,
     /// Cuando se trajo por ultima vez
     traida: Option<Instant>,
@@ -92,6 +156,8 @@ struct Borrador {
     para: String,
     asunto: String,
     texto: String,
+    /// El mail al que contesta; 0 = uno nuevo
+    responde: i32,
 }
 
 const CUENTAS: [(&str, &str, &str); 4] = [
@@ -120,6 +186,14 @@ fn direccion(t: &str) -> bool {
     })
 }
 
+/// Una o varias, separadas por comas. None = alguna esta mal.
+fn direcciones(t: &str) -> Option<String> {
+    let v: Vec<_> = (t.split([',', ';']).map(str::trim))
+        .filter(|d| !d.is_empty())
+        .collect();
+    (!v.is_empty() && v.iter().all(|d| direccion(d))).then(|| v.join(", "))
+}
+
 fn respuesta(m: &Mail) -> Borrador {
     let asunto = if normal(&m.asunto).starts_with("re:") {
         m.asunto.clone()
@@ -129,9 +203,14 @@ fn respuesta(m: &Mail) -> Borrador {
     let citado: Vec<_> = m.texto.lines().map(|l| format!("> {l}")).collect();
     Borrador {
         desde: m.cuenta.clone(),
-        para: m.correo.clone(),
+        para: if m.responder_a.is_empty() {
+            m.correo.clone()
+        } else {
+            m.responder_a.clone()
+        },
         asunto,
         texto: format!("\n\n{} wrote:\n{}", m.de, citado.join("\n")),
+        responde: m.id,
     }
 }
 
@@ -141,31 +220,40 @@ struct Bandeja {
     /// None = de prueba
     correo: Option<Arc<Correo>>,
     casillas: RefCell<Vec<Casilla>>,
-    /// Los que se leyeron aca: en Gmail siguen sin leer, porque no hay permiso para cambiarlo
+    /// Por donde salen los cambios, de a uno: deshacer no le puede ganar a lo que deshace
+    obrero: Option<mpsc::Sender<Trabajo>>,
+    /// Los que se leyeron aca en una cuenta que solo se lee: en Gmail siguen sin leer
     leidos: RefCell<HashSet<String>>,
     /// Lo que encontro Gmail con lo escrito, cuantas respuestas faltan y el numero de la busqueda
     hallados: RefCell<HashSet<String>>,
     buscando: Cell<u32>,
     busqueda: Cell<u32>,
     entrando: Cell<bool>,
-    /// La cuenta que se pregunto si desconectar
-    por_soltar: RefCell<Option<String>>,
+    /// Lo que hace el boton del aviso
+    pregunta: RefCell<Option<Pregunta>>,
     /// Donde se abrio, para volver ahi despues de entrar
     donde: Cell<Option<(Monitor, f32)>>,
     pausa: slint::Timer,
     pausa_leer: slint::Timer,
+    pausa_leido: slint::Timer,
     refresco: slint::Timer,
     mails: RefCell<Vec<Mail>>,
     /// Los que se ven, en orden: el id, donde empieza y lo que mide
     vistos: RefCell<Vec<(i32, f32, f32)>>,
     cuenta: RefCell<String>,
     elegido: Cell<i32>,
+    /// Donde estaba el que se acaba de sacar: las flechas siguen desde ahi
+    cerca: Cell<usize>,
     /// Un mail nuevo a medio escribir: vuelve con "Write"
     borrador: RefCell<Option<Borrador>>,
-    /// Es una respuesta: al salir no pisa ese borrador
-    responde: Cell<bool>,
-    /// Lo que esta por salir
+    /// Las respuestas a medio escribir, por mail: vuelven con "Reply"
+    respuestas: RefCell<HashMap<i32, Borrador>>,
+    /// A cual contesta lo que se esta escribiendo; 0 = es uno nuevo
+    responde: Cell<i32>,
+    /// Lo que esta por salir, y lo que no salio
     mandando: RefCell<Option<Borrador>>,
+    sin_salir: RefCell<Vec<Borrador>>,
+    salida: slint::Timer,
     /// La ultima ventana que tuvo el teclado antes que esta
     antes: Cell<isize>,
     cierre: slint::Timer,
@@ -223,6 +311,7 @@ impl Bandeja {
         self.antes.set(antes);
         *self.cuenta.borrow_mut() = TODAS.into();
         self.elegido.set(0);
+        self.cerca.set(0);
         p.set_vista(0);
         p.set_aviso("".into());
         p.invoke_poner(escrito.into());
@@ -303,8 +392,9 @@ impl Bandeja {
         let (mails, cuenta) = (self.mails.borrow(), self.cuenta.borrow());
         let casillas = self.casillas.borrow();
         let nuevas = |c: &Casilla| {
-            let las = || (mails.iter()).filter(|m| m.nueva && c.id == m.cuenta);
-            c.nuevas.unwrap_or_else(|| las().count() as i32)
+            let las = || (mails.iter()).filter(|m| c.id == m.cuenta);
+            c.nuevas
+                .unwrap_or_else(|| las().map(|m| m.estado().cuenta()).sum())
         };
         let todas = CuentaMail {
             id: TODAS.into(),
@@ -339,7 +429,7 @@ impl Bandeja {
         let hasta = (casillas.iter().filter(visible).map(|c| c.hasta)).max();
         let hallados = self.hallados.borrow();
         let va = |m: &Mail| {
-            if *cuenta != TODAS && *cuenta != m.cuenta {
+            if m.borrado || (*cuenta != TODAS && *cuenta != m.cuenta) {
                 return false;
             }
             if palabras.is_empty() {
@@ -401,19 +491,10 @@ impl Bandeja {
     fn elegir(self: &Rc<Self>, id: i32) {
         self.guardar_borrador();
         {
-            let mut mails = self.mails.borrow_mut();
-            let Some(m) = mails.iter_mut().find(|m| m.id == id) else {
+            let mails = self.mails.borrow();
+            let Some(m) = mails.iter().find(|m| m.id == id) else {
                 return;
             };
-            if std::mem::take(&mut m.nueva) && self.correo.is_some() {
-                self.leidos.borrow_mut().insert(m.clave.clone());
-                let mut c = self.casillas.borrow_mut();
-                if let Some(n) =
-                    (c.iter_mut().find(|c| c.id == m.cuenta)).and_then(|c| c.nuevas.as_mut())
-                {
-                    *n = (*n - 1).max(0);
-                }
-            }
             let p = &self.panel;
             p.set_de(m.de.as_str().into());
             p.set_inicial(m.de.chars().take(1).collect::<String>().into());
@@ -436,8 +517,19 @@ impl Bandeja {
             p.invoke_lectura_arriba();
         }
         self.elegido.set(id);
+        if self.correo.is_none() {
+            self.leido(id);
+        }
         self.pintar();
         self.traer_entero(id);
+        let yo = self.clone();
+        let una = slint::TimerMode::SingleShot;
+        self.pausa_leido.start(una, PAUSA_LEIDO, move || {
+            if yo.elegido.get() == id && yo.panel.get_abierto() {
+                yo.leido(id);
+                yo.pintar();
+            }
+        });
     }
 
     fn nombre(&self, cuenta: &str) -> String {
@@ -454,7 +546,7 @@ impl Bandeja {
             }
             let i = match v.iter().position(|f| f.0 == self.elegido.get()) {
                 Some(i) => (i as i32 + d).clamp(0, ultimo),
-                None => 0,
+                None => (self.cerca.get() as i32 - (d < 0) as i32).clamp(0, ultimo),
             };
             v[i as usize]
         };
@@ -466,11 +558,7 @@ impl Bandeja {
     fn enter(self: &Rc<Self>) {
         let id = self.elegido.get();
         if self.panel.get_vista() == 1 && self.vistos.borrow().iter().any(|f| f.0 == id) {
-            if self.correo.is_some() {
-                self.al_navegador();
-            } else {
-                self.responder();
-            }
+            self.responder();
         } else if self.panel.get_estado() == 1 {
             self.entrar("");
         } else {
@@ -489,20 +577,58 @@ impl Bandeja {
     }
 
     fn ver_cuenta(&self, id: &str) {
+        self.cerca.set(0);
         *self.cuenta.borrow_mut() = id.into();
         self.pintar();
         self.panel.invoke_lista_arriba();
         self.panel.invoke_enfocar();
     }
 
+    /// Desde donde se puede mandar: con que se guarda y como se ve. En Gmail, "la cuenta la-direccion".
+    fn remitentes(&self) -> Vec<(String, String)> {
+        let casillas = self.casillas.borrow();
+        if self.correo.is_none() {
+            let una = |c: &Casilla| (c.id.clone(), c.nombre.clone());
+            return casillas.iter().map(una).collect();
+        }
+        let mut v = Vec::new();
+        for c in casillas.iter().filter(|c| c.maneja && !c.afuera) {
+            if c.remitentes.is_empty() {
+                v.push((format!("{0} {0}", c.id), c.nombre.clone()));
+            }
+            for r in &c.remitentes {
+                let corto = r.correo.split('@').next().unwrap_or_default();
+                v.push((format!("{} {}", c.id, r.correo), corto.into()));
+            }
+        }
+        // Dos que se llaman igual en distinto lugar: la direccion entera
+        let nombres: Vec<_> = v.iter().map(|r| r.1.clone()).collect();
+        for r in &mut v {
+            if nombres.iter().filter(|n| **n == r.1).count() > 1 {
+                r.1 = r.0.split(' ').nth(1).unwrap_or(&r.1).into();
+            }
+        }
+        v
+    }
+
+    fn maneja(&self, cuenta: &str) -> bool {
+        let c = self.casillas.borrow();
+        self.correo.is_none() || c.iter().any(|c| c.id == cuenta && c.maneja && !c.afuera)
+    }
+
+    fn pedir_permiso(self: &Rc<Self>, cuenta: &str) {
+        let t = format!("Sign in again to manage {}", self.nombre(cuenta));
+        self.preguntar(&t, "Sign in", Pregunta::Entrar(cuenta.into()));
+    }
+
     fn abrir_hoja(&self, b: &Borrador) {
         let p = &self.panel;
+        let desde = self.remitentes().into_iter();
         p.set_desde(modelo(
-            CUENTAS
-                .iter()
-                .map(|(id, nombre, _)| CuentaMail {
-                    id: (*id).into(),
-                    nombre: (*nombre).into(),
+            desde
+                .map(|(id, nombre)| CuentaMail {
+                    id: id.into(),
+                    nombre: nombre.into(),
                     ..Default::default()
                 })
                 .collect(),
@@ -512,7 +638,13 @@ impl Bandeja {
         p.set_w_asunto(b.asunto.as_str().into());
         p.set_w_texto(b.texto.as_str().into());
         p.set_w_error("".into());
+        self.responde.set(b.responde);
         p.set_vista(2);
+        if b.responde == 0 {
+            p.invoke_enfocar_para();
+        } else {
+            p.invoke_enfocar_texto();
+        }
     }
 
     fn en_la_hoja(&self) -> Borrador {
@@ -522,51 +654,90 @@ impl Bandeja {
             para: p.get_w_para().into(),
             asunto: p.get_w_asunto().into(),
             texto: p.get_w_texto().into(),
+            responde: self.responde.get(),
         }
     }
 
-    fn nuevo(&self) {
-        if self.panel.get_vista() == 2 && !self.responde.get() {
+    fn nuevo(self: &Rc<Self>) {
+        if self.panel.get_vista() == 2 && self.responde.get() == 0 {
             return self.panel.invoke_enfocar_para();
         }
-        let b = self.borrador.borrow().clone().unwrap_or_else(|| {
-            let c = self.cuenta.borrow();
-            let desde = if *c == TODAS {
-                CUENTAS[0].0
-            } else {
-                c.as_str()
-            };
-            Borrador {
-                desde: desde.into(),
-                ..Default::default()
+        let las = self.remitentes();
+        let cuenta = self.cuenta.borrow().clone();
+        let suya =
+            |r: &&(String, String)| cuenta == TODAS || r.0.split(' ').next() == Some(&cuenta);
+        let Some(desde) = las.iter().find(suya).map(|r| r.0.clone()) else {
+            // Ninguna de las que se ven puede mandar
+            let c = self.a_mano();
+            if let Some(c) = c.first() {
+                self.pedir_permiso(c);
             }
-        });
-        self.responde.set(false);
-        self.abrir_hoja(&b);
-        self.panel.invoke_enfocar_para();
+            return;
+        };
+        self.guardar_borrador();
+        let b = self.borrador.borrow().clone();
+        self.abrir_hoja(&b.unwrap_or_else(|| Borrador {
+            desde,
+            ..Default::default()
+        }));
     }
 
-    fn responder(&self) {
+    fn responder(self: &Rc<Self>) {
         let id = self.elegido.get();
-        let b = self
-            .mails
-            .borrow()
-            .iter()
-            .find(|m| m.id == id)
-            .map(respuesta);
-        if let Some(b) = b {
-            self.responde.set(true);
-            self.abrir_hoja(&b);
-            self.panel.invoke_enfocar_texto();
+        let guardada = self.respuestas.borrow().get(&id).cloned();
+        let mails = self.mails.borrow();
+        let Some(m) = mails.iter().find(|m| m.id == id) else {
+            return;
+        };
+        if !self.maneja(&m.cuenta) {
+            let c = m.cuenta.clone();
+            drop(mails);
+            return self.pedir_permiso(&c);
         }
+        if !m.entero {
+            return self.decir("Still loading this mail", Duration::from_secs(3));
+        }
+        let b = guardada.unwrap_or_else(|| {
+            let mut b = respuesta(m);
+            if self.correo.is_some() {
+                // Desde la direccion a la que le escribieron; si no se sabe, la que usa siempre esa cuenta
+                let a = m.destinos.to_lowercase();
+                let las = self.remitentes();
+                let suyas =
+                    || (las.iter()).filter_map(|r| r.0.split_once(' ').filter(|r| r.0 == m.cuenta));
+                let cual = suyas().find(|r| {
+                    a.split(|c: char| c.is_whitespace() || "<>,;\"".contains(c))
+                        .any(|d| d == r.1.to_lowercase())
+                });
+                let cual = cual.or_else(|| suyas().next());
+                b.desde = cual.map_or_else(String::new, |r| format!("{} {}", r.0, r.1));
+            }
+            b
+        });
+        drop(mails);
+        self.abrir_hoja(&b);
     }
 
-    /// Si se estaba escribiendo uno nuevo, queda para despues.
+    /// Lo que se estaba escribiendo queda para despues.
     fn guardar_borrador(&self) {
-        if self.panel.get_vista() == 2 && !self.responde.get() {
-            let b = self.en_la_hoja();
-            let algo = [&b.para, &b.asunto, &b.texto].iter().any(|t| !t.is_empty());
-            *self.borrador.borrow_mut() = algo.then_some(b);
+        if self.panel.get_vista() != 2 {
+            return;
+        }
+        let b = self.en_la_hoja();
+        if b.responde != 0 {
+            self.respuestas.borrow_mut().insert(b.responde, b);
+            return;
+        }
+        let algo = [&b.para, &b.asunto, &b.texto].iter().any(|t| !t.is_empty());
+        *self.borrador.borrow_mut() = algo.then_some(b);
+    }
+
+    fn olvidar_borrador(&self) {
+        match self.responde.get() {
+            0 => *self.borrador.borrow_mut() = None,
+            id => {
+                self.respuestas.borrow_mut().remove(&id);
+            }
         }
     }
 
@@ -587,69 +758,392 @@ impl Bandeja {
     }
 
     fn enviar(self: &Rc<Self>) {
-        let b = self.en_la_hoja();
-        if !direccion(&b.para) {
+        let mut b = self.en_la_hoja();
+        let Some(para) = direcciones(&b.para) else {
             self.panel.set_w_error("Check the address".into());
             return self.panel.invoke_enfocar_para();
-        }
-        let cual = CUENTAS.iter().find(|c| c.0 == b.desde);
-        let texto = format!("Sending from {}", cual.map_or("", |c| c.1));
+        };
+        b.para = para;
+        let las = self.remitentes();
+        let Some(desde) = las.iter().find(|r| r.0 == b.desde).map(|r| &r.1) else {
+            // Se desconecto mientras se escribia
+            return self.decir("Choose who sends it", Duration::from_secs(4));
+        };
+        let texto = format!("Sending from {desde}");
+        // Si habia otro esperando, ese ya no se deshace
+        self.despachar();
         *self.mandando.borrow_mut() = Some(b);
-        if !self.responde.get() {
-            *self.borrador.borrow_mut() = None;
-        }
+        self.olvidar_borrador();
         self.volver();
-        // De prueba no sale nada
-        self.decir(&texto, true, ESPERA);
+        self.preguntar(&texto, "Undo", Pregunta::Envio);
+        // ponytail: si Ferraria se cierra en estos segundos, no sale. Para cubrirlo, un borrador en Gmail
+        let yo = self.clone();
+        let una = slint::TimerMode::SingleShot;
+        self.salida.start(una, ESPERA, move || yo.despachar());
     }
 
+    /// Lo que estaba esperando sale ahora.
+    fn despachar(self: &Rc<Self>) {
+        self.salida.stop();
+        let Some(b) = self.mandando.borrow_mut().take() else {
+            return;
+        };
+        // De prueba no sale nada
+        let Some((cuenta, carta)) = self.carta(&b) else {
+            return;
+        };
+        let a = cuenta.clone();
+        self.aparte(
+            move |c| c.mandar(&cuenta, &carta),
+            move |yo, r| yo.salio(&a, b, r),
+        );
+    }
+
+    /// De que cuenta sale y como. None en la prueba.
+    fn carta(&self, b: &Borrador) -> Option<(String, Carta)> {
+        self.correo.as_ref()?;
+        let (cuenta, correo) = b.desde.split_once(' ')?;
+        let casillas = self.casillas.borrow();
+        let de = (casillas.iter().find(|c| c.id == cuenta))
+            .and_then(|c| c.remitentes.iter().find(|r| r.correo == correo));
+        let mut c = Carta {
+            de: de.cloned().unwrap_or_else(|| Remitente {
+                correo: correo.into(),
+                ..Default::default()
+            }),
+            para: b.para.clone(),
+            asunto: b.asunto.clone(),
+            texto: b.texto.clone(),
+            ..Default::default()
+        };
+        if let Some(m) = self.mails.borrow().iter().find(|m| m.id == b.responde) {
+            c.mensaje = m.mensaje.clone();
+            c.referencias = m.referencias.clone();
+            // La conversacion es de la cuenta que lo recibio
+            if m.cuenta == cuenta {
+                c.hilo = m.hilo.clone();
+            }
+        }
+        Some((cuenta.into(), c))
+    }
+
+    fn salio(self: &Rc<Self>, cuenta: &str, b: Borrador, r: Result<(), Fallo>) {
+        let f = match r {
+            Ok(()) => {
+                if self.panel.get_abierto() {
+                    self.decir("Sent", Duration::from_secs(3));
+                }
+                return;
+            }
+            Err(f) => f,
+        };
+        let t = match f {
+            // Pudo haber llegado y cortarse la respuesta: que mire antes de mandarlo dos veces
+            Fallo::SinRed => "No connection. Check Sent before trying again".to_string(),
+            Fallo::Otro(n) => format!("Gmail did not send the mail ({n})"),
+            Fallo::Apurado => "Gmail did not send it: too many requests".into(),
+            _ => "Not sent: sign in again first".into(),
+        };
+        self.anotar_afuera(cuenta, f);
+        self.sin_salir.borrow_mut().push(b);
+        if self.panel.get_abierto() {
+            self.pintar();
+            self.preguntar(&t, "Open", Pregunta::Abrir);
+        } else {
+            ui_avisos::avisar(
+                "\u{e158}",
+                "Your mail was not sent",
+                &t,
+                ui_avisos::Tipo::Alerta,
+            );
+        }
+    }
+
+    /// El boton del aviso.
     fn deshacer(self: &Rc<Self>) {
         self.panel.set_aviso("".into());
-        let soltar = self.por_soltar.borrow_mut().take();
-        if let Some(c) = soltar {
-            return self.soltar(&c);
-        }
-        let b = self.mandando.borrow_mut().take();
-        if let Some(b) = b {
-            self.abrir_hoja(&b);
-            self.panel.invoke_enfocar_texto();
+        let Some(p) = self.pregunta.borrow_mut().take() else {
+            return;
+        };
+        match p {
+            Pregunta::Envio => {
+                self.salida.stop();
+                let b = self.mandando.borrow_mut().take();
+                if let Some(b) = b {
+                    self.reabrir(&b);
+                }
+            }
+            Pregunta::Cambio(antes) => {
+                self.aplicar(&antes);
+                self.pintar();
+            }
+            Pregunta::Soltar(c) => self.soltar(&c),
+            Pregunta::Entrar(c) => self.entrar(&c),
+            Pregunta::TodoLeido(v) => self.todo_leido(&v),
+            Pregunta::Abrir => {
+                let b = self.sin_salir.borrow_mut().pop();
+                if let Some(b) = b {
+                    self.reabrir(&b);
+                }
+            }
         }
     }
 
-    fn decir(self: &Rc<Self>, t: &str, deshacer: bool, cuanto: Duration) {
+    /// Vuelve a la hoja algo que ya se habia mandado.
+    fn reabrir(&self, b: &Borrador) {
+        self.guardar_borrador();
+        self.abrir_hoja(b);
+    }
+
+    fn decir(self: &Rc<Self>, t: &str, cuanto: Duration) {
         self.panel.set_aviso(t.into());
-        self.panel.set_aviso_deshacer(deshacer);
-        self.panel.set_aviso_boton("Undo".into());
-        *self.por_soltar.borrow_mut() = None;
+        self.panel.set_aviso_deshacer(false);
+        *self.pregunta.borrow_mut() = None;
         let yo = self.clone();
         self.aviso
             .start(slint::TimerMode::SingleShot, cuanto, move || {
                 yo.panel.set_aviso("".into());
-                *yo.mandando.borrow_mut() = None;
-                *yo.por_soltar.borrow_mut() = None;
+                *yo.pregunta.borrow_mut() = None;
             });
     }
 
+    /// Un aviso con boton. Si nadie lo toca, se va solo.
+    fn preguntar(self: &Rc<Self>, t: &str, boton: &str, p: Pregunta) {
+        // Lo que no salio espera mas: es lo unico que se puede perder
+        let cuanto = match p {
+            Pregunta::Abrir => Duration::from_secs(30),
+            _ => ESPERA,
+        };
+        self.decir(t, cuanto);
+        self.panel.set_aviso_boton(boton.into());
+        self.panel.set_aviso_deshacer(true);
+        *self.pregunta.borrow_mut() = Some(p);
+    }
+
     fn descartar(&self) {
-        if !self.responde.get() {
-            *self.borrador.borrow_mut() = None;
-        }
+        self.olvidar_borrador();
         self.volver();
     }
 
-    fn sin_leer(&self) {
-        let id = self.elegido.replace(0);
-        if let Some(m) = self.mails.borrow_mut().iter_mut().find(|m| m.id == id) {
-            m.nueva = true;
+    // --- Cambiar mails (CAE-154) ---
+
+    /// Archivar, borrar o dejar sin leer el que esta abierto.
+    fn hacer(self: &Rc<Self>, que: Que) {
+        let id = self.elegido.get();
+        if self.panel.get_vista() != 1 {
+            return;
         }
+        let v = self.mails.borrow();
+        let Some((cuenta, antes)) =
+            (v.iter().find(|m| m.id == id)).map(|m| (m.cuenta.clone(), m.estado()))
+        else {
+            return;
+        };
+        drop(v);
+        if !self.maneja(&cuenta) {
+            return self.pedir_permiso(&cuenta);
+        }
+        if que == Que::Archivar && !antes.en_bandeja {
+            return self.decir("It is already archived", Duration::from_secs(3));
+        }
+        let mut e = antes;
+        match que {
+            Que::Archivar => e.en_bandeja = false,
+            Que::Borrar => (e.en_bandeja, e.borrado) = (false, true),
+            Que::SinLeer => e.nueva = true,
+        }
+        let donde = self.vistos.borrow().iter().position(|f| f.0 == id);
+        self.cerca.set(donde.unwrap_or(0));
+        self.elegido.set(0);
         self.panel.set_vista(0);
+        self.aplicar(&[(id, e)]);
         self.pintar();
         self.panel.invoke_enfocar();
+        let t = match que {
+            Que::Archivar => "Archived",
+            Que::Borrar => "Moved to Trash",
+            Que::SinLeer => return,
+        };
+        self.preguntar(t, "Undo", Pregunta::Cambio(vec![(id, antes)]));
+    }
+
+    /// Lo que se abrio queda leido.
+    fn leido(self: &Rc<Self>, id: i32) {
+        let v = self.mails.borrow();
+        let Some(m) = v.iter().find(|m| m.id == id && m.nueva) else {
+            return;
+        };
+        let e = Estado {
+            nueva: false,
+            ..m.estado()
+        };
+        let maneja = self.maneja(&m.cuenta);
+        if !maneja {
+            self.leidos.borrow_mut().insert(m.clave.clone());
+        }
+        drop(v);
+        if maneja {
+            self.aplicar(&[(id, e)]);
+        } else {
+            self.poner(id, e);
+        }
+    }
+
+    /// Lo cambia aca, con la cuenta de los sin leer. Devuelve como estaba.
+    fn poner(&self, id: i32, e: Estado) -> Option<Estado> {
+        let mut v = self.mails.borrow_mut();
+        let m = v.iter_mut().find(|m| m.id == id)?;
+        let antes = m.estado();
+        (m.nueva, m.en_bandeja, m.borrado) = (e.nueva, e.en_bandeja, e.borrado);
+        let mut c = self.casillas.borrow_mut();
+        if let Some(c) = c.iter_mut().find(|c| c.id == m.cuenta) {
+            c.cambios += 1;
+            if let Some(n) = &mut c.nuevas {
+                *n = (*n + e.cuenta() - antes.cuenta()).max(0);
+            }
+        }
+        Some(antes)
+    }
+
+    /// Los deja asi aca, y en Gmail. Si Gmail no puede, vuelven a como estaban.
+    fn aplicar(self: &Rc<Self>, cambios: &[(i32, Estado)]) {
+        // Los que cambian lo mismo en la misma cuenta van en un solo pedido
+        type Grupo = (Vec<String>, Vec<(i32, Estado)>);
+        let mut grupos: BTreeMap<(String, Vec<&str>, Vec<&str>), Grupo> = BTreeMap::new();
+        for (id, e) in cambios {
+            let Some(antes) = self.poner(*id, *e) else {
+                continue;
+            };
+            let marcas = [
+                ("UNREAD", antes.nueva, e.nueva),
+                ("INBOX", antes.en_bandeja, e.en_bandeja),
+                ("TRASH", antes.borrado, e.borrado),
+            ];
+            let las = |ahora: bool| {
+                let v = marcas.iter().filter(|m| m.1 != m.2 && m.2 == ahora);
+                v.map(|m| m.0).collect::<Vec<_>>()
+            };
+            let v = self.mails.borrow();
+            let Some(m) = v.iter().find(|m| m.id == *id && antes != *e) else {
+                continue;
+            };
+            let g = grupos
+                .entry((m.cuenta.clone(), las(true), las(false)))
+                .or_default();
+            g.0.push(m.clave.clone());
+            g.1.push((*id, antes));
+        }
+        for ((cuenta, pone, saca), (claves, antes)) in grupos {
+            let c = cuenta.clone();
+            self.en_orden(
+                &cuenta,
+                move |g| g.marcar(&c, &claves, &pone, &saca),
+                move |yo| {
+                    for (id, e) in antes {
+                        yo.poner(id, e);
+                    }
+                },
+            );
+        }
+    }
+
+    /// Un cambio en Gmail, despues de los que ya estaban. Si falla, `mal` vuelve atras lo de aca.
+    fn en_orden(
+        &self,
+        cuenta: &str,
+        que: impl FnOnce(&Correo) -> Result<(), Fallo> + Send + 'static,
+        mal: impl FnOnce(&Rc<Self>) + Send + 'static,
+    ) {
+        let Some(o) = &self.obrero else { return };
+        let suma = |b: &Self, cuenta: &str, n: i32| {
+            let mut c = b.casillas.borrow_mut();
+            if let Some(c) = c.iter_mut().find(|c| c.id == cuenta) {
+                c.en_curso = c.en_curso.saturating_add_signed(n);
+                c.cambios += 1;
+            }
+        };
+        suma(self, cuenta, 1);
+        let cuenta = cuenta.to_string();
+        let _ = o.send(Box::new(move |c| {
+            let r = que(c);
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(b) = LA_BANDEJA.with_borrow(|b| b.clone()) else {
+                    return;
+                };
+                suma(&b, &cuenta, -1);
+                if let Err(f) = r {
+                    mal(&b);
+                    b.fallo(&cuenta, f);
+                    b.repintar();
+                }
+            });
+        }));
+    }
+
+    fn preguntar_todo_leido(self: &Rc<Self>) {
+        let v: Vec<_> = {
+            let cual = self.cuenta.borrow();
+            let c = self.casillas.borrow();
+            (c.iter())
+                .filter(|c| *cual == TODAS || *cual == c.id)
+                .map(|c| c.id.clone())
+                .collect()
+        };
+        let (si, no): (Vec<_>, Vec<_>) = v.into_iter().partition(|c| self.maneja(c));
+        if si.is_empty() {
+            if let Some(c) = no.first() {
+                self.pedir_permiso(c);
+            }
+            return;
+        }
+        let cuantos: i32 = (self.casillas.borrow().iter())
+            .filter(|c| si.contains(&c.id))
+            .map(|c| c.nuevas.unwrap_or(0))
+            .sum();
+        let t = match cuantos {
+            0 => "Mark everything as read?".into(),
+            n => format!("Mark {n} as read? This has no undo"),
+        };
+        self.preguntar(&t, "Mark read", Pregunta::TodoLeido(si));
+    }
+
+    fn todo_leido(self: &Rc<Self>, cuentas: &[String]) {
+        for cuenta in cuentas {
+            let ids: Vec<_> = (self.mails.borrow().iter())
+                .filter(|m| m.cuenta == *cuenta && m.estado().cuenta() == 1)
+                .map(|m| (m.id, m.estado()))
+                .collect();
+            for (id, e) in &ids {
+                let e = Estado { nueva: false, ..*e };
+                self.poner(*id, e);
+            }
+            let mut habia = None;
+            if let Some(c) = (self.casillas.borrow_mut().iter_mut()).find(|c| c.id == *cuenta) {
+                habia = c.nuevas;
+                c.nuevas = habia.map(|_| 0);
+            }
+            let (c, a) = (cuenta.clone(), cuenta.clone());
+            self.en_orden(
+                cuenta,
+                move |g| g.todo_leido(&c),
+                move |yo| {
+                    for (id, e) in ids {
+                        yo.poner(id, e);
+                    }
+                    let mut c = yo.casillas.borrow_mut();
+                    if let Some(c) = c.iter_mut().find(|c| c.id == a) {
+                        c.nuevas = habia;
+                    }
+                },
+            );
+        }
+        self.pintar();
     }
 
     /// Lo escrito cambio; si dejo de ser "/mail", vuelve el lanzador con eso.
     fn buscar(self: &Rc<Self>, t: &str) {
         if buscado(t).is_some() {
+            self.cerca.set(0);
             self.buscar_en_gmail();
             self.pintar();
             self.panel.invoke_lista_arriba();
@@ -713,7 +1207,7 @@ impl Bandeja {
 
     /// La primera tanda de esa cuenta o, con `mas`, la que sigue.
     fn traer(&self, cuenta: &str, mas: bool) {
-        let pagina = {
+        let (pagina, desde) = {
             let mut c = self.casillas.borrow_mut();
             let Some(c) = c.iter_mut().find(|c| c.id == cuenta) else {
                 return;
@@ -722,24 +1216,47 @@ impl Bandeja {
                 return;
             }
             c.trayendo = true;
-            c.sigue.clone().filter(|_| mas)
+            (c.sigue.clone().filter(|_| mas), c.cambios)
         };
         self.pintar();
         let (de, a) = (cuenta.to_string(), cuenta.to_string());
         self.aparte(
             move |c| c.bandeja(&de, pagina.as_deref()),
-            move |yo, r| yo.llego(&a, mas, r),
+            move |yo, r| yo.llego(&a, mas, desde, r),
         );
     }
 
-    fn llego(self: &Rc<Self>, cuenta: &str, mas: bool, r: Result<Tanda, Fallo>) {
-        if let Some(c) = (self.casillas.borrow_mut().iter_mut()).find(|c| c.id == cuenta) {
+    /// `desde`: los cambios que habia cuando se pidio.
+    fn llego(self: &Rc<Self>, cuenta: &str, mas: bool, desde: u32, r: Result<Tanda, Fallo>) {
+        let (viejo, sin_saber) = {
+            let mut c = self.casillas.borrow_mut();
+            let Some(c) = c.iter_mut().find(|c| c.id == cuenta) else {
+                // Se desconecto mientras tanto
+                return;
+            };
             c.trayendo = false;
-        } else {
-            // Se desconecto mientras tanto
-            return;
+            let cambio = c.cambios != desde || c.en_curso > 0;
+            (
+                !mas && c.tandas > 0 && cambio,
+                c.maneja && c.remitentes.is_empty(),
+            )
+        };
+        if sin_saber && r.is_ok() {
+            let (de, a) = (cuenta.to_string(), cuenta.to_string());
+            self.aparte(
+                move |c| c.remitentes(&de),
+                move |yo, r| {
+                    let mut c = yo.casillas.borrow_mut();
+                    // Si no se pudo saber, queda la suya y se prueba la proxima vez
+                    if let (Some(c), Ok(r)) = (c.iter_mut().find(|c| c.id == a), r) {
+                        c.remitentes = r;
+                    }
+                },
+            );
         }
         match r {
+            // Desharia lo que se acaba de cambiar aca: la proxima
+            Ok(_) if viejo => {}
             Ok(t) => self.sumar_tanda(cuenta, mas, t),
             Err(f) => self.fallo(cuenta, f),
         }
@@ -782,17 +1299,20 @@ impl Bandeja {
                 c.tandas += 1;
             }
         }
-        self.sumar(cuenta, t.mails);
+        self.sumar(cuenta, t.mails, true);
     }
 
-    fn sumar(&self, cuenta: &str, nuevos: Vec<Llegado>) {
+    /// `pisa`: lo que ya estaba queda como dice Gmail.
+    fn sumar(&self, cuenta: &str, nuevos: Vec<Llegado>, pisa: bool) {
         let leidos = self.leidos.borrow();
         let mut mails = self.mails.borrow_mut();
         let mut id = mails.iter().map(|m| m.id).max().unwrap_or(0);
         for l in nuevos {
             let nueva = l.nueva && !leidos.contains(&l.clave);
             if let Some(m) = (mails.iter_mut()).find(|m| m.clave == l.clave && m.cuenta == cuenta) {
-                (m.nueva, m.en_bandeja) = (nueva, l.en_bandeja);
+                if pisa {
+                    (m.nueva, m.en_bandeja, m.borrado) = (nueva, l.en_bandeja, false);
+                }
                 continue;
             }
             id += 1;
@@ -820,21 +1340,26 @@ impl Bandeja {
         }
     }
 
+    /// Si es por el permiso, queda dicho en la cuenta.
+    fn anotar_afuera(&self, cuenta: &str, f: Fallo) {
+        let mut c = self.casillas.borrow_mut();
+        if let Some(c) = c.iter_mut().find(|c| c.id == cuenta) {
+            c.afuera |= f == Fallo::Afuera;
+            c.maneja &= f != Fallo::SinPermiso;
+        }
+    }
+
     fn fallo(self: &Rc<Self>, cuenta: &str, f: Fallo) {
+        self.anotar_afuera(cuenta, f);
         let t = match f {
-            Fallo::Afuera | Fallo::SinPermiso => {
-                let mut c = self.casillas.borrow_mut();
-                if let Some(c) = c.iter_mut().find(|c| c.id == cuenta) {
-                    c.afuera = true;
-                }
-                return;
-            }
+            Fallo::Afuera => return,
+            Fallo::SinPermiso => return self.pedir_permiso(cuenta),
             Fallo::Cancelado => return,
             Fallo::SinRed => "No connection with Gmail".into(),
             Fallo::Apurado => "Gmail asks to wait a minute".into(),
             Fallo::Otro(n) => format!("Gmail did not answer well ({n})"),
         };
-        self.decir(&t, false, Duration::from_secs(5));
+        self.decir(&t, Duration::from_secs(5));
     }
 
     /// Se llego abajo: siguen las de la cuenta que menos bajo.
@@ -897,7 +1422,7 @@ impl Bandeja {
             Ok(t) => {
                 let claves = t.mails.iter().map(|m| m.clave.clone());
                 self.hallados.borrow_mut().extend(claves);
-                self.sumar(cuenta, t.mails);
+                self.sumar(cuenta, t.mails, false);
             }
             Err(f) => self.fallo(cuenta, f),
         }
@@ -936,6 +1461,10 @@ impl Bandeja {
         m.entero = true;
         m.con_diseno = c.con_fotos;
         m.adjuntos = c.adjuntos;
+        m.destinos = c.destinos;
+        m.responder_a = c.responder_a;
+        m.mensaje = c.mensaje;
+        m.referencias = c.referencias;
         m.texto = if c.texto.is_empty() {
             "This mail has no text. Open it in the browser to see it.".into()
         } else {
@@ -979,14 +1508,14 @@ impl Bandeja {
             Ok(c) => {
                 let mut v = self.casillas.borrow_mut();
                 match v.iter_mut().find(|v| v.id == c) {
-                    Some(v) => v.afuera = false,
-                    None => v.push(casilla(c)),
+                    Some(v) => (v.afuera, v.maneja) = (false, true),
+                    None => v.push(casilla(c, true)),
                 }
                 ""
             }
             Err(Fallo::Cancelado) => "You did not finish signing in",
             Err(Fallo::SinPermiso) => {
-                "Google did not give permission to read. Try again and tick the Gmail box"
+                "Google did not give permission. Try again and tick the Gmail box"
             }
             Err(Fallo::SinRed) => "No connection with Google",
             Err(_) => "Google did not let Ferraria in. Try again",
@@ -999,7 +1528,7 @@ impl Bandeja {
             self.abrir(m, "/mail", alto, ventanas::activa());
         }
         if !error.is_empty() && !self.casillas.borrow().is_empty() {
-            self.decir(error, false, Duration::from_secs(6));
+            self.decir(error, Duration::from_secs(6));
         }
     }
 
@@ -1014,9 +1543,8 @@ impl Bandeja {
 
     fn preguntar_si_soltar(self: &Rc<Self>) {
         let c = self.cuenta.borrow().clone();
-        self.decir(&format!("Disconnect {c}?"), true, ESPERA);
-        self.panel.set_aviso_boton("Disconnect".into());
-        *self.por_soltar.borrow_mut() = Some(c);
+        let t = format!("Disconnect {c}?");
+        self.preguntar(&t, "Disconnect", Pregunta::Soltar(c));
     }
 
     fn soltar(self: &Rc<Self>, cuenta: &str) {
@@ -1033,8 +1561,9 @@ impl Bandeja {
 }
 
 /// La casilla de una cuenta de Gmail. El nombre, lo de antes de la arroba: entero no entra.
-fn casilla(correo: String) -> Casilla {
+fn casilla(correo: String, maneja: bool) -> Casilla {
     Casilla {
+        maneja,
         nombre: correo.split('@').next().unwrap_or_default().into(),
         icono: "\u{e853}",
         id: correo,
@@ -1107,12 +1636,29 @@ fn nueva(med: Medidas, correo: Option<Arc<Correo>>) -> Result<Rc<Bandeja>, slint
     let panel = PanelMails::new()?;
     panel.set_titulo(TITULO.into());
     panel.set_radio(med.cajones);
-    panel.set_solo_leer(correo.is_some());
+    panel.set_de_verdad(correo.is_some());
     let (casillas, mails) = match &correo {
-        Some(c) => (c.cuentas().into_iter().map(casilla).collect(), Vec::new()),
+        Some(c) => {
+            let las = c
+                .cuentas()
+                .into_iter()
+                .map(|(c, maneja)| casilla(c, maneja));
+            (las.collect(), Vec::new())
+        }
         None => (inventadas(), inventados()),
     };
+    let obrero = correo.clone().map(|c| {
+        let (manda, recibe) = mpsc::channel::<Trabajo>();
+        std::thread::spawn(move || recibe.iter().for_each(|t| t(&c)));
+        manda
+    });
     let b = Rc::new(Bandeja {
+        obrero,
+        pausa_leido: slint::Timer::default(),
+        cerca: Cell::new(0),
+        respuestas: RefCell::default(),
+        sin_salir: RefCell::default(),
+        salida: slint::Timer::default(),
         correo,
         casillas: RefCell::new(casillas),
         leidos: RefCell::default(),
@@ -1120,7 +1666,7 @@ fn nueva(med: Medidas, correo: Option<Arc<Correo>>) -> Result<Rc<Bandeja>, slint
         buscando: Cell::new(0),
         busqueda: Cell::new(0),
         entrando: Cell::new(false),
-        por_soltar: RefCell::default(),
+        pregunta: RefCell::default(),
         donde: Cell::new(None),
         pausa: slint::Timer::default(),
         pausa_leer: slint::Timer::default(),
@@ -1132,7 +1678,7 @@ fn nueva(med: Medidas, correo: Option<Arc<Correo>>) -> Result<Rc<Bandeja>, slint
         cuenta: RefCell::new(TODAS.into()),
         elegido: Cell::new(0),
         borrador: RefCell::default(),
-        responde: Cell::new(false),
+        responde: Cell::new(0),
         mandando: RefCell::default(),
         antes: Cell::new(0),
         cierre: slint::Timer::default(),
@@ -1160,7 +1706,13 @@ fn nueva(med: Medidas, correo: Option<Arc<Correo>>) -> Result<Rc<Bandeja>, slint
     let yo = b.clone();
     p.on_responder(move || yo.responder());
     let yo = b.clone();
-    p.on_sin_leer_otra_vez(move || yo.sin_leer());
+    p.on_sin_leer_otra_vez(move || yo.hacer(Que::SinLeer));
+    let yo = b.clone();
+    p.on_archivar(move || yo.hacer(Que::Archivar));
+    let yo = b.clone();
+    p.on_borrar(move || yo.hacer(Que::Borrar));
+    let yo = b.clone();
+    p.on_todo_leido(move || yo.preguntar_todo_leido());
     let yo = b.clone();
     p.on_elegir_desde(move |c| yo.panel.set_w_desde(c));
     let yo = b.clone();
@@ -1178,7 +1730,7 @@ fn nueva(med: Medidas, correo: Option<Arc<Correo>>) -> Result<Rc<Bandeja>, slint
     let yo = b.clone();
     p.on_navegador(move || match yo.correo {
         Some(_) => yo.al_navegador(),
-        None => yo.decir("Test mail: nothing to open", false, corto),
+        None => yo.decir("Test mail: nothing to open", corto),
     });
     let yo = b.clone();
     p.on_entrar(move || yo.volver_a_entrar());
@@ -1199,7 +1751,7 @@ fn nueva(med: Medidas, correo: Option<Arc<Correo>>) -> Result<Rc<Bandeja>, slint
         slint::Timer::single_shot(Duration::ZERO, move || yo.mas_viejos());
     });
     let yo = b.clone();
-    p.on_adjuntar(move || yo.decir("Test mail: nothing to attach", false, corto));
+    p.on_adjuntar(move || yo.decir("Test mail: nothing to attach", corto));
     Ok(b)
 }
 
@@ -1342,7 +1894,10 @@ mod tests {
         let correo = Correo::abrir(&c).unwrap();
         std::fs::remove_dir_all(&c).unwrap();
         let b = nueva(crate::config::interna().medidas, Some(Arc::new(correo))).unwrap();
-        *b.casillas.borrow_mut() = cuentas.iter().map(|c| casilla(c.to_string())).collect();
+        *b.casillas.borrow_mut() = cuentas
+            .iter()
+            .map(|c| casilla(c.to_string(), true))
+            .collect();
         b
     }
 
@@ -1388,7 +1943,10 @@ mod tests {
         assert_eq!(filas(), 111);
         // Leer baja la cuenta, y el refresco no lo vuelve a poner como nuevo
         let id = b.vistos.borrow()[0].0;
+        b.casillas.borrow_mut()[0].maneja = false;
         b.elegir(id);
+        b.leido(id);
+        b.pintar();
         assert_eq!(b.panel.get_sin_leer(), 139);
         b.sumar_tanda("a@x.example", false, tanda(1002, 50, true));
         b.pintar();
@@ -1422,6 +1980,129 @@ mod tests {
         assert_eq!((filas(), b.panel.get_estado()), (0, 1));
     }
 
+    #[test]
+    #[ignore = "necesita el motor de dibujo, uno por proceso"]
+    fn cambia_y_deshace() {
+        crate::pruebas::motor_de_dibujo();
+        let (a, z) = ("a@x.example", "z@x.example");
+        let b = de_gmail(&[a, z]);
+        b.sumar_tanda(a, false, tanda(1000, 5, false));
+        b.pintar();
+        let vistos = || b.vistos.borrow().iter().map(|f| f.0).collect::<Vec<_>>();
+        let (todos, sin_leer) = (vistos(), || b.panel.get_sin_leer());
+        // Archivar saca de la lista y de los sin leer; las flechas siguen desde ahi
+        b.elegir(todos[2]);
+        b.hacer(Que::Archivar);
+        assert_eq!((vistos().len(), sin_leer()), (4, 69));
+        b.mover(1);
+        assert_eq!(b.elegido.get(), todos[3]);
+        b.hacer(Que::Borrar);
+        assert_eq!((vistos().len(), sin_leer()), (3, 68));
+        assert_eq!(b.panel.get_aviso(), "Moved to Trash");
+        b.deshacer();
+        assert_eq!((vistos().len(), sin_leer()), (4, 69));
+        b.mover(-1);
+        assert_eq!(b.elegido.get(), todos[1]);
+        // Leido, y otra vez sin leer
+        b.leido(todos[1]);
+        b.leido(todos[1]);
+        assert_eq!(b.casillas.borrow()[0].nuevas, Some(68));
+        b.hacer(Que::SinLeer);
+        assert_eq!(sin_leer(), 69);
+        // Lo que se pidio antes de estos cambios los desharia
+        b.llego(a, false, 0, Ok(tanda(1000, 5, false)));
+        b.pintar();
+        assert_eq!(vistos().len(), 4);
+        b.casillas.borrow_mut()[0].en_curso = 0;
+        let ya = b.casillas.borrow()[0].cambios;
+        b.llego(a, false, ya, Ok(tanda(1000, 5, false)));
+        b.pintar();
+        assert_eq!(vistos().len(), 5);
+        b.todo_leido(&[a.to_string()]);
+        assert_eq!(sin_leer(), 0);
+        // Con el permiso de antes no se toca nada y pide entrar
+        b.casillas.borrow_mut()[0].maneja = false;
+        b.elegir(todos[0]);
+        b.hacer(Que::Borrar);
+        assert_eq!(vistos().len(), 5);
+        assert_eq!(b.panel.get_aviso_boton(), "Sign in");
+        b.responder();
+        assert_eq!(b.panel.get_vista(), 1);
+    }
+
+    #[test]
+    #[ignore = "necesita el motor de dibujo, uno por proceso"]
+    fn contesta_y_manda() {
+        crate::pruebas::motor_de_dibujo();
+        let (a, z) = ("a@x.example", "z@x.example");
+        let b = de_gmail(&[a, z]);
+        let r = |c: &str| Remitente {
+            correo: c.into(),
+            nombre: "Marina".into(),
+        };
+        b.casillas.borrow_mut()[0].remitentes = vec![r(a), r("ventas@y.example")];
+        b.sumar_tanda(a, false, tanda(1000, 5, false));
+        b.pintar();
+        let id = b.vistos.borrow()[0].0;
+        b.elegir(id);
+        b.responder();
+        assert_eq!(b.panel.get_vista(), 1, "todavia no llego entero");
+        b.llego_entero(
+            id,
+            Cuerpo {
+                texto: "Hola".into(),
+                destinos: "Marina <Ventas@y.example>, otro@x.example".into(),
+                responder_a: "respuestas@w.example".into(),
+                mensaje: "<1@w>".into(),
+                ..Default::default()
+            },
+        );
+        // Desde la direccion a la que le escribieron, y a la que pide
+        b.responder();
+        let p = &b.panel;
+        assert_eq!(p.get_w_desde(), "a@x.example ventas@y.example");
+        assert_eq!(p.get_w_para(), "respuestas@w.example");
+        // Con Escape no se pierde
+        p.set_w_texto("Va".into());
+        b.escapar();
+        b.responder();
+        assert_eq!(p.get_w_texto(), "Va");
+        let (cuenta, c) = b.carta(&b.en_la_hoja()).unwrap();
+        assert_eq!((cuenta.as_str(), c.hilo.as_str()), (a, "h"));
+        assert_eq!(
+            (c.mensaje.as_str(), c.de.nombre.as_str()),
+            ("<1@w>", "Marina")
+        );
+        // Desde otra cuenta, la conversacion no es suya
+        p.set_w_desde("z@x.example z@x.example".into());
+        assert_eq!(b.carta(&b.en_la_hoja()).unwrap().1.hilo, "");
+        b.enviar();
+        assert_eq!(p.get_vista(), 1);
+        assert!(b.mandando.borrow().is_some() && b.respuestas.borrow().is_empty());
+        b.deshacer();
+        assert_eq!((p.get_vista(), p.get_w_texto().as_str()), (2, "Va"));
+        assert!(b.mandando.borrow().is_none());
+        // Lo que no sale no se pierde
+        let carta = b.en_la_hoja();
+        b.descartar();
+        p.set_abierto(true);
+        b.salio(z, carta, Err(Fallo::SinRed));
+        assert_eq!(p.get_aviso_boton(), "Open");
+        b.deshacer();
+        assert_eq!(p.get_w_texto(), "Va");
+        // Uno nuevo sale de la cuenta que se mira
+        b.descartar();
+        b.ver_cuenta(z);
+        b.nuevo();
+        assert_eq!(p.get_w_desde(), "z@x.example z@x.example");
+        assert_eq!(
+            direcciones("a@b.co; c@d.co,").as_deref(),
+            Some("a@b.co, c@d.co")
+        );
+        assert_eq!(direcciones("a@b.co, mal"), None);
+        assert_eq!(direcciones(" "), None);
+    }
+
     /// Los estados que solo hay con Gmail, dibujados: `cargo test dibuja_gmail -- --ignored`
     #[test]
     #[ignore]
@@ -1430,11 +2111,11 @@ mod tests {
         let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
         let una = "marina.quiroga@x.example";
         let hojas: Vec<_> = [
-            "entrar", "error", "esperar", "cargar", "leer", "afuera", "soltar",
+            "entrar", "nada", "esperar", "cargar", "leer", "afuera", "escribir", "archivar",
         ]
         .into_iter()
         .map(|n| {
-            let sin = ["entrar", "error", "esperar"].contains(&n);
+            let sin = ["entrar", "esperar"].contains(&n);
             let b = de_gmail(if sin {
                 &[]
             } else {
@@ -1442,14 +2123,11 @@ mod tests {
             });
             b.panel.set_animar(false);
             match n {
-                "error" => b
-                    .panel
-                    .set_entrar_error("You did not finish signing in".into()),
                 "esperar" => b.entrando.set(true),
                 "cargar" => b.casillas.borrow_mut()[0].trayendo = true,
                 _ => {}
             }
-            if ["leer", "afuera", "soltar"].contains(&n) {
+            if ["leer", "afuera", "nada", "escribir", "archivar"].contains(&n) {
                 let ya = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
                 b.sumar_tanda(una, false, tanda(ya.as_secs() as i64 / 60, 50, true));
             }
@@ -1462,6 +2140,7 @@ mod tests {
                         texto: "Hola,\n\nTe paso el resumen.".into(),
                         con_fotos: true,
                         adjuntos: vec!["Brief.pdf".into()],
+                        ..Default::default()
                     },
                 );
             }
@@ -1469,9 +2148,16 @@ mod tests {
                 b.fallo(una, Fallo::Afuera);
                 b.pintar();
             }
-            if n == "soltar" {
+            if n == "nada" {
+                b.preguntar_todo_leido();
+            }
+            if n == "escribir" {
                 b.ver_cuenta(una);
-                b.preguntar_si_soltar();
+                b.nuevo();
+            }
+            if n == "archivar" {
+                b.elegir(3);
+                b.hacer(Que::Archivar);
             }
             (n, b)
         })
@@ -1560,7 +2246,7 @@ mod tests {
                 "busca" => {
                     b.panel.invoke_poner("/mail marina".into());
                     b.pintar();
-                    b.decir("Sending from Studio", true, ESPERA);
+                    b.preguntar("Sending from Studio", "Undo", Pregunta::Envio);
                 }
                 "vacio" => {
                     b.panel.invoke_poner("/mail zzz".into());

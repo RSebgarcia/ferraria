@@ -332,8 +332,8 @@ export component PanelMails inherits Window {
     in property <bool> aviso-deshacer;
     in property <string> aviso-boton: "Undo";
 
-    // Con cuentas de verdad (CAE-152): por ahora se lee y nada mas
-    in property <bool> solo-leer;
+    // Con cuentas de Gmail; si no, de prueba
+    in property <bool> de-verdad;
     // 0 la bandeja, 1 no hay ninguna cuenta, 2 se esta entrando en el navegador
     in property <int> estado;
     // Por que no se pudo entrar
@@ -353,6 +353,9 @@ export component PanelMails inherits Window {
     callback escribir();
     callback responder();
     callback sin-leer-otra-vez();
+    callback archivar();
+    callback borrar();
+    callback todo-leido();
     callback navegador();
     callback adjuntar();
     callback entrar();
@@ -398,6 +401,16 @@ export component PanelMails inherits Window {
             root.otra-cuenta(1);
         } else if (e.text == Key.Backtab) {
             root.otra-cuenta(-1);
+        } else if (e.modifiers.control && e.text == "z" && root.aviso-deshacer && root.aviso-boton == "Undo") {
+            root.deshacer();
+        } else if (root.vista == 1 && e.text == Key.Delete) {
+            if (!e.repeat) {
+                root.borrar();
+            }
+        } else if (root.vista == 1 && e.modifiers.control && e.text == "e") {
+            if (!e.repeat) {
+                root.archivar();
+            }
         } else {
             return reject;
         }
@@ -463,7 +476,14 @@ export component PanelMails inherits Window {
                 }
                 return accept;
             }
-            return root.vista == 2 ? reject : root.tecla(e);
+            if (root.vista == 2) {
+                if (e.text == Key.Return && e.modifiers.control && !e.repeat) {
+                    root.enviar();
+                    return accept;
+                }
+                return reject;
+            }
+            return root.tecla(e);
         }
 
         Cajon {
@@ -504,7 +524,7 @@ export component PanelMails inherits Window {
                             color: TintaMini.primario;
                         }
                         Text {
-                            text: root.estado == 1 ? "Read your Gmail here" : "Finish in your browser";
+                            text: root.estado == 1 ? "Your Gmail, right here" : "Finish in your browser";
                             font-size: 24px;
                             font-weight: 500;
                             color: TintaMini.texto;
@@ -514,7 +534,7 @@ export component PanelMails inherits Window {
                             alignment: center;
                             Text {
                                 width: 430px;
-                                text: root.estado == 1 ? "Ferraria can read your mail, but not send, change or delete it. You sign in on Google's page, and your mail stays between Google and this PC." : "Google is asking you to sign in. Your mail shows up here when you are done.";
+                                text: root.estado == 1 ? "Read, reply and tidy up without opening the browser. You sign in on Google's page, and your mail stays between Google and this PC." : "Google is asking you to sign in. Your mail shows up here when you are done.";
                                 font-size: 14.5px;
                                 color: TintaMini.texto-suave;
                                 horizontal-alignment: center;
@@ -552,7 +572,7 @@ export component PanelMails inherits Window {
                     width: 176px;
                     border-radius: 24px;
                     background: TintaMini.contenedor;
-                    if !root.solo-leer: Boton {
+                    Boton {
                         x: 10px;
                         y: 10px;
                         width: 156px;
@@ -563,20 +583,20 @@ export component PanelMails inherits Window {
                     }
                     for c[i] in root.cuentas: Cuenta {
                         x: 10px;
-                        y: (root.solo-leer ? 10px : 62px) + i * 44px;
+                        y: 62px + i * 44px;
                         width: 156px;
                         datos: c;
                         elegida: root.cuenta == c.id;
                         clic => { root.elegir-cuenta(c.id); }
                     }
-                    if root.solo-leer && root.cuenta != "all": Cuenta {
+                    if root.de-verdad && root.cuenta != "all": Cuenta {
                         x: 10px;
                         y: parent.height - 96px;
                         width: 156px;
                         datos: { icono: "\u{e9ba}", nombre: "Disconnect" };
                         clic => { root.desconectar(); }
                     }
-                    if root.solo-leer: Cuenta {
+                    if root.de-verdad: Cuenta {
                         x: 10px;
                         y: parent.height - 52px;
                         width: 156px;
@@ -670,6 +690,13 @@ export component PanelMails inherits Window {
                         icono: root.sin-leer > 0 || root.trayendo ? "\u{e158}" : "\u{e877}";
                         titulo: root.sin-leer > 0 ? root.sin-leer + " unread" : root.trayendo ? "Checking your mail" : "All caught up";
                         detalle: "Pick a mail to read it here";
+                    }
+                    if root.vista == 0 && root.sin-leer > 0: Boton {
+                        x: (parent.width - self.width) / 2;
+                        y: parent.height / 2 + 62px;
+                        icono: "\u{e877}";
+                        texto: "Mark all as read";
+                        clic => { root.todo-leido(); }
                     }
 
                     Rectangle {
@@ -818,20 +845,33 @@ export component PanelMails inherits Window {
                             total: lectura.content-height;
                             corrido: lectura.content-y;
                         }
-                        if !root.solo-leer: Boton {
+                        HorizontalLayout {
                             x: 0px;
                             y: parent.height - 56px;
-                            icono: "\u{e15e}";
-                            texto: "Reply";
-                            fuerte: true;
-                            clic => { root.responder(); }
-                        }
-                        if !root.solo-leer: Boton {
-                            x: 112px;
-                            y: parent.height - 56px;
-                            icono: "\u{f18a}";
-                            texto: "Mark unread";
-                            clic => { root.sin-leer-otra-vez(); }
+                            height: 42px;
+                            spacing: 6px;
+                            alignment: start;
+                            Boton {
+                                icono: "\u{e15e}";
+                                texto: "Reply";
+                                fuerte: true;
+                                clic => { root.responder(); }
+                            }
+                            Boton {
+                                icono: "\u{e149}";
+                                texto: "Archive";
+                                clic => { root.archivar(); }
+                            }
+                            Boton {
+                                icono: "\u{e872}";
+                                texto: "Delete";
+                                clic => { root.borrar(); }
+                            }
+                            Boton {
+                                icono: "\u{f18a}";
+                                texto: "Unread";
+                                clic => { root.sin-leer-otra-vez(); }
+                            }
                         }
                         Boton {
                             x: parent.width - self.width;
@@ -899,6 +939,16 @@ export component PanelMails inherits Window {
                                 selection-foreground-color: TintaMini.sobre-primario;
                                 accessible-role: text-input;
                                 accessible-label: "Message";
+                                // Con Ctrl no baja de renglon: manda 
+                                key-pressed(e) => {
+                                    if (e.text == Key.Return && e.modifiers.control) {
+                                        if (!e.repeat) {
+                                            root.enviar();
+                                        }
+                                        return accept;
+                                    }
+                                    return reject;
+                                }
                                 // El cursor, siempre a la vista
                                 cursor-position-changed(c) => {
                                     if (c.y + hoja.content-y < 0px) {
@@ -931,7 +981,7 @@ export component PanelMails inherits Window {
                             fuerte: true;
                             clic => { root.enviar(); }
                         }
-                        Boton {
+                        if !root.de-verdad: Boton {
                             x: 108px;
                             y: parent.height - 56px;
                             icono: "\u{e226}";
@@ -993,7 +1043,7 @@ export component PanelMails inherits Window {
                 pistas := Text {
                     visible: root.aviso == "";
                     x: parent.width - self.width - 20px;
-                    text: root.estado == 1 ? "Enter: sign in     Esc: close" : root.estado == 2 ? "Esc: close" : root.vista == 2 ? "Esc: back to reading" : root.vista == 1 ? "Tab: account     Enter: " + (root.solo-leer ? "browser" : "reply") + "     Esc: close" : "Tab: account     Enter: read     Esc: close";
+                    text: root.estado == 1 ? "Enter: sign in     Esc: close" : root.estado == 2 ? "Esc: close" : root.vista == 2 ? "Ctrl+Enter: send     Esc: back, keeps the draft" : root.vista == 1 ? "Enter: reply     Ctrl+E: archive     Del: delete     Esc: close" : "Tab: account     Enter: read     Esc: close";
                     font-size: 12.5px;
                     color: TintaMini.texto-suave;
                     opacity: root.crece;

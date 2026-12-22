@@ -1,4 +1,4 @@
-//! Gmail para /mail (CAE-152): entrar con Google, traer la lista, buscar y leer. Solo lectura.
+//! Gmail para /mail: entrar con Google, traer la lista, buscar y leer (CAE-152); archivar, borrar y mandar (CAE-154).
 //!
 //! - La contrasena se escribe en la pagina de Google, en el navegador. Google contesta a una direccion de esta PC
 //!   (127.0.0.1) con un codigo que solo sirve junto con el secreto que Ferraria invento para esa vez (PKCE).
@@ -20,7 +20,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use windows_sys::core::w;
 
-const PERMISO: &str = "https://www.googleapis.com/auth/gmail.readonly";
+const PERMISO: &str = "https://www.googleapis.com/auth/gmail.modify";
 /// Cuantos trae cada vez.
 pub const TANDA: usize = 50;
 /// Lo que se espera a que la persona termine en el navegador.
@@ -36,7 +36,7 @@ pub enum Fallo {
     Afuera,
     /// Se cancelo, o paso el tiempo
     Cancelado,
-    /// Entro, pero sin dar permiso para leer
+    /// Entro sin dar el permiso, o el que hay es el de antes, que solo leia
     SinPermiso,
     /// Demasiados pedidos juntos
     Apurado,
@@ -47,6 +47,9 @@ pub enum Fallo {
 struct Guardada {
     correo: String,
     permiso: String,
+    /// El permiso es el que deja archivar y mandar. Los de CAE-152 no lo dicen: solo leen
+    #[serde(default)]
+    maneja: bool,
 }
 
 struct Registro {
@@ -82,6 +85,33 @@ pub struct Cuerpo {
     pub texto: String,
     pub con_fotos: bool,
     pub adjuntos: Vec<String>,
+    /// A quienes les llego, tal cual
+    pub destinos: String,
+    /// Donde pide que le contesten, si no es de donde lo mando
+    pub responder_a: String,
+    /// Con que se arma la conversacion al contestar
+    pub mensaje: String,
+    pub referencias: String,
+}
+
+/// Una direccion desde la que se puede mandar, con el nombre que lleva.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Remitente {
+    pub correo: String,
+    pub nombre: String,
+}
+
+/// Lo que se manda.
+#[derive(Default)]
+pub struct Carta {
+    pub de: Remitente,
+    pub para: String,
+    pub asunto: String,
+    pub texto: String,
+    /// La conversacion, si es una respuesta: su clave en esa cuenta, a que mail contesta y los de antes
+    pub hilo: String,
+    pub mensaje: String,
+    pub referencias: String,
 }
 
 pub struct Correo {
@@ -123,9 +153,10 @@ impl Correo {
         })
     }
 
-    pub fn cuentas(&self) -> Vec<String> {
+    /// Las cuentas y si se pueden manejar, o solo leer.
+    pub fn cuentas(&self) -> Vec<(String, bool)> {
         (cerrojo(&self.cuentas).iter())
-            .map(|c| c.correo.clone())
+            .map(|c| (c.correo.clone(), c.maneja))
             .collect()
     }
 
@@ -191,13 +222,14 @@ impl Correo {
         else {
             return Err(Fallo::Otro(0));
         };
-        let quien = self.con_pase(pase, "/gmail/v1/users/me/profile")?;
+        let quien = self.con_pase(pase, "/gmail/v1/users/me/profile", None)?;
         let correo = quien["emailAddress"].as_str().ok_or(Fallo::Otro(0))?;
         {
             let mut c = cerrojo(&self.cuentas);
             let nueva = Guardada {
                 correo: correo.into(),
                 permiso: permiso.into(),
+                maneja: true,
             };
             match c.iter_mut().find(|c| c.correo == correo) {
                 Some(c) => *c = nueva,
@@ -269,20 +301,25 @@ impl Correo {
 
     // --- Leer ---
 
-    fn con_pase(&self, pase: &str, ruta: &str) -> Result<Value, Fallo> {
+    /// Con `json` manda eso; si no, solo pide.
+    fn con_pase(&self, pase: &str, ruta: &str, json: Option<&str>) -> Result<Value, Fallo> {
         let r = (self.gmail)
             .pedir(
                 ruta,
-                &format!("Authorization: Bearer {pase}\r\n"),
-                None,
+                &format!("Authorization: Bearer {pase}\r\nContent-Type: application/json\r\n"),
+                json,
                 16 * 1024 * 1024,
             )
             .ok_or(Fallo::SinRed)?;
+        let dice = |t| String::from_utf8_lossy(&r.1).contains(t);
         match r.0 {
-            200 => serde_json::from_slice(&r.1).map_err(|_| Fallo::Otro(200)),
+            // Al cambiar algo contesta vacio
+            200..=299 if r.1.is_empty() => Ok(Value::Null),
+            200..=299 => serde_json::from_slice(&r.1).map_err(|_| Fallo::Otro(r.0)),
             401 => Err(Fallo::Afuera),
-            403 if String::from_utf8_lossy(&r.1).contains("ateLimitExceeded") => {
-                Err(Fallo::Apurado)
+            403 if dice("ateLimitExceeded") => Err(Fallo::Apurado),
+            403 if dice("SCOPE_INSUFFICIENT") || dice("insufficientPermissions") => {
+                Err(Fallo::SinPermiso)
             }
             429 => Err(Fallo::Apurado),
             c => Err(Fallo::Otro(c)),
@@ -290,12 +327,16 @@ impl Correo {
     }
 
     fn pedir(&self, correo: &str, ruta: &str) -> Result<Value, Fallo> {
+        self.hablar(correo, ruta, None)
+    }
+
+    fn hablar(&self, correo: &str, ruta: &str, json: Option<&str>) -> Result<Value, Fallo> {
         let ruta = format!("/gmail/v1/users/me/{ruta}");
-        match self.con_pase(&self.pase_de(correo)?, &ruta) {
+        match self.con_pase(&self.pase_de(correo)?, &ruta, json) {
             // El pase no va mas: con otro, una sola vez
             Err(Fallo::Afuera) => {
                 cerrojo(&self.pases).remove(correo);
-                self.con_pase(&self.pase_de(correo)?, &ruta)
+                self.con_pase(&self.pase_de(correo)?, &ruta, json)
             }
             r => r,
         }
@@ -365,6 +406,126 @@ impl Correo {
         let v = self.pedir(correo, &format!("messages/{clave}?format=full"))?;
         Ok(cuerpo(&v["payload"]))
     }
+
+    // --- Cambiar y mandar (CAE-154) ---
+
+    /// Les pone y les saca marcas a esos mails: INBOX, UNREAD, TRASH.
+    pub fn marcar(
+        &self,
+        correo: &str,
+        claves: &[String],
+        pone: &[&str],
+        saca: &[&str],
+    ) -> Result<(), Fallo> {
+        // Gmail acepta hasta mil por vez
+        for c in claves.chunks(1000) {
+            let j = serde_json::json!({ "ids": c, "addLabelIds": pone, "removeLabelIds": saca });
+            self.hablar(correo, "messages/batchModify", Some(&j.to_string()))?;
+        }
+        Ok(())
+    }
+
+    /// Todos los de la bandeja, tambien los que no se bajaron.
+    pub fn todo_leido(&self, correo: &str) -> Result<(), Fallo> {
+        let (mut claves, mut pagina) = (Vec::new(), String::new());
+        loop {
+            let v = self.pedir(
+                correo,
+                &format!("messages?maxResults=500&labelIds=INBOX&labelIds=UNREAD{pagina}"),
+            )?;
+            let ids = v["messages"].as_array().into_iter().flatten();
+            claves.extend(ids.filter_map(|m| m["id"].as_str().map(String::from)));
+            let Some(p) = v["nextPageToken"].as_str() else {
+                break;
+            };
+            pagina = format!("&pageToken={}", escapar(p));
+        }
+        self.marcar(correo, &claves, &[], &["UNREAD"])
+    }
+
+    /// Las direcciones desde las que esa cuenta puede mandar; primero la que usa siempre.
+    pub fn remitentes(&self, correo: &str) -> Result<Vec<Remitente>, Fallo> {
+        Ok(remitentes(&self.pedir(correo, "settings/sendAs")?))
+    }
+
+    pub fn mandar(&self, correo: &str, c: &Carta) -> Result<(), Fallo> {
+        let mut j = serde_json::json!({ "raw": base64(armada(c).as_bytes()) });
+        if !c.hilo.is_empty() {
+            j["threadId"] = c.hilo.as_str().into();
+        }
+        self.hablar(correo, "messages/send", Some(&j.to_string()))?;
+        Ok(())
+    }
+}
+
+fn remitentes(v: &Value) -> Vec<Remitente> {
+    let mut r: Vec<_> = (v["sendAs"].as_array().into_iter().flatten())
+        // Las que no se confirmaron, Gmail no las deja usar
+        .filter(|a| a["isPrimary"] == true || a["verificationStatus"] == "accepted")
+        .collect();
+    r.sort_by_key(|a| a["isDefault"] != true);
+    let t = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    (r.into_iter())
+        .map(|a| Remitente {
+            correo: t(&a["sendAsEmail"]),
+            nombre: t(&a["displayName"]),
+        })
+        .collect()
+}
+
+/// El mail como viaja (RFC 5322).
+fn armada(c: &Carta) -> String {
+    // Nada de lo escrito puede agregar un encabezado
+    let uno = |t: &str| t.replace(['\r', '\n'], " ").trim().to_string();
+    let mut t = match c.de.nombre.as_str() {
+        "" => format!("From: {}\r\n", uno(&c.de.correo)),
+        n => format!("From: {} <{}>\r\n", codificado(&uno(n)), uno(&c.de.correo)),
+    };
+    t += &format!("To: {}\r\n", uno(&c.para));
+    t += &format!("Subject: {}\r\n", codificado(&uno(&c.asunto)));
+    if !c.mensaje.is_empty() {
+        let m = uno(&c.mensaje);
+        t += &format!("In-Reply-To: {m}\r\n");
+        // Una por renglon: un renglon no puede pasar de 998
+        let todas = format!("{} {m}", uno(&c.referencias));
+        let todas: Vec<_> = todas.split_whitespace().collect();
+        t += &format!("References: {}\r\n", todas.join("\r\n "));
+    }
+    t += "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n";
+    let texto = c.texto.replace("\r\n", "\n").replace('\n', "\r\n");
+    for r in base64_de_mail(texto.as_bytes()).as_bytes().chunks(76) {
+        t += &String::from_utf8_lossy(r);
+        t += "\r\n";
+    }
+    t
+}
+
+/// El base64 comun, con su relleno.
+fn base64_de_mail(b: &[u8]) -> String {
+    let mut t = base64(b).replace('-', "+").replace('_', "/");
+    while !t.len().is_multiple_of(4) {
+        t.push('=');
+    }
+    t
+}
+
+/// Un encabezado con cualquier letra (RFC 2047), en pedazos de menos de 75.
+fn codificado(t: &str) -> String {
+    if t.is_empty() {
+        return String::new();
+    }
+    let (mut partes, mut va) = (Vec::new(), String::new());
+    for c in t.chars() {
+        if va.len() + c.len_utf8() > 42 {
+            partes.push(std::mem::take(&mut va));
+        }
+        va.push(c);
+    }
+    partes.push(va);
+    let v: Vec<_> = (partes.iter())
+        .map(|p| format!("=?UTF-8?B?{}?=", base64_de_mail(p.as_bytes())))
+        .collect();
+    v.join("\r\n ")
 }
 
 /// La pagina de Gmail con ese mail, en esa cuenta.
@@ -576,6 +737,10 @@ fn cuerpo(p: &Value) -> Cuerpo {
     let mut c = Cuerpo::default();
     recorrer(p, &mut partes, &mut c.adjuntos, 0);
     let (plano, html) = partes;
+    c.destinos = format!("{}, {}", encabezado(p, "To"), encabezado(p, "Cc"));
+    c.responder_a = remitente(encabezado(p, "Reply-To")).1;
+    c.mensaje = encabezado(p, "Message-ID").into();
+    c.referencias = encabezado(p, "References").into();
     c.con_fotos = html.to_ascii_lowercase().contains("<img");
     // Primero el HTML: el texto plano suele venir cortado cada 78 letras
     c.texto = de_html(&html);
@@ -892,6 +1057,53 @@ mod tests {
     }
 
     #[test]
+    fn arma_lo_que_manda() {
+        let de = Remitente {
+            correo: "a@b.example".into(),
+            nombre: "Marina".into(),
+        };
+        let t = armada(&Carta {
+            de,
+            para: "x@y.example\r\nBcc: colado@z.example".into(),
+            asunto: "Ñandú ".repeat(12),
+            texto: "Hola\nchau ñ".into(),
+            hilo: "h".into(),
+            mensaje: "<2@x>".into(),
+            referencias: "<0@x>\r\n <1@x>".into(),
+        });
+        let (arriba, abajo) = t.split_once("\r\n\r\n").unwrap();
+        assert_eq!(de_base64(abajo), "Hola\r\nchau ñ".as_bytes());
+        assert!(arriba.starts_with("From: =?UTF-8?B?TWFyaW5h?= <a@b.example>\r\n"));
+        assert!(!arriba.contains("\nBcc"));
+        assert!(arriba.contains("In-Reply-To: <2@x>\r\nReferences: <0@x>\r\n <1@x>\r\n <2@x>\r\n"));
+        assert!(arriba.lines().all(|l| l.len() < 78), "{arriba}");
+        // El asunto, junto otra vez
+        let a = arriba.split("Subject: ").nth(1).unwrap();
+        let a = a.split("\r\nIn-Reply").next().unwrap();
+        let junto: Vec<u8> = (a.split("\r\n "))
+            .flat_map(|p| de_base64(&p["=?UTF-8?B?".len()..p.len() - 2]))
+            .collect();
+        assert_eq!(junto, "Ñandú ".repeat(12).trim().as_bytes());
+        assert_eq!(base64_de_mail(b"a"), "YQ==");
+        // Sin respuesta, sin conversacion
+        assert!(!armada(&Carta::default()).contains("In-Reply-To"));
+    }
+
+    #[test]
+    fn elige_de_donde_mandar() {
+        let r = remitentes(&json!({ "sendAs": [
+            { "sendAsEmail": "yo@g.example", "displayName": "", "isPrimary": true },
+            { "sendAsEmail": "no@c.example", "verificationStatus": "pending" },
+            { "sendAsEmail": "yo@e.example", "displayName": "Yo", "isDefault": true,
+              "verificationStatus": "accepted" } ] }));
+        let r: Vec<_> = r.iter().map(|r| r.correo.as_str()).collect();
+        assert_eq!(r, ["yo@e.example", "yo@g.example"]);
+        // Los permisos guardados antes de poder manejar
+        let g: Guardada = serde_json::from_str(r#"{"correo":"a","permiso":"b"}"#).unwrap();
+        assert!(!g.maneja);
+    }
+
+    #[test]
     fn saca_el_texto_del_diseno() {
         let t = de_html(
             "<html><head><title>No</title><style>p > a { color: red }</style></head><body>\n\
@@ -943,9 +1155,10 @@ mod tests {
         c.cuentas = Mutex::new(vec![Guardada {
             correo: "a@b.example".into(),
             permiso: "1//inventado".into(),
+            maneja: true,
         }]);
         assert_eq!(c.bandeja("a@b.example", None).err(), Some(Fallo::Afuera));
-        let r = c.con_pase("inventado", "/gmail/v1/users/me/profile");
+        let r = c.con_pase("inventado", "/gmail/v1/users/me/profile", None);
         assert_eq!(r, Err(Fallo::Afuera));
         // Lo guardado vuelve igual, y no se lee a simple vista
         assert!(c.guardar(&cerrojo(&c.cuentas)));
