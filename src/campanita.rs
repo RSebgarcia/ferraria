@@ -20,6 +20,8 @@ const MUESTRAS: usize = 22_050;
 type Melodia = &'static [(f32, f32)];
 
 const MENSAJE: Melodia = &[(0.0, 880.0), (0.11, 1318.5)];
+/// El de los recordatorios de la agenda (CAE-90).
+const RECORDATORIO: Melodia = &[(0.0, 659.3), (0.22, 880.0), (0.44, 987.8)];
 const LLAMADA: Melodia = &[
     (0.0, 659.3),
     (0.14, 880.0),
@@ -78,6 +80,11 @@ fn tocar(b: &'static [u8], como: u32) {
 pub fn mensaje() {
     static S: OnceLock<Vec<u8>> = OnceLock::new();
     tocar(S.get_or_init(|| armar(MENSAJE, 0.8)), 0);
+}
+
+pub fn recordatorio() {
+    static S: OnceLock<Vec<u8>> = OnceLock::new();
+    tocar(S.get_or_init(|| armar(RECORDATORIO, 1.4)), 0);
 }
 
 /// Lo que suena ahora. El turno cambia al callar: lo que tardo en abrirse ya no suena.

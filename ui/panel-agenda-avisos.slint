@@ -1,0 +1,106 @@
+// Los carteles de la agenda (CAE-90): un recordatorio cuando llega su hora, y el cierre del dia. A diferencia de los
+// avisos comunes, quedan hasta que se los atiende. Las medidas estan tambien en src/ui_agenda_avisos.rs.
+import { TintaMini } from "panel-mini.slint";
+import { Simbolo } from "panel-tablero.slint";
+import { Pildora } from "panel-agenda.slint";
+
+export struct CartelAgenda {
+    clave: string,
+    cierre: bool,
+    cuando: string,
+    titulo: string,
+    // Los botones que no siempre van
+    una-hora: bool,
+    sin-fecha: bool,
+}
+
+export component PanelAgendaAvisos inherits Window {
+    in property <[CartelAgenda]> carteles;
+    // Que cartel y que se eligio: hecho, hora, manana, sin-fecha o cerrar
+    callback tocar(string, string);
+
+    title: "ferraria-agenda-avisos";
+    no-frame: true;
+    background: transparent;
+    default-font-family: "Google Sans Flex";
+
+    for c[i] in carteles: Rectangle {
+        x: 0px;
+        y: i * 144px;
+        width: parent.width;
+        height: 134px;
+        border-radius: 28px;
+        background: TintaMini.contenedor;
+        border-width: 1px;
+        border-color: TintaMini.contenedor-alto;
+        accessible-role: groupbox;
+        accessible-label: c.cuando + ", " + c.titulo;
+        Rectangle {
+            x: 16px;
+            y: 16px;
+            width: 44px;
+            height: 44px;
+            border-radius: 22px;
+            background: TintaMini.contenedor-primario;
+            Simbolo {
+                text: c.cierre ? "\u{e518}" : "\u{e855}";
+                font-size: 24px;
+                color: TintaMini.sobre-contenedor-primario;
+            }
+        }
+        Text {
+            x: 74px;
+            y: 15px;
+            width: parent.width - 94px;
+            height: 18px;
+            text: c.cuando;
+            font-size: 12.5px;
+            color: TintaMini.texto-suave;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 74px;
+            y: 34px;
+            width: parent.width - 94px;
+            height: 42px;
+            text: c.titulo;
+            font-family: "Rubik";
+            font-size: 15px;
+            font-weight: 500;
+            color: TintaMini.texto;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            x: 74px;
+            y: 88px;
+            height: 30px;
+            alignment: start;
+            spacing: 6px;
+            if !c.cierre: Pildora {
+                texto: "Hecho";
+                icono: "\u{e5ca}";
+                prendido: true;
+                clic => { root.tocar(c.clave, "hecho"); }
+            }
+            if !c.cierre && c.una-hora: Pildora {
+                texto: "En una hora";
+                clic => { root.tocar(c.clave, "hora"); }
+            }
+            if c.cierre: Pildora {
+                texto: "Pasar a mañana";
+                prendido: true;
+                clic => { root.tocar(c.clave, "manana"); }
+            }
+            if c.cierre && c.sin-fecha: Pildora {
+                texto: "Sacar la fecha";
+                clic => { root.tocar(c.clave, "sin-fecha"); }
+            }
+            Pildora {
+                texto: c.cierre ? "Dejar así" : "Cerrar";
+                clic => { root.tocar(c.clave, "cerrar"); }
+            }
+        }
+    }
+}
