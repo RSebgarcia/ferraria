@@ -3,9 +3,10 @@
 
 use windows_sys::core::w;
 use windows_sys::Win32::Networking::WinHttp::{
-    WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpReadData,
-    WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
-    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
+    WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders,
+    WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
+    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_QUERY_FLAG_NUMBER,
+    WINHTTP_QUERY_STATUS_CODE,
 };
 
 /// GET por HTTPS de un texto. Como mucho 1 MB.
@@ -47,75 +48,139 @@ fn hablar(
     ruta: &str,
     json: Option<&str>,
     tope: usize,
-    mut todo: Vec<u8>,
-    mut van: impl FnMut(usize),
+    todo: Vec<u8>,
+    van: impl FnMut(usize),
 ) -> Option<Vec<u8>> {
-    struct Manija(*mut std::ffi::c_void);
-    impl Drop for Manija {
-        fn drop(&mut self) {
-            unsafe { WinHttpCloseHandle(self.0) };
+    let tipo = match json {
+        Some(_) => "Content-Type: application/json\r\n",
+        None => "",
+    };
+    let r = Servidor::nuevo(servidor)?.hablar(ruta, tipo, json, tope, todo, van)?;
+    Some(r.1)
+}
+
+struct Manija(*mut std::ffi::c_void);
+
+impl Drop for Manija {
+    fn drop(&mut self) {
+        unsafe { WinHttpCloseHandle(self.0) };
+    }
+}
+
+fn abierta(h: *mut std::ffi::c_void) -> Option<Manija> {
+    (!h.is_null()).then_some(Manija(h))
+}
+
+/// Un servidor al que se le piden varias cosas (CAE-152): la conexion queda abierta entre una y otra.
+pub struct Servidor {
+    // En este orden: la conexion se cierra antes que la sesion
+    conexion: Manija,
+    _sesion: Manija,
+}
+
+// SAFETY: WinHTTP deja usar la misma conexion desde varios hilos; cada pedido tiene su propia manija.
+unsafe impl Send for Servidor {}
+unsafe impl Sync for Servidor {}
+
+impl Servidor {
+    pub fn nuevo(servidor: *const u16) -> Option<Self> {
+        let nada = std::ptr::null();
+        unsafe {
+            let sesion = abierta(WinHttpOpen(
+                w!("Ferraria"),
+                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                nada,
+                nada,
+                0,
+            ))?;
+            WinHttpSetTimeouts(sesion.0, 10_000, 10_000, 10_000, 10_000);
+            Some(Self {
+                conexion: abierta(WinHttpConnect(sesion.0, servidor, 443, 0))?,
+                _sesion: sesion,
+            })
         }
     }
-    let abierta = |h: *mut std::ffi::c_void| (!h.is_null()).then_some(Manija(h));
-    let ruta: Vec<u16> = ruta.encode_utf16().chain([0]).collect();
-    let nada = std::ptr::null();
-    unsafe {
-        let sesion = abierta(WinHttpOpen(
-            w!("Ferraria"),
-            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-            nada,
-            nada,
-            0,
-        ))?;
-        WinHttpSetTimeouts(sesion.0, 10_000, 10_000, 10_000, 10_000);
-        let conexion = abierta(WinHttpConnect(sesion.0, servidor, 443, 0))?;
-        let pedido = abierta(WinHttpOpenRequest(
-            conexion.0,
-            if json.is_some() {
-                w!("POST")
-            } else {
-                w!("GET")
-            },
-            ruta.as_ptr(),
-            nada,
-            nada,
-            std::ptr::null(),
-            WINHTTP_FLAG_SECURE,
-        ))?;
-        let cuerpo = json.unwrap_or_default();
-        let tipo = match json {
-            Some(_) => w!("Content-Type: application/json\r\n"),
-            None => nada,
-        };
-        let largo = cuerpo.len() as u32;
-        // u32::MAX: el encabezado termina donde termina el texto
-        let largo_tipo = if json.is_some() { u32::MAX } else { 0 };
-        let datos = cuerpo.as_ptr().cast();
-        if WinHttpSendRequest(pedido.0, tipo, largo_tipo, datos, largo, largo, 0) == 0
-            || WinHttpReceiveResponse(pedido.0, std::ptr::null_mut()) == 0
-        {
-            return None;
-        }
-        let mut parte = vec![0u8; 64 * 1024];
-        loop {
-            let mut n = 0;
-            if WinHttpReadData(
-                pedido.0,
-                parte.as_mut_ptr().cast(),
-                parte.len() as u32,
-                &mut n,
-            ) == 0
+
+    /// GET, o POST si hay `cuerpo`. El codigo que contesto y lo que mando. Cada encabezado termina en "\r\n".
+    pub fn pedir(
+        &self,
+        ruta: &str,
+        encabezados: &str,
+        cuerpo: Option<&str>,
+        tope: usize,
+    ) -> Option<(u32, Vec<u8>)> {
+        self.hablar(ruta, encabezados, cuerpo, tope, Vec::new(), |_| {})
+    }
+
+    fn hablar(
+        &self,
+        ruta: &str,
+        encabezados: &str,
+        cuerpo: Option<&str>,
+        tope: usize,
+        mut todo: Vec<u8>,
+        mut van: impl FnMut(usize),
+    ) -> Option<(u32, Vec<u8>)> {
+        let ancho = |t: &str| -> Vec<u16> { t.encode_utf16().chain([0]).collect() };
+        let (ruta, renglones) = (ancho(ruta), ancho(encabezados));
+        let nada = std::ptr::null();
+        unsafe {
+            let pedido = abierta(WinHttpOpenRequest(
+                self.conexion.0,
+                if cuerpo.is_some() {
+                    w!("POST")
+                } else {
+                    w!("GET")
+                },
+                ruta.as_ptr(),
+                nada,
+                nada,
+                std::ptr::null(),
+                WINHTTP_FLAG_SECURE,
+            ))?;
+            let cuerpo = cuerpo.unwrap_or_default();
+            // u32::MAX: los encabezados terminan donde termina el texto
+            let (renglones, largo_de_ellos) = match encabezados {
+                "" => (nada, 0),
+                _ => (renglones.as_ptr(), u32::MAX),
+            };
+            let largo = cuerpo.len() as u32;
+            let datos = cuerpo.as_ptr().cast();
+            if WinHttpSendRequest(pedido.0, renglones, largo_de_ellos, datos, largo, largo, 0) == 0
+                || WinHttpReceiveResponse(pedido.0, std::ptr::null_mut()) == 0
             {
                 return None;
             }
-            if n == 0 {
-                return Some(todo);
+            let (mut codigo, mut mide) = (0u32, 4u32);
+            WinHttpQueryHeaders(
+                pedido.0,
+                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                nada,
+                (&mut codigo as *mut u32).cast(),
+                &mut mide,
+                std::ptr::null_mut(),
+            );
+            let mut parte = vec![0u8; 64 * 1024];
+            loop {
+                let mut n = 0;
+                if WinHttpReadData(
+                    pedido.0,
+                    parte.as_mut_ptr().cast(),
+                    parte.len() as u32,
+                    &mut n,
+                ) == 0
+                {
+                    return None;
+                }
+                if n == 0 {
+                    return Some((codigo, todo));
+                }
+                todo.extend_from_slice(&parte[..n as usize]);
+                if todo.len() > tope {
+                    return None;
+                }
+                van(todo.len());
             }
-            todo.extend_from_slice(&parte[..n as usize]);
-            if todo.len() > tope {
-                return None;
-            }
-            van(todo.len());
         }
     }
 }

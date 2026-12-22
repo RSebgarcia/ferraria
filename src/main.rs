@@ -21,6 +21,7 @@ mod carteles;
 mod clima;
 mod completa;
 mod config;
+mod correo;
 mod de_windows;
 mod edge;
 mod emojis;
