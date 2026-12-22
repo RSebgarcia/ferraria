@@ -1,0 +1,196 @@
+// El aviso de que llego un mail (CAE-155): quien, que y lo que se puede hacer sin abrir la bandeja. Sale de donde
+// salen los avisos y se va solo; con el mouse encima, se queda.
+import { Cajon } from "cajon.slint";
+import { Toque } from "ayuda.slint";
+import { TintaMini } from "panel-mini.slint";
+import { Simbolo, Linea } from "panel-tablero.slint";
+
+component Accion inherits Rectangle {
+    in property <string> icono;
+    in property <string> texto;
+    in property <bool> fuerte;
+    callback clic();
+    property <color> tinta: fuerte ? TintaMini.sobre-primario : TintaMini.texto;
+    height: 36px;
+    width: fila.preferred-width;
+    border-radius: toque.pressed ? 10px : 18px;
+    background: fuerte ? TintaMini.primario : toque.has-hover ? TintaMini.realce : TintaMini.contenedor-alto;
+    animate border-radius, background { duration: 180ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+    accessible-role: button;
+    accessible-label: texto;
+    accessible-action-default => { root.clic(); }
+    fila := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 15px;
+        spacing: 7px;
+        Simbolo {
+            text: icono;
+            font-size: 18px;
+            color: tinta;
+        }
+        Text {
+            text: texto;
+            font-size: 13.5px;
+            font-weight: fuerte ? 600 : 500;
+            color: tinta;
+            vertical-alignment: center;
+        }
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clic(); }
+    }
+}
+
+export component PanelCorreo inherits Window {
+    in property <bool> abierto;
+    in property <bool> animar: true;
+    in property <length> radio: 25px;
+    in property <int> lado: 3;
+    in property <int> esquina: 1;
+    // false = llegaron varios juntos
+    in property <bool> uno: true;
+    in property <string> inicial;
+    in property <string> titulo;
+    in property <string> cuenta;
+    in property <string> asunto;
+    in property <string> resumen;
+    in property <string> codigo;
+    in property <bool> copiado;
+    callback encima(bool);
+    // "abrir", "archivar", "copiar" o "cerrar"
+    callback hacer(string);
+
+    title: "ferraria-correo";
+    no-frame: true;
+    background: transparent;
+    default-font-family: "Google Sans Flex";
+
+    TouchArea {
+        changed has-hover => {
+            root.encima(self.has-hover);
+        }
+        Cajon {
+            lado: root.lado;
+            esquina: root.esquina;
+            abierto: root.abierto;
+            animar: root.animar;
+            radio: root.radio;
+            superficie: TintaMini.superficie;
+            // Adentro del cajon `parent` es la ventana, con las curvas: esto mide el panel
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 404px;
+                height: 146px;
+                Rectangle {
+                    x: 18px;
+                    y: 18px;
+                    width: 42px;
+                    height: 42px;
+                    border-radius: 14px;
+                    background: TintaMini.contenedor-primario;
+                    if uno: Text {
+                        text: inicial;
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: TintaMini.sobre-contenedor-primario;
+                    }
+                    if !uno: Simbolo {
+                        text: "\u{e158}";
+                        font-size: 22px;
+                        color: TintaMini.sobre-contenedor-primario;
+                    }
+                }
+                HorizontalLayout {
+                    x: 74px;
+                    y: 14px;
+                    width: parent.width - 74px - 50px;
+                    height: 20px;
+                    spacing: 8px;
+                    alignment: start;
+                    Text {
+                        text: titulo;
+                        font-size: 14.5px;
+                        font-weight: 600;
+                        color: TintaMini.texto;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if cuenta != "": Text {
+                        horizontal-stretch: 0;
+                        min-width: min(self.preferred-width, 110px);
+                        max-width: 110px;
+                        text: cuenta;
+                        font-size: 12.5px;
+                        color: TintaMini.texto-suave;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                }
+                Linea {
+                    x: 74px;
+                    y: 36px;
+                    width: parent.width - 74px - 20px;
+                    height: 19px;
+                    text: asunto;
+                    font-size: 13.5px;
+                }
+                Linea {
+                    x: 74px;
+                    y: 56px;
+                    width: parent.width - 74px - 20px;
+                    height: 18px;
+                    text: resumen;
+                    font-size: 12.5px;
+                    color: TintaMini.texto-suave;
+                }
+                Rectangle {
+                    x: parent.width - 42px;
+                    y: 10px;
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 15px;
+                    background: TintaMini.texto.transparentize(cruz.pressed ? 0.8 : cruz.has-hover ? 0.88 : 1);
+                    Simbolo {
+                        text: "\u{e5cd}";
+                        font-size: 18px;
+                        color: TintaMini.texto-suave;
+                    }
+                    cruz := Toque {
+                        ayuda: "Dismiss";
+                        mouse-cursor: pointer;
+                        accessible-role: button;
+                        accessible-label: self.ayuda;
+                        clicked => { root.hacer("cerrar"); }
+                    }
+                }
+                HorizontalLayout {
+                    // Con el codigo son tres: no entran debajo del texto
+                    x: codigo != "" ? 18px : 74px;
+                    y: 92px;
+                    height: 36px;
+                    spacing: 7px;
+                    alignment: start;
+                    if codigo != "": Accion {
+                        icono: copiado ? "\u{e668}" : "\u{e14d}";
+                        texto: copiado ? "Copied" : "Copy " + codigo;
+                        fuerte: true;
+                        clic => { root.hacer("copiar"); }
+                    }
+                    Accion {
+                        icono: "\u{e151}";
+                        texto: uno ? "Open" : "Open mail";
+                        fuerte: codigo == "";
+                        clic => { root.hacer("abrir"); }
+                    }
+                    if uno: Accion {
+                        icono: "\u{e149}";
+                        texto: "Archive";
+                        clic => { root.hacer("archivar"); }
+                    }
+                }
+            }
+        }
+    }
+}

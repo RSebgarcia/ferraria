@@ -9,8 +9,8 @@ use crate::sistema::{self, Detalle, Mirada, Orden};
 use crate::sonido::{Nivel, Opcion};
 use crate::ui_tareas::Lugar;
 use crate::{
-    apps, avisos, novedades, red, ventanas, AppMini, AvisoMini, Barra, DatoMini, GrupoAvisos,
-    OpcionMini, PanelMini,
+    apps, avisos, novedades, red, ui_mails, ventanas, AppMini, AvisoMini, Barra, DatoMini,
+    GrupoAvisos, OpcionMini, PanelMini,
 };
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::cell::{Cell, RefCell};
@@ -189,6 +189,30 @@ fn pintar_avisos(p: &PanelMini) {
     p.set_avisos(ModelRc::new(VecModel::from(grupos)));
 }
 
+thread_local! {
+    static PANELES: RefCell<Vec<Weak<PanelMini>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Los ultimos mails sin leer (CAE-155).
+fn pintar_correo(p: &PanelMini) {
+    let Some(b) = ui_mails::bandejita() else {
+        return;
+    };
+    p.set_correos_sin_leer(b.sin_leer);
+    p.set_correo_afuera(b.afuera.into());
+    poner(p.get_correos(), b.mails, |m| p.set_correos(m));
+}
+
+/// Cambiaron los mails: si un panel los esta mostrando, se actualiza.
+pub fn repintar_correo() {
+    let v = PANELES.with_borrow(|v| v.clone());
+    for p in v.iter().filter_map(|p| p.upgrade()) {
+        if p.get_abierto() && p.get_tipo() == "correo" {
+            pintar_correo(&p);
+        }
+    }
+}
+
 /// Cambiaron las notificaciones: si un panel las esta mostrando, se actualiza.
 pub fn repintar_avisos(paneles: &[Weak<PanelMini>]) {
     for p in paneles.iter().filter_map(|p| p.upgrade()) {
@@ -267,7 +291,8 @@ impl Mini {
 
     fn sobre_icono(self: &Rc<Self>, clave: &str, sobre: bool, y: f32) {
         if sobre {
-            if !ajustes::si(ajustes::Opcion::Minipaneles) {
+            // El sobre no tiene otra forma de mostrar lo suyo
+            if !ajustes::si(ajustes::Opcion::Minipaneles) && clave != "correo" {
                 return;
             }
             *self.icono.borrow_mut() = clave.into();
@@ -324,6 +349,14 @@ impl Mini {
                 }
                 let _ = self.tx.send(Orden::Mirar(None));
                 return self.llego("avisos");
+            }
+            "correo" => {
+                if let Some(p) = self.panel.upgrade() {
+                    p.set_correo_pregunta(false);
+                    pintar_correo(&p);
+                }
+                let _ = self.tx.send(Orden::Mirar(None));
+                return self.llego("correo");
             }
             _ => {
                 let _ = self.tx.send(Orden::Mirar(None));
@@ -454,6 +487,7 @@ pub fn conectar(
     tx: &Sender<Orden>,
     activas: &Activas,
 ) {
+    PANELES.set(paneles.iter().map(|p| p.as_weak()).collect());
     for (i, (b, p)) in barras.iter().zip(paneles).enumerate() {
         let mini = Rc::new(Mini {
             panel: p.as_weak(),
@@ -517,6 +551,12 @@ pub fn conectar(
             }
             m.cerrar();
         });
+        let m = mini.clone();
+        p.on_correo_abrir(move |id| {
+            m.cerrar();
+            ui_mails::mostrar((id != 0).then_some(id));
+        });
+        p.on_correo_leido(ui_mails::todo_leido);
         let (m, t) = (mini.clone(), tx.clone());
         p.on_alternar_no_molestar(move || {
             avisos::poner_no_molestar(!avisos::no_molestar());
@@ -543,5 +583,52 @@ pub fn conectar(
                 crate::teclado::elegir(id);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `FERRARIA_VOLCAR=carpeta cargo test dibuja_la_bandejita -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_la_bandejita() {
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        ui_mails::de_prueba();
+        let hojas: Vec<_> = ["llena", "pregunta", "vacia"]
+            .into_iter()
+            .map(|n| {
+                let p = PanelMini::new().unwrap();
+                p.set_animar(false);
+                p.set_tipo("correo".into());
+                pintar_correo(&p);
+                match n {
+                    "pregunta" => p.set_correo_pregunta(true),
+                    "vacia" => {
+                        p.set_correos(slint::ModelRc::default());
+                        p.set_correos_sin_leer(0);
+                        p.set_correo_afuera("".into());
+                    }
+                    _ => {}
+                }
+                p.set_abierto(true);
+                p.window()
+                    .set_position(slint::PhysicalPosition::new(-30000, 200));
+                p.show().unwrap();
+                (n, p)
+            })
+            .collect();
+        slint::Timer::single_shot(Duration::from_millis(1500), move || {
+            for (n, p) in &hojas {
+                let f = p.window().take_snapshot().unwrap();
+                let color = image::ColorType::Rgba8;
+                let ruta = format!("{carpeta}/bandejita-{n}.png");
+                image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+            }
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop_until_quit().unwrap();
     }
 }
