@@ -378,7 +378,12 @@ impl Bandeja {
             _ if !palabras.is_empty() => (
                 "\u{e8b6}",
                 "Nothing matches",
-                "Try the sender or a word of the subject",
+                // Lo que no se bajo lo busca Gmail, y a los programas no les contesta por media palabra
+                if self.correo.is_some() {
+                    "Gmail needs the whole word"
+                } else {
+                    "Try the sender or a word of the subject"
+                },
             ),
             _ if trayendo => ("\u{e627}", "Loading your mail", ""),
             _ => ("\u{e156}", "Nothing here", ""),
@@ -859,7 +864,11 @@ impl Bandeja {
         self.pausa.stop();
         let que = self.panel.invoke_escrito();
         let que = buscado(&que).unwrap_or_default().to_string();
-        let cuentas = self.a_mano();
+        // En todas, aunque se vea una: asi al cambiar de cuenta ya estan
+        let cuentas: Vec<String> = (self.casillas.borrow().iter())
+            .filter(|c| !c.afuera)
+            .map(|c| c.id.clone())
+            .collect();
         if self.correo.is_none() || que.chars().count() < 2 || cuentas.is_empty() {
             return;
         }
@@ -872,24 +881,27 @@ impl Bandeja {
                 let (de, a, que) = (c.clone(), c.clone(), que.clone());
                 yo.aparte(
                     move |c| c.buscar(&de, &que),
-                    move |yo, r| {
-                        if yo.busqueda.get() != turno {
-                            return;
-                        }
-                        yo.buscando.set(yo.buscando.get().saturating_sub(1));
-                        match r {
-                            Ok(t) => {
-                                let claves = t.mails.iter().map(|m| m.clave.clone());
-                                yo.hallados.borrow_mut().extend(claves);
-                                yo.sumar(&a, t.mails);
-                            }
-                            Err(f) => yo.fallo(&a, f),
-                        }
-                        yo.repintar();
-                    },
+                    move |yo, r| yo.hallo(turno, &a, r),
                 );
             }
         });
+    }
+
+    fn hallo(self: &Rc<Self>, turno: u32, cuenta: &str, r: Result<Tanda, Fallo>) {
+        // De algo que ya no es lo escrito
+        if self.busqueda.get() != turno {
+            return;
+        }
+        self.buscando.set(self.buscando.get().saturating_sub(1));
+        match r {
+            Ok(t) => {
+                let claves = t.mails.iter().map(|m| m.clave.clone());
+                self.hallados.borrow_mut().extend(claves);
+                self.sumar(cuenta, t.mails);
+            }
+            Err(f) => self.fallo(cuenta, f),
+        }
+        self.repintar();
     }
 
     fn traer_entero(self: &Rc<Self>, id: i32) {
@@ -1383,11 +1395,16 @@ mod tests {
         assert_eq!(b.panel.get_sin_leer(), 139);
         assert!(!b.mails.borrow().iter().find(|m| m.id == id).unwrap().nueva);
         // Lo que encuentra una busqueda no entra en la bandeja
-        let mut viejo = tanda(5, 1, false).mails;
-        viejo[0].en_bandeja = false;
-        b.sumar("a@x.example", viejo);
-        b.hallados.borrow_mut().insert("m5".into());
         let antes = filas();
+        let viejo = |n| {
+            let mut t = tanda(n, 1, false);
+            t.mails[0].en_bandeja = false;
+            Ok(t)
+        };
+        let turno = b.busqueda.get();
+        b.hallo(turno, "a@x.example", viejo(5));
+        // Lo que contesta tarde, de otra busqueda, no cuenta
+        b.hallo(turno.wrapping_sub(1), "a@x.example", viejo(6));
         b.pintar();
         assert_eq!(filas(), antes);
         b.panel.invoke_poner("/mail factura".into());
