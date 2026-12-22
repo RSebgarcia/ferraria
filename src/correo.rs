@@ -8,6 +8,7 @@
 //!   GitHub (CAE-156), y una compilada en casa lo lee de ferraria-google.json, al lado de ferraria.toml. Dice que
 //!   programa es, no abre ninguna cuenta. Sin ninguno de los dos, /mail no aparece.
 
+use crate::adjuntos::{self, Archivo};
 use crate::notas_red::{al_azar, destapar, tapar};
 use crate::web::{escapar, Servidor};
 use serde::{Deserialize, Serialize};
@@ -45,6 +46,8 @@ pub enum Fallo {
     SinPermiso,
     /// Demasiados pedidos juntos
     Apurado,
+    /// No se pudo leer un archivo de los que se mandan
+    SinArchivo,
     Otro(u32),
 }
 
@@ -120,11 +123,22 @@ pub struct Tanda {
     pub sin_leer: Option<i32>,
 }
 
+/// Un archivo que trae un mail.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Adjunto {
+    /// Ya sin nada raro (ver `adjuntos::nombre`)
+    pub nombre: String,
+    pub bytes: u64,
+    /// Con que se pide. Los muy chicos vienen con el mail, en base64
+    pub clave: String,
+    pub datos: String,
+}
+
 #[derive(Default, Debug, PartialEq)]
 pub struct Cuerpo {
     pub texto: String,
     pub con_fotos: bool,
-    pub adjuntos: Vec<String>,
+    pub adjuntos: Vec<Adjunto>,
     /// Donde pide que le contesten, si no es de donde lo mando
     pub responder_a: String,
     /// Con que se arma la conversacion al contestar
@@ -152,6 +166,7 @@ pub struct Carta {
     pub hilo: String,
     pub mensaje: String,
     pub referencias: String,
+    pub archivos: Vec<Archivo>,
 }
 
 pub struct Correo {
@@ -338,12 +353,23 @@ impl Correo {
 
     /// Con `json` manda eso; si no, solo pide.
     fn con_pase(&self, pase: &str, ruta: &str, json: Option<&str>) -> Result<Value, Fallo> {
+        self.con_pase_de(pase, ruta, "application/json", json, 16 * 1024 * 1024)
+    }
+
+    fn con_pase_de(
+        &self,
+        pase: &str,
+        ruta: &str,
+        tipo: &str,
+        cuerpo: Option<&str>,
+        tope: usize,
+    ) -> Result<Value, Fallo> {
         let r = (self.gmail)
             .pedir(
                 ruta,
-                &format!("Authorization: Bearer {pase}\r\nContent-Type: application/json\r\n"),
-                json,
-                16 * 1024 * 1024,
+                &format!("Authorization: Bearer {pase}\r\nContent-Type: {tipo}\r\n"),
+                cuerpo,
+                tope,
             )
             .ok_or(Fallo::SinRed)?;
         let dice = |t| String::from_utf8_lossy(&r.1).contains(t);
@@ -367,11 +393,19 @@ impl Correo {
 
     fn hablar(&self, correo: &str, ruta: &str, json: Option<&str>) -> Result<Value, Fallo> {
         let ruta = format!("/gmail/v1/users/me/{ruta}");
-        match self.con_pase(&self.pase_de(correo)?, &ruta, json) {
+        self.insistir(correo, |pase| self.con_pase(pase, &ruta, json))
+    }
+
+    fn insistir(
+        &self,
+        correo: &str,
+        que: impl Fn(&str) -> Result<Value, Fallo>,
+    ) -> Result<Value, Fallo> {
+        match que(&self.pase_de(correo)?) {
             // El pase no va mas: con otro, una sola vez
             Err(Fallo::Afuera) => {
                 cerrojo(&self.pases).remove(correo);
-                self.con_pase(&self.pase_de(correo)?, &ruta, json)
+                que(&self.pase_de(correo)?)
             }
             r => r,
         }
@@ -502,6 +536,27 @@ impl Correo {
         Ok(cuerpo(&v["payload"]))
     }
 
+    /// Lo que tiene adentro un archivo de ese mail (CAE-158).
+    pub fn adjunto(&self, correo: &str, mail: &str, a: &Adjunto) -> Result<Vec<u8>, Fallo> {
+        if a.clave.is_empty() {
+            // Vino con el mail. Vacio de verdad, o Gmail no dice con que pedirlo
+            return match a.datos.as_str() {
+                "" if a.bytes > 0 => Err(Fallo::Otro(0)),
+                d => Ok(de_base64(d)),
+            };
+        }
+        let ruta = format!(
+            "/gmail/v1/users/me/messages/{mail}/attachments/{}",
+            escapar(&a.clave)
+        );
+        // Lo que se recibe puede medir mas de lo que se deja mandar
+        const MUCHO: usize = 80 * 1024 * 1024;
+        let v = self.insistir(correo, |pase| {
+            self.con_pase_de(pase, &ruta, "application/json", None, MUCHO)
+        })?;
+        v["data"].as_str().map(de_base64).ok_or(Fallo::Otro(0))
+    }
+
     // --- Cambiar y mandar (CAE-154) ---
 
     /// Les pone y les saca marcas a esos mails: INBOX, UNREAD, TRASH.
@@ -545,10 +600,25 @@ impl Correo {
     }
 
     pub fn mandar(&self, correo: &str, c: &Carta) -> Result<(), Fallo> {
-        let mut j = serde_json::json!({ "raw": base64(armada(c).as_bytes()) });
+        let mut j = serde_json::json!({});
         if !c.hilo.is_empty() {
             j["threadId"] = c.hilo.as_str().into();
         }
+        if !c.archivos.is_empty() {
+            // Adentro del JSON no entran mas de 5 MB: va por la puerta de los grandes, los datos y el mail
+            let mail = armada(c).ok_or(Fallo::SinArchivo)?;
+            let corte = corte();
+            let todo = format!("--{corte}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{j}\r\n--{corte}\r\nContent-Type: message/rfc822\r\n\r\n{mail}\r\n--{corte}--\r\n");
+            drop(mail);
+            let ruta = "/upload/gmail/v1/users/me/messages/send?uploadType=multipart";
+            let tipo = format!("multipart/related; boundary=\"{corte}\"");
+            self.insistir(correo, |pase| {
+                self.con_pase_de(pase, ruta, &tipo, Some(&todo), 1024 * 1024)
+            })?;
+            return Ok(());
+        }
+        let mail = armada(c).ok_or(Fallo::SinArchivo)?;
+        j["raw"] = base64(mail.as_bytes()).into();
         self.hablar(correo, "messages/send", Some(&j.to_string()))?;
         Ok(())
     }
@@ -570,8 +640,49 @@ fn remitentes(v: &Value) -> Vec<Remitente> {
         .collect()
 }
 
-/// El mail como viaja (RFC 5322).
-fn armada(c: &Carta) -> String {
+/// Lo que separa las partes de un mail: algo que no puede estar adentro de ninguna.
+fn corte() -> String {
+    format!("ferraria_{}", base64(&al_azar::<24>()))
+}
+
+/// El base64 en renglones.
+fn en_renglones(t: &mut String, b: &[u8]) {
+    let b = base64_de_mail(b);
+    t.reserve(b.len() + b.len() / 38 + 2);
+    let mut resto = b.as_str();
+    while !resto.is_empty() {
+        let (r, sigue) = resto.split_at(resto.len().min(76));
+        t.push_str(r);
+        t.push_str("\r\n");
+        resto = sigue;
+    }
+}
+
+/// El nombre de un archivo con cualquier letra (RFC 2231), en pedazos cortos.
+fn nombre_que_viaja(n: &str) -> String {
+    let llano = |c: char| c.is_ascii_alphanumeric() || "-_. ()".contains(c);
+    if n.len() <= 60 && n.chars().all(llano) {
+        return format!(";\r\n filename=\"{n}\"");
+    }
+    let (mut partes, mut va) = (Vec::new(), String::new());
+    for c in n.chars() {
+        let c = escapar(c.encode_utf8(&mut [0; 4]));
+        if va.len() + c.len() > 50 {
+            partes.push(std::mem::take(&mut va));
+        }
+        va += &c;
+    }
+    partes.push(va);
+    (partes.iter().enumerate())
+        .map(|(i, p)| {
+            let idioma = if i == 0 { "UTF-8''" } else { "" };
+            format!(";\r\n filename*{i}*={idioma}{p}")
+        })
+        .collect()
+}
+
+/// El mail como viaja (RFC 5322). None = no se pudo leer un archivo.
+fn armada(c: &Carta) -> Option<String> {
     // Nada de lo escrito puede agregar un encabezado
     let uno = |t: &str| t.replace(['\r', '\n'], " ").trim().to_string();
     let mut t = match c.de.nombre.as_str() {
@@ -588,13 +699,29 @@ fn armada(c: &Carta) -> String {
         let todas: Vec<_> = todas.split_whitespace().collect();
         t += &format!("References: {}\r\n", todas.join("\r\n "));
     }
-    t += "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n";
-    let texto = c.texto.replace("\r\n", "\n").replace('\n', "\r\n");
-    for r in base64_de_mail(texto.as_bytes()).as_bytes().chunks(76) {
-        t += &String::from_utf8_lossy(r);
-        t += "\r\n";
+    t += "MIME-Version: 1.0\r\n";
+    let corte = corte();
+    if !c.archivos.is_empty() {
+        t += &format!(
+            "Content-Type: multipart/mixed;\r\n boundary=\"{corte}\"\r\n\r\n--{corte}\r\n"
+        );
     }
-    t
+    t += "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n";
+    let texto = c.texto.replace("\r\n", "\n").replace('\n', "\r\n");
+    en_renglones(&mut t, texto.as_bytes());
+    for a in &c.archivos {
+        let b = std::fs::read(&a.ruta).ok()?;
+        t += &format!(
+            "--{corte}\r\nContent-Type: {}\r\nContent-Disposition: attachment{}\r\nContent-Transfer-Encoding: base64\r\n\r\n",
+            adjuntos::tipo(&a.nombre),
+            nombre_que_viaja(&a.nombre)
+        );
+        en_renglones(&mut t, &b);
+    }
+    if !c.archivos.is_empty() {
+        t += &format!("--{corte}--\r\n");
+    }
+    Some(t)
 }
 
 /// El base64 comun, con su relleno.
@@ -767,8 +894,14 @@ fn de_base64(t: &str) -> Vec<u8> {
             b'/' => b'_',
             b => b,
         };
-        let Some(i) = LETRAS.iter().position(|l| *l == b) else {
-            continue;
+        // Un archivo son millones: buscarla en la lista tardaria
+        let i = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => continue,
         };
         n = n << 6 | i as u32;
         bits += 6;
@@ -869,7 +1002,7 @@ fn cuerpo(p: &Value) -> Cuerpo {
     c
 }
 
-fn recorrer(p: &Value, partes: &mut (String, String), adjuntos: &mut Vec<String>, hondo: u8) {
+fn recorrer(p: &Value, partes: &mut (String, String), adjuntos: &mut Vec<Adjunto>, hondo: u8) {
     if hondo > 20 {
         return;
     }
@@ -880,7 +1013,13 @@ fn recorrer(p: &Value, partes: &mut (String, String), adjuntos: &mut Vec<String>
         let adentro = !encabezado(p, "Content-ID").is_empty()
             && !encabezado(p, "Content-Disposition").starts_with("attachment");
         if !(adentro && tipo.starts_with("image/")) {
-            adjuntos.push(nombre.into());
+            let t = |v: &Value| v.as_str().unwrap_or_default().to_string();
+            adjuntos.push(Adjunto {
+                nombre: adjuntos::nombre(nombre),
+                bytes: p["body"]["size"].as_u64().unwrap_or(0),
+                clave: t(&p["body"]["attachmentId"]),
+                datos: t(&p["body"]["data"]),
+            });
         }
         return;
     }
@@ -1203,7 +1342,9 @@ mod tests {
             hilo: "h".into(),
             mensaje: "<2@x>".into(),
             referencias: "<0@x>\r\n <1@x>".into(),
-        });
+            ..Default::default()
+        })
+        .unwrap();
         let (arriba, abajo) = t.split_once("\r\n\r\n").unwrap();
         assert_eq!(de_base64(abajo), "Hola\r\nchau ñ".as_bytes());
         assert!(arriba.starts_with("From: =?UTF-8?B?TWFyaW5h?= <a@b.example>\r\n"));
@@ -1219,7 +1360,47 @@ mod tests {
         assert_eq!(junto, "Ñandú ".repeat(12).trim().as_bytes());
         assert_eq!(base64_de_mail(b"a"), "YQ==");
         // Sin respuesta, sin conversacion
-        assert!(!armada(&Carta::default()).contains("In-Reply-To"));
+        assert!(!armada(&Carta::default()).unwrap().contains("In-Reply-To"));
+    }
+
+    #[test]
+    fn manda_los_archivos_enteros() {
+        let ruta = std::env::temp_dir().join(format!("ferraria-manda-{}", std::process::id()));
+        let datos: Vec<u8> = (0..70_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        std::fs::write(&ruta, &datos).unwrap();
+        let uno = |n: &str| Archivo {
+            ruta: ruta.clone(),
+            nombre: n.into(),
+            bytes: 0,
+        };
+        let raro = "Presupuesto año \"2027\" ñandú y lo que falta.pdf";
+        let mut c = Carta {
+            texto: "Va".into(),
+            archivos: vec![uno("Brief.pdf"), uno(raro)],
+            ..Default::default()
+        };
+        let t = armada(&c).unwrap();
+        std::fs::remove_file(&ruta).unwrap();
+        assert!(t.lines().all(|l| l.len() < 100));
+        let corte = t.split("boundary=\"").nth(1).unwrap();
+        let corte = format!("--{}", corte.split('"').next().unwrap());
+        let partes: Vec<_> = t.split(&corte).collect();
+        assert_eq!((partes.len(), partes[4]), (5, "--\r\n"));
+        let adentro = |i: usize| de_base64(partes[i].split_once("\r\n\r\n").unwrap().1);
+        assert_eq!(adentro(1), b"Va");
+        assert!(
+            partes[2].contains("application/pdf") && partes[2].contains("filename=\"Brief.pdf\"")
+        );
+        assert!(adentro(2) == datos && adentro(3) == datos);
+        // El nombre, junto otra vez
+        let n: String = (partes[3].split("filename*").skip(1))
+            .map(|p| p.split_once('=').unwrap().1)
+            .map(|p| p.split([';', '\r']).next().unwrap())
+            .collect();
+        assert_eq!(n, format!("UTF-8''{}", escapar(raro)));
+        // Si ya no esta, no sale nada
+        c.archivos.truncate(1);
+        assert!(armada(&c).is_none());
     }
 
     #[test]
@@ -1270,11 +1451,18 @@ mod tests {
             { "mimeType": "image/png", "filename": "logo.png", "headers": [
                 { "name": "Content-ID", "value": "<1>" },
                 { "name": "Content-Disposition", "value": "inline" } ] },
-            { "mimeType": "application/pdf", "filename": "Brief.pdf" } ] }),
+            { "mimeType": "application/pdf", "filename": "..\\Brief.pdf",
+              "body": { "attachmentId": "ANG", "size": 1200 } } ] }),
         );
         assert_eq!(c.texto, "cortado acá");
         assert!(c.con_fotos);
-        assert_eq!(c.adjuntos, ["Brief.pdf"]);
+        let brief = Adjunto {
+            nombre: "Brief.pdf".into(),
+            bytes: 1200,
+            clave: "ANG".into(),
+            ..Default::default()
+        };
+        assert_eq!(c.adjuntos, [brief]);
         let c = cuerpo(&json!({ "mimeType": "text/plain", "body": b("solo\r\n\r\n\r\ntexto") }));
         assert_eq!((c.texto.as_str(), c.con_fotos), ("solo\n\ntexto", false));
         let c = cuerpo(&json!({ "mimeType": "text/plain", "body": b(&"ñ".repeat(LARGO + 5)) }));

@@ -29,6 +29,82 @@ export struct FilaMail {
     alto: length,
 }
 
+export struct ArchivoMail {
+    nombre: string,
+    // Lo que pesa, o que le esta pasando
+    detalle: string,
+    icono: string,
+    ocupado: bool,
+}
+
+// Un archivo del mail (CAE-158): con un clic se abre y, al costado, lo otro que se le puede hacer
+component Archivo inherits Rectangle {
+    in property <ArchivoMail> datos;
+    // Si tocarlo hace algo
+    in property <bool> abre: true;
+    in property <string> otro-icono;
+    in property <string> otro-nombre;
+    callback clic();
+    callback otro();
+    height: 48px;
+    border-radius: 14px;
+    background: abre && toque.has-hover ? TintaMini.realce : TintaMini.contenedor-alto;
+    animate background { duration: 180ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+    accessible-role: button;
+    accessible-label: datos.nombre + ", " + datos.detalle;
+    accessible-action-default => { root.clic(); }
+    Simbolo {
+        x: 14px;
+        width: 22px;
+        text: datos.icono;
+        font-size: 21px;
+        color: TintaMini.primario;
+        opacity: datos.ocupado ? 0.5 : 1;
+    }
+    Linea {
+        x: 46px;
+        y: 5px;
+        width: parent.width - 94px;
+        height: 20px;
+        text: datos.nombre;
+        font-size: 13.5px;
+        font-weight: 500;
+    }
+    Linea {
+        x: 46px;
+        y: 24px;
+        width: parent.width - 94px;
+        height: 18px;
+        text: datos.detalle;
+        font-size: 12.5px;
+        color: TintaMini.texto-suave;
+    }
+    toque := TouchArea {
+        enabled: root.abre && !datos.ocupado;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => { root.clic(); }
+    }
+    if !datos.ocupado: Rectangle {
+        x: parent.width - 42px;
+        width: 34px;
+        height: 34px;
+        border-radius: 17px;
+        background: aparte.has-hover ? TintaMini.contenedor : transparent;
+        accessible-role: button;
+        accessible-label: root.otro-nombre + " " + datos.nombre;
+        accessible-action-default => { root.otro(); }
+        Simbolo {
+            text: root.otro-icono;
+            font-size: 20px;
+            color: TintaMini.texto-suave;
+        }
+        aparte := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.otro(); }
+        }
+    }
+}
+
 component Boton inherits Rectangle {
     in property <string> icono;
     in property <string> texto;
@@ -322,7 +398,9 @@ export component PanelMails inherits Window {
     in property <string> texto;
     in property <string> inicial;
     in property <bool> con-diseno;
-    in property <[string]> adjuntos;
+    in property <[ArchivoMail]> adjuntos;
+    // De a dos por renglon
+    property <int> renglones: ceil(adjuntos.length / 2);
 
     in property <[CuentaMail]> desde;
     in property <string> w-desde;
@@ -332,6 +410,10 @@ export component PanelMails inherits Window {
     in-out property <string> w-asunto;
     in-out property <string> w-texto;
     in property <string> w-error;
+    in property <[ArchivoMail]> w-archivos;
+    property <int> w-renglones: ceil(w-archivos.length / 2);
+    // Hay archivos arrastrandose encima
+    in property <bool> soltando;
 
     // Lo que se dice abajo a la derecha un momento, y si se puede deshacer
     in property <string> aviso;
@@ -366,6 +448,9 @@ export component PanelMails inherits Window {
     callback todo-leido();
     callback navegador();
     callback adjuntar();
+    callback abrir-adjunto(int);
+    callback guardar-adjunto(int);
+    callback sacar-archivo(int);
     callback entrar();
     callback otra-entrada();
     callback cancelar();
@@ -808,10 +893,11 @@ export component PanelMails inherits Window {
                             height: parent.height - self.y - 70px;
                             interactive: false;
                             content-width: self.width;
-                            content-height: max(self.height, cuerpo.height + (root.adjuntos.length > 0 ? 60px : 8px));
+                            content-height: max(self.height, cuerpo.y + cuerpo.height + 8px);
                             cuerpo := TextInput {
                                 x: 0px;
-                                y: 0px;
+                                // Los archivos van arriba: en un mail largo, abajo no se verian
+                                y: root.renglones > 0 ? root.renglones * 56px + 8px : 0px;
                                 // Unos 70 caracteres por renglon
                                 width: min(lectura.width - 12px, 560px);
                                 height: self.preferred-height;
@@ -824,36 +910,15 @@ export component PanelMails inherits Window {
                                 selection-background-color: TintaMini.primario;
                                 selection-foreground-color: TintaMini.sobre-primario;
                             }
-                            HorizontalLayout {
-                                x: 0px;
-                                y: cuerpo.height + 16px;
-                                height: 38px;
-                                spacing: 8px;
-                                alignment: start;
-                                for a in root.adjuntos: Rectangle {
-                                    border-radius: 12px;
-                                    background: abre.has-hover ? TintaMini.realce : TintaMini.contenedor-alto;
-                                    HorizontalLayout {
-                                        padding-left: 10px;
-                                        padding-right: 14px;
-                                        spacing: 8px;
-                                        Simbolo {
-                                            text: "\u{e226}";
-                                            font-size: 19px;
-                                            color: TintaMini.primario;
-                                        }
-                                        Text {
-                                            text: a;
-                                            font-size: 13.5px;
-                                            color: TintaMini.texto;
-                                            vertical-alignment: center;
-                                        }
-                                    }
-                                    abre := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.navegador(); }
-                                    }
-                                }
+                            for a[i] in root.adjuntos: Archivo {
+                                x: mod(i, 2) * (self.width + 8px);
+                                y: floor(i / 2) * 56px;
+                                width: (lectura.width - 8px) / 2;
+                                datos: a;
+                                otro-icono: "\u{f090}";
+                                otro-nombre: "Save";
+                                clic => { root.abrir-adjunto(i); }
+                                otro => { root.guardar-adjunto(i); }
                             }
                         }
                         Recorrido {
@@ -958,7 +1023,7 @@ export component PanelMails inherits Window {
                         }
                         hoja := Flickable {
                             y: 160px;
-                            height: parent.height - self.y - 70px;
+                            height: parent.height - self.y - 70px - (los-archivos.height > 0px ? los-archivos.height + 12px : 0px);
                             interactive: false;
                             content-width: self.width;
                             content-height: max(self.height, c-texto.preferred-height + 8px);
@@ -1010,6 +1075,33 @@ export component PanelMails inherits Window {
                             total: hoja.content-height;
                             corrido: hoja.content-y;
                         }
+                        // Hasta dos renglones a la vista; los demas, con la rueda
+                        los-archivos := Flickable {
+                            x: 0px;
+                            y: parent.height - 68px - self.height;
+                            width: parent.width;
+                            height: root.w-renglones > 0 ? min(root.w-renglones, 2) * 56px - 8px : 0px;
+                            interactive: false;
+                            content-width: self.width;
+                            content-height: root.w-renglones * 56px - 8px;
+                            for a[i] in root.w-archivos: Archivo {
+                                x: mod(i, 2) * (self.width + 8px);
+                                y: floor(i / 2) * 56px;
+                                width: (los-archivos.width - 8px) / 2;
+                                datos: a;
+                                abre: false;
+                                otro-icono: "\u{e5cd}";
+                                otro-nombre: "Remove";
+                                otro => { root.sacar-archivo(i); }
+                            }
+                        }
+                        Recorrido {
+                            x: parent.width + 10px;
+                            y: los-archivos.y;
+                            height: los-archivos.height;
+                            total: los-archivos.content-height;
+                            corrido: los-archivos.content-y;
+                        }
                         Boton {
                             x: 0px;
                             y: parent.height - 56px;
@@ -1018,7 +1110,7 @@ export component PanelMails inherits Window {
                             fuerte: true;
                             clic => { root.enviar(); }
                         }
-                        if !root.de-verdad: Boton {
+                        Boton {
                             x: 108px;
                             y: parent.height - 56px;
                             icono: "\u{e226}";
@@ -1088,6 +1180,34 @@ export component PanelMails inherits Window {
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // Se arrastran archivos encima: donde sea que se suelten, van al mail
+            if root.soltando && root.estado == 0: Rectangle {
+                x: (root.va-ancho - self.width) / 2;
+                y: root.lado == 1 ? 76px : 14px;
+                width: root.ancho - 28px;
+                height: root.alto - 92px;
+                border-radius: 24px;
+                border-width: 2px;
+                border-color: TintaMini.primario;
+                background: TintaMini.superficie.with-alpha(0.92);
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Simbolo {
+                        text: "\u{e226}";
+                        font-size: 44px;
+                        color: TintaMini.primario;
+                    }
+                    Text {
+                        text: root.vista == 2 ? "Drop to attach" : "Drop to write a mail with this";
+                        font-size: 24px;
+                        font-weight: 500;
+                        color: TintaMini.texto;
+                        horizontal-alignment: center;
                     }
                 }
             }

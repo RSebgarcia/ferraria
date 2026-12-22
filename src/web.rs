@@ -144,6 +144,10 @@ impl Servidor {
                 "" => (nada, 0),
                 _ => (renglones.as_ptr(), u32::MAX),
             };
+            // Un mail con archivos (CAE-158) tarda lo que tarde la conexion
+            if cuerpo.len() > 256 * 1024 || tope > 16 * 1024 * 1024 {
+                WinHttpSetTimeouts(pedido.0, 10_000, 10_000, 600_000, 120_000);
+            }
             let largo = cuerpo.len() as u32;
             let datos = cuerpo.as_ptr().cast();
             if WinHttpSendRequest(pedido.0, renglones, largo_de_ellos, datos, largo, largo, 0) == 0
