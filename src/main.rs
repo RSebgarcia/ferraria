@@ -1145,6 +1145,16 @@ mod pruebas {
     #[ignore]
     fn dibuja_la_barra() {
         motor_de_dibujo();
+        // Los iconos son dibujos propios, si estan en esa carpeta (CAE-157)
+        let dibujo = |nombre: String| {
+            let carpeta = std::env::var("FERRARIA_VOLCAR").unwrap_or_default();
+            let ruta = std::path::Path::new(&carpeta).join(nombre);
+            (ruta
+                .is_file()
+                .then(|| slint::Image::load_from_path(&ruta).ok()))
+            .flatten()
+            .unwrap_or_default()
+        };
         let mut barras = Vec::new();
         for lado in Lado::TODOS {
             let abajo = lado.acostado();
@@ -1161,6 +1171,7 @@ mod pruebas {
             let tarea = |i: i32| Tarea {
                 clave: i.to_string().into(),
                 cuantas: i + 1,
+                icono: dibujo(format!("tarea-{i}.png")),
                 activa: i == 1,
                 nueva: i == 2,
                 ..Default::default()
@@ -1178,6 +1189,7 @@ mod pruebas {
             b.set_app_nombre_img(slint::Image::from_rgba8(titulo));
             let icono = |i: i32| IconoBandeja {
                 id: i.to_string().into(),
+                imagen: dibujo(format!("bandeja-{i}.png")),
                 nueva: i == 1,
                 ..Default::default()
             };

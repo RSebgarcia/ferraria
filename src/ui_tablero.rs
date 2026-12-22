@@ -930,6 +930,284 @@ fn curva(v: &[f64]) -> String {
 mod tests {
     use super::*;
 
+    /// Las capturas de la pagina (CAE-157), con datos inventados: el tablero y las utilidades en varios esquemas, en
+    /// la carpeta FERRARIA_VOLCAR. Con SLINT_SCALE_FACTOR=2 salen al doble. `cargo test dibuja_la_pagina -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_la_pagina() {
+        use crate::{tema, CopiadoFila, PanelUtilidades, PendienteFila, TintaMini};
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let tapa = image::open(format!("{carpeta}/tapa.png")).expect("falta tapa.png");
+        let tapa = |lado: u32, radio| {
+            Image::from_rgba8(crate::medios::recortar(&tapa, (lado, lado), radio))
+        };
+        const ESQUEMAS: [&str; 8] = [
+            "",
+            "caelestia/default",
+            "catppuccin/mocha",
+            "gruvbox/medium",
+            "everforest/medium",
+            "nord/medium",
+            "tokyonight/medium",
+            "rosepine/dawn",
+        ];
+        let paleta = |esquema: &str| {
+            (!esquema.is_empty()).then(|| {
+                let modo = if esquema.ends_with("dawn") {
+                    "claro"
+                } else {
+                    "oscuro"
+                };
+                tema::paleta(&tema::firma(&tema::Ajustes {
+                    esquema: esquema.into(),
+                    modo: modo.into(),
+                    ..Default::default()
+                }))
+            })
+        };
+        let tintar = |t: TintaMini, p: &tema::Paleta| {
+            t.set_superficie(p.de("surface"));
+            t.set_contenedor(p.de("surfaceContainer"));
+            t.set_contenedor_alto(p.de("surfaceContainerHigh"));
+            t.set_primario(p.de("primary"));
+            t.set_sobre_primario(p.de("onPrimary"));
+            t.set_secundario(p.de("secondary"));
+            t.set_terciario(p.de("tertiary"));
+            t.set_realce(p.de("secondaryContainer"));
+            t.set_sobre_realce(p.de("onSecondaryContainer"));
+            t.set_texto(p.de("onSurface"));
+            t.set_texto_suave(p.de("onSurfaceVariant"));
+            t.set_contenedor_primario(p.de("primaryContainer"));
+            t.set_sobre_contenedor_primario(p.de("onPrimaryContainer"));
+            t.set_contenedor_terciario(p.de("tertiaryContainer"));
+            t.set_contorno(p.de("outline"));
+        };
+        type Foto = Box<dyn Fn() -> slint::SharedPixelBuffer<slint::Rgba8Pixel>>;
+        let mut fotos: Vec<(String, Foto)> = Vec::new();
+        macro_rules! sacar {
+            ($nombre:expr, $p:expr, $t:expr) => {{
+                let (p, t) = ($p, $t);
+                p.set_animar(false);
+                p.set_abierto(true);
+                let w = p.window();
+                w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+                w.set_size(slint::LogicalSize::new(t.0, t.1));
+                p.show().unwrap();
+                let foto = move || p.window().take_snapshot().unwrap();
+                fotos.push(($nombre, Box::new(foto)));
+            }};
+        }
+        let casos = (ESQUEMAS.iter().map(|e| (INICIO, *e))).chain([
+            (MULTIMEDIA, ""),
+            (RENDIMIENTO, ""),
+            (TIEMPO, ""),
+        ]);
+        for (pestana, esquema) in casos {
+            let p = PanelTablero::new().unwrap();
+            if let Some(c) = paleta(esquema) {
+                tintar(p.global::<TintaMini>(), &c);
+                let hex = |rol: &str| {
+                    let c = c.de(rol);
+                    format!("#{:02x}{:02x}{:02x}", c.red(), c.green(), c.blue())
+                };
+                let roles = [
+                    "surface",
+                    "surfaceContainer",
+                    "surfaceContainerHigh",
+                    "outlineVariant",
+                    "onSurface",
+                    "onSurfaceVariant",
+                    "primary",
+                    "onPrimary",
+                    "secondary",
+                    "tertiary",
+                ];
+                println!("{esquema} {}", roles.map(hex).join(" "));
+            }
+            p.set_pestana(pestana);
+            p.set_horas("09".into());
+            p.set_minutos("41".into());
+            p.set_sistema("Windows 11".into());
+            p.set_prendida("up 2 hours, 14 minutes".into());
+            p.set_mes("December 2026".into());
+            p.set_dias(ModelRc::new(VecModel::from(calendario(
+                2026,
+                12,
+                (2026, 12, 22),
+            ))));
+            p.set_cpu(0.23);
+            p.set_cpu_modelo("8-core processor".into());
+            p.set_cpu_temp(48.0);
+            p.set_gpu(0.36);
+            p.set_gpu_modelo("Graphics card".into());
+            p.set_gpu_temp(52.0);
+            p.set_ram(0.42);
+            p.set_ram_texto(gigas(13_500_000_000, 34_000_000_000).into());
+            p.set_disco_c(0.58);
+            p.set_disco(0.58);
+            p.set_disco_texto(gigas(580_000_000_000, 1_000_000_000_000).into());
+            p.set_disco_letra("C:\\".into());
+            p.set_baja(red::velocidad(4_300_000.0).into());
+            p.set_sube(red::velocidad(610_000.0).into());
+            p.set_total("\u{2193} 1.8 GB  \u{2191} 240 MB".into());
+            let onda = |f: f64, a: f64| {
+                let v = (0..LECTURAS).map(|i| {
+                    let x = i as f64;
+                    (a * (0.55 + 0.3 * (x * f).sin() + 0.15 * (x * f * 2.7).cos())).clamp(0.02, 1.0)
+                });
+                curva(&v.collect::<Vec<_>>())
+            };
+            p.set_curva_baja(onda(0.42, 0.9).into());
+            p.set_curva_sube(onda(0.31, 0.35).into());
+            p.set_hay(true);
+            p.set_suena(true);
+            p.set_titulo("Paper Lanterns".into());
+            p.set_artista("The Night Ferry".into());
+            p.set_album("Harbour Songs".into());
+            p.set_avance(0.42);
+            p.set_posicion("1:34".into());
+            p.set_largo("3:44".into());
+            p.set_tapa_chica(tapa(288, 144.0));
+            p.set_tapa_grande(tapa(456, 228.0));
+            let letra = [
+                "The harbour keeps a light for me",
+                "I count the windows one by one",
+                "Paper lanterns over the water",
+                "Carry the evening slowly home",
+                "Nobody asks what time it is",
+                "We leave the radio turned low",
+            ];
+            p.set_letra(ModelRc::new(VecModel::from_iter(letra.map(Into::into))));
+            p.set_letra_va(2);
+            let lector = |app: &str, titulo: &str, elegido| LectorTablero {
+                app: app.into(),
+                titulo: titulo.into(),
+                artista: "The Night Ferry".into(),
+                icono: tapa(48, 24.0),
+                icono_chico: tapa(36, 18.0),
+                suena: elegido,
+                elegido,
+                ..Default::default()
+            };
+            p.set_lectores(ModelRc::new(VecModel::from(vec![lector(
+                "Music player",
+                "Paper Lanterns",
+                true,
+            )])));
+            p.set_clima_icono("\u{f172}".into());
+            p.set_clima_grados("24°C".into());
+            p.set_clima_estado("Partly cloudy".into());
+            p.set_ciudad("Cape Town".into());
+            p.set_fecha("Tuesday, December 22".into());
+            p.set_amanecer("05:52".into());
+            p.set_atardecer("20:14".into());
+            p.set_humedad("48%".into());
+            p.set_sensacion("25°C".into());
+            p.set_viento("12 km/h".into());
+            let dias = [
+                ("Tue", "22/12", "\u{f172}", "29° / 18°"),
+                ("Wed", "23/12", "\u{e81a}", "31° / 19°"),
+                ("Thu", "24/12", "\u{e81a}", "32° / 20°"),
+                ("Fri", "25/12", "\u{f176}", "26° / 18°"),
+                ("Sat", "26/12", "\u{f172}", "25° / 16°"),
+                ("Sun", "27/12", "\u{e81a}", "28° / 17°"),
+                ("Mon", "28/12", "\u{e81a}", "30° / 18°"),
+            ];
+            p.set_pronostico(ModelRc::new(VecModel::from_iter(dias.map(
+                |(nombre, fecha, icono, rango)| DiaClima {
+                    nombre: nombre.into(),
+                    fecha: fecha.into(),
+                    icono: icono.into(),
+                    rango: rango.into(),
+                },
+            ))));
+            let v = [
+                "clima",
+                "persona",
+                "reloj",
+                "calendario",
+                "medidas",
+                "musica",
+            ]
+            .map(String::from);
+            let (sitios, ancho, alto) = widgets::tablero(&v, false, false);
+            p.set_sitios(ModelRc::new(VecModel::from(sitios.to_vec())));
+            p.set_ancho_inicio(ancho);
+            p.set_alto_inicio(alto);
+            let nombre = if esquema.is_empty() {
+                pestana.to_string()
+            } else {
+                esquema.replace('/', "-")
+            };
+            sacar!(format!("pag-tablero-{nombre}"), p, (1100.0, 560.0));
+        }
+        let p = PanelUtilidades::new().unwrap();
+        let todas = ["atajos", "timer", "copiado", "capturas"].map(String::from);
+        let e = widgets::Encabezados {
+            utilidades: widgets::Forma::Alto,
+            titulos: true,
+            ..Default::default()
+        };
+        let (sitios, ancho, alto) = widgets::utiles(&todas, 900.0, &e);
+        p.set_lugares(ModelRc::new(VecModel::from(sitios.to_vec())));
+        p.set_ancho(ancho);
+        p.set_cabecera(0);
+        p.set_fecha("Tuesday, December 22".into());
+        p.set_detalle("2 things to do, the next one is Water the plants".into());
+        p.set_hay_wifi(true);
+        p.set_wifi(true);
+        p.set_hay_bluetooth(true);
+        p.set_hay_mic(true);
+        p.set_mic(true);
+        p.set_hay_sharex(true);
+        p.set_dia(0.6);
+        p.set_cabecera_icono("\u{e81a}".into());
+        p.set_pomodoro_anda(true);
+        p.set_pomodoro_reloj("17:20".into());
+        p.set_pomodoro_avance(0.31);
+        let pendiente = |id, texto: &str, hora: &str, hecho| PendienteFila {
+            id,
+            texto: texto.into(),
+            hora: hora.into(),
+            hecho,
+            ..Default::default()
+        };
+        p.set_pendientes(ModelRc::new(VecModel::from(vec![
+            pendiente(1, "Water the plants", "18:30", false),
+            pendiente(2, "Send the quote", "", false),
+            pendiente(3, "Book the train", "", true),
+        ])));
+        p.set_pendientes_faltan(2);
+        p.set_pendientes_hechos(1);
+        let copiado = |icono: &str, texto: &str, hace: &str| CopiadoFila {
+            icono: icono.into(),
+            texto: texto.into(),
+            hace: hace.into(),
+            ..Default::default()
+        };
+        p.set_copiado(ModelRc::new(VecModel::from(vec![
+            CopiadoFila {
+                es_color: true,
+                tono: slint::Color::from_rgb_u8(0x5b, 0x8d, 0xb8),
+                ..copiado("", "#5b8db8", "now")
+            },
+            copiado("\u{e873}", "Meet at the station at nine", "4 min"),
+            copiado("\u{e157}", "https://slint.dev", "12 min"),
+        ])));
+        sacar!("pag-utilidades".into(), p, (ancho + 25.0, alto + 25.0));
+        slint::Timer::single_shot(Duration::from_millis(2500), move || {
+            for (nombre, foto) in &fotos {
+                let f = foto();
+                let ruta = format!("{carpeta}/{nombre}.png");
+                let color = image::ColorType::Rgba8;
+                image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+            }
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop().unwrap();
+    }
+
     /// Dibuja Inicio y Media con uno y con varios reproductores, en la carpeta FERRARIA_VOLCAR (CAE-134):
     /// `cargo test dibuja_los_medios -- --ignored`
     #[test]

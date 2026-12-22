@@ -1051,7 +1051,11 @@ mod tests {
         };
         let en_su_lugar = monitores::lista()[0];
         let v = armar(&[m]).unwrap();
-        let foto = fondos(&[en_su_lugar], None).remove(0).0;
+        // FERRARIA_FONDO: otra imagen en vez de la foto del escritorio, para las capturas publicas (CAE-157)
+        let foto = match std::env::var("FERRARIA_FONDO") {
+            Ok(ruta) => Some(Arc::new(image::open(ruta).unwrap().into_rgb8())),
+            Err(_) => fondos(&[en_su_lugar], None).remove(0).0,
+        };
         let bases = ["Quiet", "Centered", "Poster", "Lyrics", "Flip", "Flip"];
         let ms = Duration::from_millis(300);
         let grande = v[0].clone();

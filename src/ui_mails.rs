@@ -225,7 +225,7 @@ struct Borrador {
 const CUENTAS: [(&str, &str, &str); 4] = [
     ("ho", "Personal", "\u{e88a}"),
     ("pr", "Projects", "\u{e8f9}"),
-    ("ou", "Outlook", "\u{e158}"),
+    ("ou", "Club", "\u{e158}"),
     ("st", "Studio", "\u{e3b7}"),
 ];
 
