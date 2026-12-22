@@ -16,7 +16,12 @@ use std::time::Duration;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
 
-pub const TITULO: &str = "ferraria-mails";
+/// En las pruebas, otro: si no, moverian la ventana de la Ferraria abierta.
+pub const TITULO: &str = if cfg!(test) {
+    "ferraria-mails-prueba"
+} else {
+    "ferraria-mails"
+};
 /// Lo que mide como mucho, en px logicos, y el aire que deja en el hueco del monitor.
 const TAMANO: (f32, f32) = (1180.0, 720.0);
 const AIRE: (f32, f32) = (64.0, 60.0);
@@ -106,10 +111,11 @@ struct Bandeja {
     responde: Cell<bool>,
     /// Lo que esta por salir
     mandando: RefCell<Option<Borrador>>,
-    /// La ventana que tenia el teclado antes del lanzador
+    /// La ultima ventana que tuvo el teclado antes que esta
     antes: Cell<isize>,
     cierre: slint::Timer,
     aviso: slint::Timer,
+    vigia: slint::Timer,
 }
 
 thread_local! {
@@ -174,11 +180,29 @@ impl Bandeja {
         monitores::mostrar(TITULO, true);
         self.teclado();
         p.invoke_enfocar();
+        self.vigilar();
         let debil = p.as_weak();
         slint::Timer::single_shot(Duration::from_millis(16), move || {
             if let Some(p) = debil.upgrade() {
                 p.set_animar(animar);
                 p.set_crecido(true);
+            }
+        });
+    }
+
+    /// Mientras esta abierta: si se vuelve a ella desde otra ventana, las teclas le llegan de nuevo.
+    fn vigilar(self: &Rc<Self>) {
+        let yo = self.clone();
+        let ms = Duration::from_millis(80);
+        self.vigia.start(slint::TimerMode::Repeated, ms, move || {
+            let activa = ventanas::activa();
+            if activa == monitores::ventana(TITULO) {
+                if !yo.panel.get_con_teclado() {
+                    yo.panel.invoke_retomar();
+                }
+            } else if activa != 0 && activa != monitores::ventana(ui_lanzador::TITULO) {
+                // Al cerrar, el teclado vuelve a la ultima que se uso
+                yo.antes.set(activa);
             }
         });
     }
@@ -196,6 +220,7 @@ impl Bandeja {
         if !p.get_abierto() {
             return false;
         }
+        self.vigia.stop();
         self.guardar_borrador();
         p.set_abierto(false);
         if devolver && ventanas::activa() == monitores::ventana(TITULO) {
@@ -526,6 +551,7 @@ pub fn armar(
 
 fn nueva(med: Medidas) -> Result<Rc<Bandeja>, slint::PlatformError> {
     let panel = PanelMails::new()?;
+    panel.set_titulo(TITULO.into());
     panel.set_radio(med.cajones);
     let b = Rc::new(Bandeja {
         panel,
@@ -540,6 +566,7 @@ fn nueva(med: Medidas) -> Result<Rc<Bandeja>, slint::PlatformError> {
         antes: Cell::new(0),
         cierre: slint::Timer::default(),
         aviso: slint::Timer::default(),
+        vigia: slint::Timer::default(),
     });
     let p = &b.panel;
     let yo = b.clone();
@@ -770,6 +797,36 @@ mod tests {
                 image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
             }
             slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop().unwrap();
+    }
+
+    /// Queda abierta medio minuto en el monitor 1 y cuenta lo que recibe, para probarla con clics y teclas de verdad.
+    #[test]
+    #[ignore]
+    fn recibe_teclas() {
+        crate::pruebas::motor_de_dibujo();
+        let b = nueva(crate::config::interna().medidas).unwrap();
+        a_la_vista(&b, -1700);
+        // La ventana recien existe con el programa andando
+        slint::Timer::single_shot(Duration::from_millis(300), || {
+            assert!(monitores::ubicar(TITULO, monitores::Capa::Escrita));
+        });
+        b.vigilar();
+        let yo = b.clone();
+        (b.panel).on_otra_cuenta(move |d| {
+            yo.otra_cuenta(d);
+            println!("cuenta {}", yo.cuenta.borrow());
+        });
+        let yo = b.clone();
+        b.panel.on_escapar(move || {
+            println!("escape con vista {}", yo.panel.get_vista());
+            if yo.panel.get_vista() == 2 {
+                yo.escapar();
+            }
+        });
+        slint::Timer::single_shot(Duration::from_secs(30), || {
+            slint::quit_event_loop().unwrap()
         });
         slint::run_event_loop().unwrap();
     }

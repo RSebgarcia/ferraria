@@ -227,6 +227,7 @@ component Renglon inherits Rectangle {
     in property <string> nombre;
     in-out property <string> texto;
     in property <string> error;
+    out property <bool> con-teclado: entrada.has-focus;
     callback cambio();
     public function enfocar() {
         entrada.focus();
@@ -354,6 +355,36 @@ export component PanelMails inherits Window {
     property <duration> reloj: midiendo ? animation-tick() : 0ms;
     changed reloj => { root.cuadro(); }
 
+    // Si a algun campo le llegan las teclas
+    out property <bool> con-teclado: entrada.has-focus || cuerpo.has-focus || c-para.con-teclado || c-asunto.con-teclado || c-texto.has-focus;
+    // Al volver de otra ventana, sin mover el cursor de lo que se escribia
+    public function retomar() {
+        if (vista == 2) {
+            c-texto.focus();
+        } else {
+            entrada.focus();
+        }
+    }
+    // Las que valen en la lista, este el cursor en lo buscado o en lo que se lee
+    function tecla(e: KeyEvent) -> EventResult {
+        if (e.text == Key.UpArrow) {
+            root.mover(-1);
+        } else if (e.text == Key.DownArrow) {
+            root.mover(1);
+        } else if (e.text == Key.Return) {
+            if (!e.repeat) {
+                root.enter();
+            }
+        } else if (e.text == Key.Tab) {
+            root.otra-cuenta(1);
+        } else if (e.text == Key.Backtab) {
+            root.otra-cuenta(-1);
+        } else {
+            return reject;
+        }
+        return accept;
+    }
+
     public function enfocar() {
         entrada.focus();
     }
@@ -391,7 +422,8 @@ export component PanelMails inherits Window {
         lista.content-y = max(lista.height - lista.content-height, -a);
     }
 
-    title: "ferraria-mails";
+    in property <string> titulo;
+    title: root.titulo;
     default-font-family: "Google Sans Flex";
     no-frame: true;
     background: transparent;
@@ -412,7 +444,7 @@ export component PanelMails inherits Window {
                 }
                 return accept;
             }
-            return reject;
+            return root.vista == 2 ? reject : root.tecla(e);
         }
 
         Cajon {
@@ -859,22 +891,7 @@ export component PanelMails inherits Window {
                         accessible-label: "Search mail";
                         edited => { root.buscar(self.text); }
                         key-pressed(e) => {
-                            if (e.text == Key.UpArrow) {
-                                root.mover(-1);
-                            } else if (e.text == Key.DownArrow) {
-                                root.mover(1);
-                            } else if (e.text == Key.Return) {
-                                if (!e.repeat) {
-                                    root.enter();
-                                }
-                            } else if (e.text == Key.Tab) {
-                                root.otra-cuenta(1);
-                            } else if (e.text == Key.Backtab) {
-                                root.otra-cuenta(-1);
-                            } else {
-                                return reject;
-                            }
-                            return accept;
+                            return root.tecla(e);
                         }
                     }
                 }

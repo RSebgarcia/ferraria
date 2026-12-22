@@ -83,6 +83,8 @@ pub fn lista() -> Vec<Monitor> {
 /// Donde va una ventana respecto de las de los programas.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Capa {
+    /// Siempre arriba, pero un clic le da el teclado: queda abierta mientras se usa otra cosa (CAE-150).
+    Escrita,
     /// Siempre arriba (la barra).
     Arriba,
     /// Siempre arriba, pero los clics la atraviesan (los avisos, CAE-55).
@@ -109,7 +111,7 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
         let mut ex = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
             | (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) as isize)
             & !(WS_EX_APPWINDOW as isize);
-        if matches!(capa, Capa::Comun | Capa::Escritorio) {
+        if matches!(capa, Capa::Comun | Capa::Escritorio | Capa::Escrita) {
             ex &= !(WS_EX_NOACTIVATE as isize);
         }
         let pasan = matches!(capa, Capa::Aire | Capa::Fondo);
@@ -137,7 +139,7 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
             match capa {
                 Capa::Fondo | Capa::Escritorio => HWND_BOTTOM,
                 Capa::Comun => HWND_NOTOPMOST,
-                Capa::Arriba | Capa::Aire => HWND_TOPMOST,
+                Capa::Arriba | Capa::Aire | Capa::Escrita => HWND_TOPMOST,
             },
             0,
             0,

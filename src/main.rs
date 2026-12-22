@@ -1046,7 +1046,6 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
             ui_osd::TITULO,
             ui_tablero::TITULO,
             ui_lanzador::TITULO,
-            ui_mails::TITULO,
             ui_utilidades::TITULO,
             ui_color::TITULO,
             ui_agenda::TITULO,
@@ -1055,6 +1054,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
             monitores::mostrar(t, false);
         }
         monitores::ubicar(ui_ajustes::TITULO, Capa::Comun);
+        monitores::ubicar(ui_mails::TITULO, Capa::Escrita);
+        monitores::mostrar(ui_mails::TITULO, false);
         // La agenda (CAE-90): el Inicio queda sobre el escritorio; la entera, escondida hasta que se la pide
         monitores::ubicar(ui_inicio::TITULO, Capa::Escritorio);
         monitores::ubicar(ui_inicio::ARRIBA, Capa::Escritorio);
