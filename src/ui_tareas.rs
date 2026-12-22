@@ -7,7 +7,7 @@ use crate::miniatura::Miniatura;
 use crate::monitores::{self, Monitor};
 use crate::pestanas::{Fila, Pestanas, Ventana};
 use crate::ui_arrastre::Flotante;
-use crate::{ventanas, Barra, FilaTarea, PanelTareas, VistaTarea};
+use crate::{ui_soltar, ventanas, Barra, FilaTarea, PanelTareas, VistaTarea};
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -180,7 +180,119 @@ struct Lista {
     previas: RefCell<Vec<Miniatura>>,
 }
 
+/// Que hay en el cajon a esa altura (px desde donde empieza el panel): una vista previa o, contando despues de ellas,
+/// un renglon. `corrida` es lo que se desplazo la lista (CAE-151).
+fn en_el_cajon(y: f32, vistas: usize, filas: usize, corrida: f32) -> Option<usize> {
+    let y = y - CABECERA;
+    let de_vistas = vistas as f32 * VISTA;
+    if y < 0.0 {
+        None
+    } else if y < de_vistas {
+        Some((y / VISTA) as usize)
+    } else {
+        let i = ((y - de_vistas - corrida) / FILA) as usize;
+        (i < filas).then_some(vistas + i)
+    }
+}
+
+/// Lo que esta por abrirse con un archivo encima (CAE-151): recien cuando se queda la espera entera en lo mismo.
+#[derive(Default)]
+struct PorAbrir<T> {
+    cual: RefCell<Option<T>>,
+    espera: slint::Timer,
+}
+
+impl<T: Clone + PartialEq + 'static> PorAbrir<T> {
+    /// El arrastre esta sobre `cual`. Devuelve si cambio; si se queda ahi, llama a `abrir`.
+    fn sobre(&self, cual: Option<T>, abrir: impl Fn(T) + 'static) -> bool {
+        if *self.cual.borrow() == cual {
+            return false;
+        }
+        self.espera.stop();
+        if let Some(c) = cual.clone() {
+            let f = move || abrir(c.clone());
+            self.espera
+                .start(slint::TimerMode::SingleShot, ui_soltar::ESPERA, f);
+        }
+        *self.cual.borrow_mut() = cual;
+        true
+    }
+}
+
 impl Lista {
+    /// Un archivo arrastrado paso sobre la barra: su ventana viene adelante o, si tiene varias, sale la lista.
+    fn archivo_en_barra(
+        self: &Rc<Self>,
+        b: &Barra,
+        punto: Option<(i32, i32)>,
+        por_abrir: &PorAbrir<slint::SharedString>,
+        traer: &Arc<dyn Fn(isize) + Send + Sync>,
+    ) {
+        let m = &self.lugar.m;
+        let a_lo_largo = |(x, y)| {
+            let px = if self.lugar.lado.acostado() {
+                x - m.x
+            } else {
+                y - m.y
+            };
+            px as f32 / b.get_escala()
+        };
+        let i = punto.map_or(-1, |p| b.invoke_tarea_en(a_lo_largo(p)));
+        let tarea = usize::try_from(i)
+            .ok()
+            .and_then(|i| b.get_tareas().row_data(i));
+        let cual = tarea.map(|t| t.clave);
+        let (l, bw, traer) = (self.clone(), b.as_weak(), traer.clone());
+        let abrir = move |clave: slint::SharedString| {
+            let Some(b) = bw.upgrade() else { return };
+            b.set_por_abrir("".into());
+            match l.grupo(&clave).as_ref().map(|g| g.ventanas.as_slice()) {
+                Some([v]) => {
+                    let (t, h) = (traer.clone(), v.hwnd);
+                    std::thread::spawn(move || t(h));
+                }
+                // El centro del icono, como en ui/barra.slint
+                Some(_) => l.sobre_icono(&clave, b.invoke_tarea_centro(i)),
+                None => {}
+            }
+        };
+        if por_abrir.sobre(cual.clone(), abrir) {
+            b.set_por_abrir(cual.unwrap_or_default());
+            if self.abierto() || self.encima.get().0 {
+                self.sobre_icono("", 0.0);
+            }
+        }
+    }
+
+    /// Lo mismo sobre la lista: la ventana o la pestana donde se queda.
+    fn archivo_en_cajon(self: &Rc<Self>, punto: Option<(i32, i32)>, por_abrir: &PorAbrir<usize>) {
+        let Some(p) = self.panel.upgrade() else {
+            return;
+        };
+        let vistas = self.vistas.borrow().len();
+        let cual = punto.filter(|_| p.get_abierto()).and_then(|(_, y)| {
+            let y = (y - p.window().position().y) as f32 / p.window().scale_factor();
+            let filas = p.get_filas().row_count();
+            en_el_cajon(y - p.get_panel_arriba(), vistas, filas, p.get_corrida())
+        });
+        if punto.is_some() != self.encima.get().1 {
+            self.sobre_cajon(punto.is_some());
+        }
+        let pw = p.as_weak();
+        let abrir = move |i: usize| {
+            let Some(p) = pw.upgrade() else { return };
+            p.set_por_abrir(-1);
+            if i < vistas {
+                p.invoke_vista_elegir(i as i32);
+            } else {
+                p.invoke_elegir((i - vistas) as i32);
+            }
+        };
+        if por_abrir.sobre(cual, abrir) {
+            p.set_por_abrir(cual.map_or(-1, |i| i as i32));
+        }
+    }
+
     fn grupo(&self, clave: &str) -> Option<Grupo> {
         let g = self.grupos.lock().ok()?;
         g.get(self.indice)?.get(clave).cloned()
@@ -449,7 +561,7 @@ pub fn armar(
     let mut paneles = Vec::new();
     for (i, (b, m)) in barras.iter().zip(mons).enumerate() {
         let p = PanelTareas::new()?;
-        let titulo = format!("ferraria-tareas-{i}");
+        let titulo = b.get_nombre().replace("barra", "tareas");
         p.set_nombre(titulo.clone().into());
         p.set_superficie(config::color(&cfg.colores.superficie));
         p.set_texto(config::color(&cfg.colores.texto));
@@ -480,6 +592,19 @@ pub fn armar(
         b.on_tarea_encima(move |clave, y| l.sobre_icono(&clave, y));
         let l = lista.clone();
         p.on_encima(move |v| l.sobre_cajon(v));
+
+        // Un archivo arrastrado desde otro programa (CAE-151)
+        let (l, bw, t) = (lista.clone(), b.as_weak(), traer.clone());
+        let por_abrir = PorAbrir::default();
+        ui_soltar::recibir(b.get_nombre().into(), move |punto| {
+            if let Some(b) = bw.upgrade() {
+                l.archivo_en_barra(&b, punto, &por_abrir, &t);
+            }
+        });
+        let (l, por_abrir) = (lista.clone(), PorAbrir::default());
+        ui_soltar::recibir(lista.titulo.clone(), move |punto| {
+            l.archivo_en_cajon(punto, &por_abrir)
+        });
 
         // Clic en el icono: la ultima ventana usada del programa. Si ya esta al frente, se minimiza
         // (CAE-124); la barra no toma el teclado, asi que la del frente sigue siendo la del programa
@@ -624,4 +749,144 @@ pub fn armar(
         paneles.push(p);
     }
     Ok(paneles)
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn que_hay_en_el_cajon() {
+        // La cabecera no abre nada
+        assert_eq!(en_el_cajon(20.0, 2, 3, 0.0), None);
+        // Las vistas previas y, despues, los renglones
+        assert_eq!(en_el_cajon(CABECERA + 1.0, 2, 3, 0.0), Some(0));
+        assert_eq!(en_el_cajon(CABECERA + VISTA + 1.0, 2, 3, 0.0), Some(1));
+        let filas = CABECERA + 2.0 * VISTA;
+        assert_eq!(en_el_cajon(filas + 1.0, 2, 3, 0.0), Some(2));
+        assert_eq!(en_el_cajon(filas + 2.0 * FILA + 1.0, 2, 3, 0.0), Some(4));
+        // Mas abajo del ultimo, nada
+        assert_eq!(en_el_cajon(filas + 3.0 * FILA + 1.0, 2, 3, 0.0), None);
+        // Con la lista desplazada un renglon
+        assert_eq!(en_el_cajon(filas + 1.0, 2, 30, -FILA), Some(3));
+    }
+
+    /// Una barra de prueba en el monitor 1, con las ventanas cuyo titulo empieza con "Soltar" agrupadas por la palabra que
+    /// sigue, para arrastrarles un archivo de verdad (CAE-151). PRUEBA_LADO es el borde (0 a 3) y dura PRUEBA_SEGUNDOS:
+    /// `cargo test arrastre_de_verdad -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn arrastre_de_verdad() {
+        let numero = |v: &str, si_no: usize| {
+            let n = std::env::var(v).ok().and_then(|n| n.parse().ok());
+            n.unwrap_or(si_no)
+        };
+        crate::pruebas::motor_de_dibujo();
+        let m = monitores::lista().into_iter().min_by_key(|m| m.x).unwrap();
+        let mut cfg = config::interna();
+        let lado = Lado::TODOS[numero("PRUEBA_LADO", 0)];
+        cfg.medidas.lado = lado;
+        let b = Barra::new().unwrap();
+        // Otro numero que las de la instalada: las ventanas se buscan por su titulo
+        b.set_nombre("ferraria-barra-9".into());
+        b.set_escala(m.escala);
+        b.set_acostada(lado.acostado());
+        b.set_al_reves(matches!(lado, Lado::Arriba | Lado::Derecha));
+        let largo = if lado.acostado() { m.ancho } else { m.alto };
+        b.set_largo(largo as f32 / m.escala);
+        b.set_orden(ModelRc::new(VecModel::from(vec![
+            "logo".into(),
+            "tareas".into(),
+        ])));
+        let grueso = (48.0 * m.escala) as i32;
+        let (x, y) = match lado {
+            Lado::Derecha => (m.x + m.ancho - grueso, m.y),
+            Lado::Abajo => (m.x, m.y + m.alto - grueso),
+            _ => (m.x, m.y),
+        };
+        let w = b.window();
+        w.set_position(slint::PhysicalPosition::new(x, y));
+        let (an, al) = if lado.acostado() {
+            (m.ancho, grueso)
+        } else {
+            (grueso, m.alto)
+        };
+        w.set_size(slint::PhysicalSize::new(an as u32, al as u32));
+        b.show().unwrap();
+
+        let mut mias: HashMap<String, Grupo> = HashMap::new();
+        for t in ventanas::tareas() {
+            let Some(clave) = t.titulo.strip_prefix("Soltar ") else {
+                continue;
+            };
+            let clave = clave.split(' ').next().unwrap().to_string();
+            let g = mias.entry(clave.clone()).or_insert(Grupo {
+                nombre: clave,
+                navegador: false,
+                nueva: false,
+                ventanas: Vec::new(),
+            });
+            g.ventanas.push(Ventana {
+                hwnd: t.hwnd,
+                titulo: t.titulo,
+            });
+        }
+        let mut claves: Vec<_> = mias.keys().cloned().collect();
+        claves.sort();
+        println!("programas: {claves:?}");
+        let tarea = |c: &String| crate::Tarea {
+            clave: c.into(),
+            cuantas: mias[c].ventanas.len() as i32,
+            ..Default::default()
+        };
+        b.set_tareas(ModelRc::new(VecModel::from_iter(claves.iter().map(tarea))));
+
+        // Como en main.rs: lo que maneja GlazeWM se le pide a el
+        let glaze = crate::glazewm::GlazeWm {
+            cli: config::expandir(&cfg.glazewm.cli),
+            config: config::expandir(&cfg.glazewm.config),
+        };
+        let manejadas = glaze.escritorios().map(|e| e.ventanas).unwrap_or_default();
+        println!(
+            "las maneja GlazeWM: {}",
+            mias.values()
+                .flat_map(|g| &g.ventanas)
+                .filter(|v| manejadas.contains_key(&v.hwnd))
+                .count()
+        );
+        let traer = Arc::new(move |h: isize| {
+            if let Some(v) = manejadas.get(&h).filter(|_| !ventanas::minimizada(h)) {
+                glaze.ordenar(&["focus", "--container-id", &v.id]);
+                std::thread::sleep(Duration::from_millis(60));
+                println!("GlazeWM la trajo: {}", ventanas::activa() == h);
+                if ventanas::activa() == h {
+                    return;
+                }
+            }
+            ventanas::activar(h);
+            println!("con el teclado: {}", ventanas::activa() == h);
+        });
+        let paneles = armar(
+            std::slice::from_ref(&b),
+            &[m],
+            &cfg,
+            Arc::new(Mutex::new(vec![mias])),
+            traer,
+            Arc::new(|_, _| {}),
+            Rc::new(Flotante::nuevo().unwrap()),
+        )
+        .unwrap();
+        slint::Timer::single_shot(Duration::from_millis(100), move || {
+            for t in ["ferraria-barra-9", "ferraria-tareas-9"] {
+                monitores::ubicar(t, monitores::Capa::Arriba);
+                monitores::mostrar(t, t.starts_with("ferraria-barra"));
+            }
+            ui_soltar::registrar();
+            println!("lista");
+        });
+        let dura = Duration::from_secs(numero("PRUEBA_SEGUNDOS", 60) as u64);
+        slint::Timer::single_shot(dura, || slint::quit_event_loop().unwrap());
+        slint::run_event_loop().unwrap();
+        drop(paneles);
+    }
 }

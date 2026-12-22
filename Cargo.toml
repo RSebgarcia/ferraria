@@ -54,6 +54,8 @@ windows = { version = "0.62", features = [
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Ole",
+  # Lo que se arrastra sobre la barra (CAE-151)
+  "Win32_System_SystemServices",
   "Win32_System_Variant",
   "Win32_UI_Accessibility",
   "Win32_UI_Shell_PropertiesSystem",

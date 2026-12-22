@@ -18,6 +18,21 @@ export struct VistaTarea {
     maximizada: bool,
 }
 
+// Con un archivo encima se llena de izquierda a derecha; llena, se abre (CAE-151)
+component Carga inherits Rectangle {
+    in property <bool> va;
+    in property <bool> animar;
+    in property <color> tinta;
+    property <float> carga: va ? 1 : 0;
+    animate carga { duration: !animar ? 0ms : va ? 500ms : 150ms; }
+    Rectangle {
+        x: 0px;
+        width: root.width * carga;
+        border-radius: root.border-radius;
+        background: tinta;
+    }
+}
+
 component BotonVista inherits Rectangle {
     in property <string> icono;
     in property <string> nombre;
@@ -100,6 +115,11 @@ export component PanelTareas inherits Window {
     out property <length> previa-x: cajon.corrido + cajon.caja-izquierda + cajon.panel-x + 16px;
     out property <length> previa-y: cajon.corrido-y + cajon.caja-arriba + cajon.panel-y + 44px + 8px;
     out property <float> previa-opacidad: cajon.aparecido * cajon.entrado;
+    // Donde empieza el panel, y cuanto se corrio la lista, para un archivo que se arrastra encima (CAE-151)
+    out property <length> panel-arriba: root.previa-y - 52px;
+    out property <length> corrida: lista.content-y;
+    // La vista previa o, contando despues de ellas, el renglon que esta por abrirse (-1 ninguno)
+    in property <int> por-abrir: -1;
     callback previa-movio();
     changed previa-x => {
         root.previa-movio();
@@ -167,6 +187,12 @@ export component PanelTareas inherits Window {
                     background: texto.transparentize(tarjeta.pressed ? 0.88 : tarjeta.has-hover ? 0.93 : 0.96);
                     animate background { duration: 200ms; }
 
+                    Carga {
+                        va: root.por-abrir == i;
+                        animar: root.animar;
+                        border-radius: 16px;
+                        tinta: realce;
+                    }
                     tarjeta := TouchArea {
                         mouse-cursor: pointer;
                         clicked => {
@@ -215,7 +241,7 @@ export component PanelTareas inherits Window {
                     }
                 }
 
-                Flickable {
+                lista := Flickable {
                     x: 8px;
                     y: 44px + vistas.length * vista;
                     width: parent.width - 16px;
@@ -241,6 +267,12 @@ export component PanelTareas inherits Window {
                             height: 30px;
                             border-radius: 12px;
                             background: f.activa ? realce : transparent;
+                            Carga {
+                                va: root.por-abrir == vistas.length + i;
+                                animar: root.animar;
+                                border-radius: 12px;
+                                tinta: f.activa ? texto.transparentize(0.75) : realce;
+                            }
                             // La capa de estado al pasar el mouse
                             Rectangle {
                                 border-radius: 12px;

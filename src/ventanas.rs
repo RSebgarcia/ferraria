@@ -10,7 +10,7 @@
 
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::OnceLock;
 use windows_sys::w;
@@ -30,8 +30,9 @@ use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
-    VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_LWIN, VK_MENU, VK_RIGHT, VK_TAB,
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
+    KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_LBUTTON, VK_LEFT, VK_LWIN, VK_MENU, VK_RBUTTON,
+    VK_RIGHT, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, GetAncestor, GetClassNameW,
@@ -39,11 +40,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
     PostMessageW, RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW,
     SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindowAsync, GA_ROOT, GWL_EXSTYLE,
-    GW_OWNER, HSHELL_HIGHBIT, HSHELL_REDRAW, MSG, SC_MINIMIZE, SC_RESTORE, SM_CXPADDEDBORDER,
-    SM_CXSIZEFRAME, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_RESTORE,
-    SW_SHOWMINNOACTIVE, WINDOWPLACEMENT, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE,
-    WM_SYSCOMMAND, WNDCLASSW, WPF_ASYNCWINDOWPLACEMENT, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    GW_OWNER, HSHELL_HIGHBIT, HSHELL_REDRAW, HWND_NOTOPMOST, HWND_TOPMOST, MSG, SC_MINIMIZE,
+    SC_RESTORE, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SW_MAXIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, WINDOWPLACEMENT,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WM_SYSCOMMAND, WNDCLASSW,
+    WPF_ASYNCWINDOWPLACEMENT, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 
 const CLAVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
@@ -360,6 +362,33 @@ pub fn activa() -> isize {
     unsafe { GetForegroundWindow() as isize }
 }
 
+static ARRASTRE: AtomicBool = AtomicBool::new(false);
+
+/// Otro programa paso por la barra con algo en la mano (CAE-151).
+pub fn empezo_un_arrastre() {
+    ARRASTRE.store(true, Ordering::Relaxed);
+}
+
+/// Si todavia lo lleva: dura mientras no suelte el boton del mouse.
+fn arrastrando() -> bool {
+    let apretado = |b: VIRTUAL_KEY| unsafe { GetAsyncKeyState(b as i32) < 0 };
+    if !apretado(VK_LBUTTON) && !apretado(VK_RBUTTON) {
+        ARRASTRE.store(false, Ordering::Relaxed);
+    }
+    ARRASTRE.load(Ordering::Relaxed)
+}
+
+/// La pone delante de las demas sin darle el teclado: eso Windows se lo permite a cualquiera.
+unsafe fn subir(h: HWND) {
+    if GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 {
+        return;
+    }
+    // "Async": una ventana colgada no nos cuelga
+    let f = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS;
+    SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, f);
+    SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, f);
+}
+
 /// Trae la ventana al frente (la restaura si estaba minimizada). Espera: va en un hilo aparte.
 pub fn activar(hwnd: isize) {
     let h = hwnd as HWND;
@@ -380,6 +409,10 @@ pub fn activar(hwnd: isize) {
         SetForegroundWindow(h);
         if GetForegroundWindow() == h {
             return;
+        }
+        // Con un archivo en la mano, el Alt de abajo le cambiaria al arrastre lo que hace (CAE-151)
+        if arrastrando() {
+            return subir(h);
         }
         // Windows solo deja pasar el frente a otra ventana a quien acaba de tocar el teclado:
         // con Alt apretado mientras se pide alcanza, y evita AttachThreadInput (AGENTS.md).
