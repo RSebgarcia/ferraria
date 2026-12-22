@@ -420,6 +420,99 @@ component EditorProyecto inherits Rectangle {
     }
 }
 
+// Jira: conectar la cuenta con un token, y como viene. Solo donde hay historias para traer (src/jira.rs)
+component EditorJira inherits Rectangle {
+    in property <bool> conectada;
+    in property <bool> ocupada;
+    in property <string> mensaje;
+    in property <bool> error;
+    in-out property <string> correo;
+    in-out property <string> clave;
+    callback conectar();
+    callback actualizar();
+    callback olvidar();
+    callback pagina();
+    callback cancelar();
+    callback teclado();
+    height: capa.preferred-height;
+    border-radius: 24px;
+    background: TintaMini.contenedor;
+    drop-shadow-blur: 30px;
+    drop-shadow-color: #00000080;
+    TouchArea { }
+    capa := VerticalLayout {
+        padding: 22px;
+        spacing: 12px;
+        Text {
+            text: "Jira";
+            font-size: 16px;
+            font-weight: 600;
+            color: TintaMini.texto;
+        }
+        Text {
+            text: conectada ? "Conectada. Las historias se actualizan solas cada media hora mientras Ferraria está abierta. En Jira no se cambia nada." : "1. Creá una clave en tu cuenta de Atlassian con el botón de abajo (elegí «Create API token», el común).\n2. Copiala y pegala acá. Queda guardada solo en esta PC, cifrada.";
+            font-size: 13px;
+            color: TintaMini.texto-suave;
+            wrap: word-wrap;
+        }
+        if !conectada: HorizontalLayout {
+            alignment: start;
+            Pildora {
+                texto: "Abrir la página para crearla";
+                icono: "\u{e89e}";
+                clic => { root.pagina(); }
+            }
+        }
+        if !conectada: Campo {
+            texto <=> root.correo;
+            pista: "Tu correo de Atlassian";
+            nombre: "Correo de Atlassian";
+            aceptar => { root.conectar(); }
+            escapar => { root.cancelar(); }
+            teclado => { root.teclado(); }
+        }
+        if !conectada: Campo {
+            texto <=> root.clave;
+            oculto: true;
+            pista: "La clave";
+            nombre: "Clave de Atlassian";
+            aceptar => { root.conectar(); }
+            escapar => { root.cancelar(); }
+            teclado => { root.teclado(); }
+        }
+        if mensaje != "": Text {
+            text: mensaje;
+            font-size: 12.5px;
+            color: error ? TintaMini.error : TintaMini.texto;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            if conectada: Pildora {
+                texto: "Desconectar";
+                clic => { root.olvidar(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Pildora {
+                texto: "Cerrar";
+                clic => { root.cancelar(); }
+            }
+            Pildora {
+                texto: ocupada ? "Un momento…" : conectada ? "Actualizar ahora" : "Conectar";
+                icono: conectada ? "\u{e5d5}" : "\u{e5ca}";
+                prendido: true;
+                clic => {
+                    if (conectada) {
+                        root.actualizar();
+                    } else {
+                        root.conectar();
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component PanelAgendaCompleta inherits Window {
     in property <bool> abierto;
     in property <length> radio: 16px;
@@ -470,6 +563,23 @@ export component PanelAgendaCompleta inherits Window {
     in property <[color]> colores;
     in property <string> p-error;
     in-out property <bool> p-confirmando;
+    // Jira: si hay algo para traer en esta PC, y su ventanita
+    in property <bool> jira;
+    in-out property <bool> jira-abierta;
+    in property <bool> jira-conectada;
+    in property <bool> jira-ocupada;
+    in property <string> jira-mensaje;
+    in property <bool> jira-error;
+    in-out property <string> jira-correo;
+    in-out property <string> jira-clave;
+    callback jira-conectar();
+    callback jira-actualizar();
+    callback jira-olvidar();
+    callback jira-pagina();
+    function cerrar-jira() {
+        root.jira-abierta = false;
+        root.jira-clave = "";
+    }
     callback anotar(string);
     callback tildar(string);
     callback destildar(string);
@@ -519,6 +629,8 @@ export component PanelAgendaCompleta inherits Window {
                     root.editando = "";
                 } else if (root.proyecto-editando != "") {
                     root.proyecto-editando = "";
+                } else if (root.jira-abierta) {
+                    root.cerrar-jira();
                 } else {
                     root.cerrar();
                 }
@@ -560,6 +672,11 @@ export component PanelAgendaCompleta inherits Window {
                     cuenta: s.cuenta;
                     elegida: root.seccion == i;
                     clic => { root.seccion = i; }
+                }
+                if root.jira: Seccion {
+                    icono: root.jira-conectada && !root.jira-error ? "\u{e627}" : "\u{e629}";
+                    nombre: "Jira";
+                    clic => { root.jira-abierta = true; }
                 }
             }
             Rectangle {
@@ -1057,12 +1174,13 @@ export component PanelAgendaCompleta inherits Window {
             }
 
             // Encima: cambiar una tarea o un proyecto
-            if root.editando != "" || root.proyecto-editando != "": Rectangle {
+            if root.editando != "" || root.proyecto-editando != "" || root.jira-abierta: Rectangle {
                 background: #00000066;
                 TouchArea {
                     clicked => {
                         root.editando = "";
                         root.proyecto-editando = "";
+                        root.cerrar-jira();
                     }
                 }
             }
@@ -1083,6 +1201,23 @@ export component PanelAgendaCompleta inherits Window {
                 cancelar => { root.editando = ""; }
                 teclado => { root.teclado(); }
                 init => { self.enfocar(); }
+            }
+            if root.jira-abierta: EditorJira {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 560px;
+                conectada: root.jira-conectada;
+                ocupada: root.jira-ocupada;
+                mensaje: root.jira-mensaje;
+                error: root.jira-error;
+                correo <=> root.jira-correo;
+                clave <=> root.jira-clave;
+                conectar => { root.jira-conectar(); }
+                actualizar => { root.jira-actualizar(); }
+                olvidar => { root.jira-olvidar(); }
+                pagina => { root.jira-pagina(); }
+                cancelar => { root.cerrar-jira(); }
+                teclado => { root.teclado(); }
             }
             if root.proyecto-editando != "": EditorProyecto {
                 x: (parent.width - self.width) / 2;
