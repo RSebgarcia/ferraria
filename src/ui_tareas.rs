@@ -772,7 +772,7 @@ mod pruebas {
     }
 
     /// Una barra de prueba en el monitor 1, con las ventanas cuyo titulo empieza con "Soltar" agrupadas por la palabra que
-    /// sigue, para arrastrarles un archivo de verdad (CAE-151). PRUEBA_LADO es el borde (0 a 3) y dura PRUEBA_SEGUNDOS:
+    /// sigue, para arrastrarles un archivo de verdad (CAE-151). PRUEBA_LADO es el borde (0 a 3), PRUEBA_SIN_GLAZE=1 las trae sin GlazeWM y dura PRUEBA_SEGUNDOS:
     /// `cargo test arrastre_de_verdad -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -794,10 +794,9 @@ mod pruebas {
         b.set_al_reves(matches!(lado, Lado::Arriba | Lado::Derecha));
         let largo = if lado.acostado() { m.ancho } else { m.alto };
         b.set_largo(largo as f32 / m.escala);
-        b.set_orden(ModelRc::new(VecModel::from(vec![
-            "logo".into(),
-            "tareas".into(),
-        ])));
+        // El "|" ocupa lo que sobra: sin el, la ventana no pasa de lo que miden los iconos
+        let orden = ["logo", "tareas", "|"].map(slint::SharedString::from);
+        b.set_orden(ModelRc::new(VecModel::from(orden.to_vec())));
         let grueso = (48.0 * m.escala) as i32;
         let (x, y) = match lado {
             Lado::Derecha => (m.x + m.ancho - grueso, m.y),
@@ -846,7 +845,11 @@ mod pruebas {
             cli: config::expandir(&cfg.glazewm.cli),
             config: config::expandir(&cfg.glazewm.config),
         };
-        let manejadas = glaze.escritorios().map(|e| e.ventanas).unwrap_or_default();
+        let manejadas = (numero("PRUEBA_SIN_GLAZE", 0) == 0)
+            .then(|| glaze.escritorios())
+            .flatten()
+            .map(|e| e.ventanas)
+            .unwrap_or_default();
         println!(
             "las maneja GlazeWM: {}",
             mias.values()
@@ -866,6 +869,9 @@ mod pruebas {
             ventanas::activar(h);
             println!("con el teclado: {}", ventanas::activa() == h);
         });
+        // Aca no se usa, y a la vista taparia
+        let flotante = Rc::new(Flotante::nuevo().unwrap());
+        flotante.panel().unwrap().hide().unwrap();
         let paneles = armar(
             std::slice::from_ref(&b),
             &[m],
@@ -873,7 +879,7 @@ mod pruebas {
             Arc::new(Mutex::new(vec![mias])),
             traer,
             Arc::new(|_, _| {}),
-            Rc::new(Flotante::nuevo().unwrap()),
+            flotante,
         )
         .unwrap();
         slint::Timer::single_shot(Duration::from_millis(100), move || {
