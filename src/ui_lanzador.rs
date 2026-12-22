@@ -2158,6 +2158,47 @@ pub fn armar(
 mod tests {
     use super::*;
 
+    /// El lanzador de verdad, afuera de la pantalla, con busquedas que no muestran nada de nadie (CAE-157)
+    #[test]
+    #[ignore]
+    fn dibuja_las_busquedas() {
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let m = Monitor {
+            x: 0,
+            y: 0,
+            ancho: 1920,
+            alto: 1080,
+            escala: 1.0,
+        };
+        armar(&[m], &crate::config::interna(), Arc::new(|_| {})).unwrap();
+        let l = el_lanzador().unwrap();
+        let w = l.panel.window();
+        w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+        crate::tamano::medir(w, ANCHO + 2.0 * l.med.cajones + FICHA, ALTO);
+        l.panel.set_animar(false);
+        l.panel.set_cabecera(2);
+        l.panel.set_abierto(true);
+        l.panel.show().unwrap();
+        l.leer_apps();
+        let casos = [">", ">scheme ", "/settings display"];
+        for (i, t) in casos.into_iter().enumerate() {
+            let (a, b, carpeta) = (l.clone(), l.clone(), carpeta.clone());
+            let ms = 4000 * i as u64;
+            slint::Timer::single_shot(Duration::from_millis(2500 + ms), move || a.escribir(t));
+            slint::Timer::single_shot(Duration::from_millis(6000 + ms), move || {
+                let f = b.panel.window().take_snapshot().unwrap();
+                let ruta = format!("{carpeta}/pag-lanzador-{i}.png");
+                let color = image::ColorType::Rgba8;
+                image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+                if i == casos.len() - 1 {
+                    slint::quit_event_loop().unwrap();
+                }
+            });
+        }
+        slint::run_event_loop_until_quit().unwrap();
+    }
+
     /// Dibuja lo que contesta YouTube Music de verdad, afuera de la pantalla, en la carpeta FERRARIA_VOLCAR (CAE-136):
     /// `cargo test dibuja_las_canciones -- --ignored`
     #[test]

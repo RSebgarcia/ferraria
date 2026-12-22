@@ -3,54 +3,183 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ferraria | A calmer desktop for Windows 11</title>
-<meta name="description" content="Ferraria is a free desktop for Windows 11: a bar, launcher, dashboard and panels that take their colors from your wallpaper.">
-<meta name="theme-color" content="#1a1213">
+<title>Ferraria | A native desktop for Windows 11</title>
+<meta name="description" content="Ferraria is a free desktop for Windows 11: a bar, a launcher, a dashboard and panels that take their colors from your wallpaper, in one native program.">
+<meta property="og:title" content="Ferraria">
+<meta property="og:description" content="A native desktop for Windows 11 that takes its colors from your wallpaper.">
+<meta property="og:image" content="https://rsebgarcia.github.io/ferraria/img/escritorio.webp">
+<meta name="theme-color" content="#1b1416">
 <link rel="icon" href="img/ferraria.png">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
 <header class="nav">
   <a class="marca" href="./"><img src="img/ferraria.png" alt="" width="32" height="32">Ferraria</a>
-  <nav><a href="privacy.html">Privacy</a><a href="https://github.com/RSebgarcia/ferraria">Source code</a></nav>
+  <nav><a class="ancha" href="./#everything">Features</a><a href="changelog.html">Changelog</a><a class="ancha" href="privacy.html">Privacy</a><a href="https://github.com/RSebgarcia/ferraria">Source code</a></nav>
 </header>
 
 <main>
   <section class="hero ancho">
-    <div>
-      <h1>A calmer desktop for Windows 11</h1>
-      <p>A bar, a launcher and panels that take their colors from your wallpaper.</p>
+    <header>
+      <div>
+        <h1>Windows 11, with a desktop that feels yours</h1>
+        <p>A bar, a launcher and panels that take their colors from your wallpaper. One native program, free and open source.</p>
+      </div>
       <a class="boton" href="https://github.com/RSebgarcia/ferraria/releases/latest/download/Ferraria-Setup.exe">Download for Windows</a>
-    </div>
-    <div class="marco"><img src="img/escritorio.webp" width="1500" height="1046" alt="Ferraria's bar on the left edge, its theme settings in the middle and the power menu on the right"></div>
+    </header>
+    <div class="escritorio"><img src="img/escritorio.webp" width="1840" height="1036" alt="A desktop with Ferraria: the bar on the left edge, the dashboard coming down from the top and the utilities in the bottom right corner, over a sunset in warm colors"></div>
   </section>
 
-  <section class="tramo lado ancho">
-    <div class="marco foto"><img src="img/posiciones.webp" width="750" height="534" loading="lazy" alt="A map of the screen where the bar and each panel can be dragged"></div>
+  <section class="tramo colores ancho" id="colors">
+    <h2>Change the wallpaper and everything follows</h2>
+    <p class="baja">Ferraria reads the colors of your wallpaper and paints every panel with them. It also brings 24 ready-made schemes. Try some on this page.</p>
+    <div class="muestras" role="group" aria-label="Color scheme">
+      <button type="button" aria-pressed="true" data-esquema="dynamic" data-colores="#1b1416 #271f21 #30262a #44363a #f1e3e4 #cdb8ba #f28c8c #3a1117 #e5bdbe #e6c08d" style="--a:#f28c8c;--b:#e5bdbe;--c:#e6c08d"><i></i>From a wallpaper</button>
+      <button type="button" aria-pressed="false" data-esquema="caelestia" data-colores="#0a0f0f #131b1a #192120 #3f4a49 #dce8e6 #a2adac #9bd0cc #0d4845 #b0ccc9 #d5efff" style="--a:#9bd0cc;--b:#b0ccc9;--c:#d5efff"><i></i>Caelestia</button>
+      <button type="button" aria-pressed="false" data-esquema="catppuccin" data-colores="#131317 #201f23 #2a292e #47464f #e5e1e7 #c8c5d1 #c2c1ff #2a2a60 #c6c4e0 #f5b2e0" style="--a:#c2c1ff;--b:#c6c4e0;--c:#f5b2e0"><i></i>Catppuccin</button>
+      <button type="button" aria-pressed="false" data-esquema="gruvbox" data-colores="#101415 #1c2021 #272b2b #3e494a #e0e3e4 #bec8ca #81d3e0 #00363d #adccd1 #ddb9f7" style="--a:#81d3e0;--b:#adccd1;--c:#ddb9f7"><i></i>Gruvbox</button>
+      <button type="button" aria-pressed="false" data-esquema="everforest" data-colores="#343f44 #3d484d #475258 #56635f #e2d8c0 #c3cbbd #7fbbb3 #1f2a2e #83c092 #a7c080" style="--a:#7fbbb3;--b:#83c092;--c:#a7c080"><i></i>Everforest</button>
+      <button type="button" aria-pressed="false" data-esquema="nord" data-colores="#3b4252 #434c5e #4c566a #5b667c #eceff4 #d8dee9 #88c0d0 #232a36 #81a1c1 #5e81ac" style="--a:#88c0d0;--b:#81a1c1;--c:#5e81ac"><i></i>Nord</button>
+      <button type="button" aria-pressed="false" data-esquema="tokyonight" data-colores="#24283b #2a2f41 #3b4261 #3b4261 #c0caf5 #a9b1d6 #7aa2f7 #1a1b26 #9ece6a #bb9af7" style="--a:#7aa2f7;--b:#9ece6a;--c:#bb9af7"><i></i>Tokyo Night</button>
+      <button type="button" aria-pressed="false" data-esquema="rosepine" data-colores="#fff8f0 #f4ede3 #eee7dd #cec6b3 #1e1b15 #4c4638 #7c671d #ffffff #695e3b #647d3e" style="--a:#7c671d;--b:#695e3b;--c:#647d3e"><i></i>Rosé Pine Dawn</button>
+    </div>
+    <div class="pantalla"><div class="tablero"><img src="img/tablero-dynamic.webp" width="1810" height="886" alt="The dashboard: weather, clock, calendar, usage of the PC and the song that is playing"></div></div>
+  </section>
+
+  <section class="tramo ancho" id="numbers">
+    <div class="numeros">
+      <div>
+        <p class="enorme">110<small>MB</small></p>
+        <p class="cuenta">of memory for the whole desktop, on two monitors. Our own earlier version, made with web pages, needed about 1.5 GB and 22 processes.</p>
+      </div>
+      <dl class="cifras">
+        <div><dt>to download, fonts and icons included</dt><dd>11.5 MB</dd></div>
+        <div><dt>from opening it to a finished desktop</dt><dd>2 seconds</dd></div>
+        <div><dt>of one processor core while you use the PC</dt><dd>About 3%</dd></div>
+        <div><dt>browsers inside. It is all native, written in Rust</dt><dd>Zero</dd></div>
+        <div><dt>automatic tests, plus 45 that draw the panels to review them</dt><dd>157</dd></div>
+        <div><dt>changes in the first 14 days, all public</dt><dd>276</dd></div>
+      </dl>
+      <p class="medido">Measured in December 2026 on one PC, with a Ryzen 5 5600, two monitors and Ferraria in daily use. Memory is what the program keeps for itself (private memory), and it moves with what you turn on. Yours may differ.</p>
+    </div>
+  </section>
+
+  <section class="tramo lanza ancho" id="launcher">
+    <div class="pantalla"><img src="img/lanzador.webp" width="1372" height="940" loading="lazy" alt="The launcher showing its actions: color picker, emojis, clipboard, wallpaper and shortcuts"></div>
     <div>
-      <h2>Everything where you want it</h2>
-      <p>Put the bar on any side of the screen and drag each panel to its place. Open the launcher with the Windows key to find apps, files, settings and games.</p>
+      <h2>Press Win and type</h2>
+      <p class="baja">Apps, files, games and Windows settings in one list. A word narrows it down.</p>
+      <dl class="teclas">
+        <dt><kbd>/pdf budget</kbd></dt><dd>Only files of that kind, from all your drives</dd>
+        <dt><kbd>/games</kbd></dt><dd>What you have on Steam and Riot</dd>
+        <dt><kbd>/settings</kbd></dt><dd>The pages and tools of Windows</dd>
+        <dt><kbd>/yt</kbd></dt><dd>Songs on YouTube Music</dd>
+        <dt><kbd>:cat</kbd></dt><dd>Emojis, pasted where you were writing</dd>
+        <dt><kbd>&gt;</kbd></dt><dd>Actions: wallpaper, colors, captures, session</dd>
+      </dl>
+    </div>
+  </section>
+
+  <section class="tramo" id="dashboard">
+    <div class="ancho">
+      <h2>The rest of your day is at the top edge</h2>
+      <p class="baja">Move the mouse there, or press Win+Alt+A, and the dashboard comes down.</p>
+    </div>
+    <div class="pasa" tabindex="0" role="region" aria-label="Pages of the dashboard">
+      <figure><div class="pantalla"><img src="img/media.webp" width="2156" height="988" loading="lazy" alt="Media page with an album cover, controls and lyrics"></div><figcaption><b>Media.</b> Whatever is playing, from any app, with its lyrics in time with the song.</figcaption></figure>
+      <figure><div class="pantalla"><img src="img/rendimiento.webp" width="2036" height="952" loading="lazy" alt="Performance page with processor, graphics card, storage, network and memory"></div><figcaption><b>Performance.</b> Processor, graphics card, memory, drives and network. The processor's temperature needs MSI Afterburner open.</figcaption></figure>
+      <figure><div class="pantalla"><img src="img/clima.webp" width="1836" height="1112" loading="lazy" alt="Weather page with the current temperature and a seven day forecast"></div><figcaption><b>Weather.</b> Now and the next seven days, for the city you choose.</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="tramo sitio ancho" id="positions">
+    <div>
+      <h2>Put it where your hand goes</h2>
+      <p class="baja">The bar fits on any of the four edges. Drag each panel to the side it should come from, choose what the bar shows and reorder it all by dragging.</p>
+    </div>
+    <img src="img/posiciones.webp" width="1960" height="1432" loading="lazy" alt="Settings page with a map of the screen where the bar and each panel are placed">
+  </section>
+
+  <section class="tramo ancho" id="idle">
+    <h2>Good looking when you are away, too</h2>
+    <p class="baja">An idle screen you can edit piece by piece: clock, weather, music, lyrics and your next to-do. Or a flip clock and nothing else.</p>
+    <div class="reposo">
+      <img src="img/reposo.webp" width="1280" height="720" loading="lazy" alt="Idle screen with a large clock over a dimmed sunset, the weather and a song">
+      <img src="img/reposo-tarjetas.webp" width="1280" height="720" loading="lazy" alt="Idle screen with a flip clock on black">
+      <img src="img/reposo-letra.webp" width="1280" height="720" loading="lazy" alt="Idle screen with the lyrics of a song">
     </div>
   </section>
 
   <section class="tramo ancho" id="mail">
-    <h2>Your mail, one word away</h2>
-    <p>Type /mail in the launcher to read your messages without opening a browser. This panel is still in development. When it arrives you will be able to connect your Gmail account, and Ferraria will use that permission only to show your messages and do what you ask: search, archive, delete, reply and send.</p>
-    <div class="marco foto"><img src="img/mail.webp" width="1480" height="860" loading="lazy" alt="The mail panel with sample messages: accounts on the left, the list in the middle and an open message on the right"></div>
+    <h2>Next: your mail, one word away</h2>
+    <p class="baja">Type /mail to read, search, answer and write from several Gmail accounts, and copy a verification code from the notice itself. We are testing it now, so it is not in the download yet.</p>
+    <div class="correo">
+      <div class="pantalla"><img src="img/mail.webp" width="1655" height="972" loading="lazy" alt="The mail panel with sample messages: accounts, the list and an open message"></div>
+      <img class="aviso" src="img/codigo.webp" width="854" height="340" loading="lazy" alt="A notice of a new mail with a button that copies its verification code">
+    </div>
   </section>
 
-  <section class="final ancho">
-    <div>
-      <h2>What is yours stays with you</h2>
-      <p>Ferraria has no servers, accounts, ads or analytics. Your mail travels straight from Google to your PC and is never sent to us. Read the <a href="privacy.html">privacy policy</a>.</p>
+  <section class="tramo ancho" id="everything">
+    <h2>Everything it does today</h2>
+    <dl class="todo">
+      <div><dt>Bar</dt><dd>Workspaces, open apps grouped by program with live previews, the active window, system tray, weather, clock, volume, network, battery, Bluetooth, microphone and keyboard layout. It marks the apps that have something new, hides in full screen and shows on every monitor.</dd></div>
+      <div><dt>Windows</dt><dd>Virtual desktops from Windows, or independent workspaces and tiling if you use GlazeWM. Drag an app's icon to move its windows to another workspace or monitor.</dd></div>
+      <div><dt>Launcher</dt><dd>Apps, files, folders, games, Windows settings, YouTube Music, emojis, clipboard history, wallpapers and color schemes. Pinned apps, recent files of each app and its quick actions.</dd></div>
+      <div><dt>Dashboard</dt><dd>Clock, calendar, weather, usage of the PC, music with lyrics and short notes between two PCs at home. You choose which cards appear and in what order.</dd></div>
+      <div><dt>Utilities</dt><dd>To-do list with reminders, focus timer, what you copied last, keep awake, screen capture, recording, reading the text in an area of the screen, color picker, game mode and do not disturb.</dd></div>
+      <div><dt>Notices</dt><dd>One card for each message in place of the Windows one, grouped by app. Volume and brightness have their own panel, with a night light button.</dd></div>
+      <div><dt>Agenda</dt><dd>Projects, tasks, dates and notes in a file on your PC. A connector lets Claude read it and write in it if you ask it to. This part is in Spanish for now.</dd></div>
+      <div><dt>Session</dt><dd>Lock, sleep, sign out, restart and shut down, or schedule the shutdown for later.</dd></div>
+      <div><dt>Look</dt><dd>Dark, light or automatic. 24 fixed schemes, colors from the wallpaper (Wallpaper Engine too), glass with the transparency you like, and sizes for the interface and the panels.</dd></div>
+      <div><dt>Extras</dt><dd>Optional programs by other people that get along with Ferraria: GlazeWM, ShareX, Aeri, Spotifast and ZapFast. Each one is downloaded from its own authors, only if you ask for it.</dd></div>
+      <div><dt>Updates</dt><dd>It finds new versions on its own, checks the download and uses it the next time it opens. If the new one does not start, the previous one comes back.</dd></div>
+    </dl>
+  </section>
+
+  <section class="tramo ancho" id="respect">
+    <h2>It asks for little and gives it back</h2>
+    <div class="cuidado">
+      <div><h3>No administrator rights</h3><p>It installs in your user folder. It changes no Windows files, and the taskbar returns when you close Ferraria.</p></div>
+      <div><h3>No account, ads or tracking</h3><p>There are no Ferraria servers. The <a href="privacy.html">privacy policy</a> lists every service it contacts and what each one receives.</p></div>
+      <div><h3>Nothing hidden</h3><p>All the code is <a href="https://github.com/RSebgarcia/ferraria">public on GitHub</a>, and the installer is built there from that same code.</p></div>
+      <div><h3>Windows will warn you once</h3><p>The installer is not signed yet. The first time, choose More info and then Run anyway. It needs Windows 11, 64-bit.</p></div>
     </div>
-    <div>
-      <h2>Before you install</h2>
-      <p>The installer is not signed yet, so Windows shows a warning the first time. Choose More info, then Run anyway. It does not need administrator rights, and it updates itself.</p>
-    </div>
+  </section>
+
+  <section class="gracias ancho" id="thanks">
+    <h2>Built on the work of others</h2>
+    <p>Ferraria follows the design of <a href="https://github.com/SMIDR76/stellaria-windows">Stellaria</a>, by SMIDR76, which brought <a href="https://github.com/caelestia-dots/shell">Caelestia</a> from Linux to Windows. The ideas and the look come from them, both free software, and that is why Ferraria is too. It is a separate project: they do not make it or answer for it.</p>
+    <p>It also uses <a href="https://slint.dev">Slint</a> to draw, <a href="https://github.com/glzr-io/systray-util">systray-util</a> by glzr for the tray, the fonts Google Sans Flex and Rubik, Google's Material Symbols, lyrics from <a href="https://lrclib.net">LRCLIB</a> and weather from <a href="https://open-meteo.com">Open-Meteo</a>. Thank you all.</p>
+    <a class="boton" href="https://github.com/RSebgarcia/ferraria/releases/latest/download/Ferraria-Setup.exe">Download for Windows</a>
   </section>
 </main>
 
-<footer class="pie"><span>Free software under the GPL-3.0 license. Design based on <a href="https://github.com/SMIDR76/stellaria-windows">Stellaria</a>.</span><nav><a href="./">Home</a><a href="privacy.html">Privacy</a></nav></footer>
+<footer class="pie"><span>Free software under the GPL-3.0 license.</span><nav><a href="./">Home</a><a href="changelog.html">Changelog</a><a href="privacy.html">Privacy</a></nav></footer>
+<script>
+// Tocar un esquema pinta la pagina con sus colores, como hace Ferraria
+const vars = ["--fondo", "--alto", "--alza", "--linea", "--texto", "--suave", "--acento", "--sobre"];
+const botones = document.querySelectorAll("[data-esquema]");
+const marco = document.querySelector(".tablero");
+let pedido = 0;
+botones.forEach(b => b.addEventListener("click", async () => {
+  const este = ++pedido;
+  const c = b.dataset.colores.split(" ");
+  const nueva = marco.lastElementChild.cloneNode();
+  nueva.src = `img/tablero-${b.dataset.esquema}.webp`;
+  try { await nueva.decode(); } catch { return; }
+  if (este !== pedido) return;
+  botones.forEach(o => o.setAttribute("aria-pressed", o === b));
+  const raiz = document.documentElement;
+  vars.forEach((v, i) => raiz.style.setProperty(v, c[i]));
+  raiz.style.setProperty("--otro", c[9]);
+  raiz.style.colorScheme = b.dataset.esquema === "rosepine" ? "light" : "dark";
+  document.querySelector("meta[name=theme-color]").content = c[0];
+  const vieja = marco.lastElementChild;
+  marco.prepend(nueva);
+  nueva.classList.remove("sale");
+  vieja.classList.add("sale");
+  setTimeout(() => vieja.remove(), 500);
+}));
+</script>
 </body>
 </html>
