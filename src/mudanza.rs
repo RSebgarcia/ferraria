@@ -9,10 +9,12 @@ use windows_sys::Win32::System::Threading::{
 };
 
 /// Como empiezan los archivos que son de cada uno.
-const SUYOS: [&str; 3] = [
+const SUYOS: [&str; 5] = [
     "ferraria-estado.",
     "ferraria-notas.",
     "ferraria-pendientes.",
+    "ferraria-correo.",
+    "ferraria-google.",
 ];
 
 /// Las otras Ferraria abiertas: (pid, programa).

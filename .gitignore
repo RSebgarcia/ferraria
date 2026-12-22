@@ -2,6 +2,10 @@
 *.log
 ferraria-estado.toml
 ferraria-notas.*
+# El permiso y el registro de Gmail (CAE-152): nunca van al repo, que es publico
+ferraria-correo.*
+ferraria-google.json
+client_secret*.json
 ferraria-pendientes.*
 # La agenda (CAE-90): es de cada PC. Con la barra adelante, para no tapar src/bin/ferraria-agenda.rs
 /ferraria-agenda.*
