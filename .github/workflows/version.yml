@@ -18,7 +18,18 @@ jobs:
           if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Cargo.toml dice $v y la etiqueta, $env:GITHUB_REF_NAME" }
           "VERSION=$v" >> $env:GITHUB_ENV
       - run: cargo test --locked
+      # El registro de Ferraria en Google va adentro del programa (CAE-156): es el archivo que da Google, entero.
+      # En GitHub: Settings, Secrets and variables, Actions, FERRARIA_GOOGLE
+      - name: Esta el registro de Google
+        shell: pwsh
+        env:
+          FERRARIA_GOOGLE: ${{ secrets.FERRARIA_GOOGLE }}
+        run: |
+          try { $r = ($env:FERRARIA_GOOGLE | ConvertFrom-Json).installed } catch { throw "El secreto FERRARIA_GOOGLE no es el archivo de Google" }
+          if (-not ($r.client_id -and $r.client_secret)) { throw "Falta el secreto FERRARIA_GOOGLE" }
       - run: cargo build --release --locked
+        env:
+          FERRARIA_GOOGLE: ${{ secrets.FERRARIA_GOOGLE }}
       - name: Instalador
         shell: pwsh
         run: |
