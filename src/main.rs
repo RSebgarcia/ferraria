@@ -85,6 +85,7 @@ mod ui_osd;
 mod ui_pendientes;
 mod ui_reloj;
 mod ui_sesion;
+mod ui_soltar;
 mod ui_tablero;
 mod ui_tareas;
 mod ui_texto;
@@ -1061,6 +1062,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         ui_ayuda::ubicar();
         monitores::ubicar(ui_arrastre::TITULO, Capa::Arriba);
         monitores::mostrar(ui_arrastre::TITULO, false);
+        ui_soltar::registrar();
         let mut linea = format!(
             "arranque: {} ms, {ok}/{} monitores con marco y barra",
             inicio.elapsed().as_millis(),
