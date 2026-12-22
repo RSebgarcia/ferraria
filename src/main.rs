@@ -78,6 +78,7 @@ mod ui_estado;
 mod ui_inactividad;
 mod ui_inicio;
 mod ui_lanzador;
+mod ui_mails;
 mod ui_menu;
 mod ui_mini;
 mod ui_notas;
@@ -744,6 +745,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     // El lanzador (CAE-58)
     tema::arrancar(&cfg.tema);
     let lanzador = ui_lanzador::armar(&mons_p, &cfg_p, traer)?;
+    // /mail (CAE-150): por ahora, solo de prueba
+    let mails = ui_mails::armar(&mons_p, &cfg_p)?;
     // La agenda personal (CAE-90), solo en la PC que la tiene
     let agenda = ui_agenda::armar(&mons_p, &cfg_p)?;
     // Su Inicio en el segundo monitor y la agenda entera
@@ -779,7 +782,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         let (sesion, osd, menu) = (sesion.clone(), osd.clone(), menu.clone());
         let (tablero, lanzador) = (tablero.clone(), lanzador.clone());
         let (utilidades, ventana) = (utilidades.clone(), ventana.clone());
-        let agenda = agenda.clone();
+        let (agenda, mails) = (agenda.clone(), mails.clone());
         ui_utilidades::al_cambiar_juego(move |v| {
             let v = v && ajustes::si(ajustes::Opcion::Animaciones);
             poner(&ventana, |p| p.set_animar(v));
@@ -796,6 +799,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
             poner(&lanzador, |p| p.set_animar(v));
             poner(&utilidades, |p| p.set_animar(v));
             poner(&agenda, |p| p.set_animar(v));
+            poner(&mails, |p| p.set_animar(v));
         });
     }
 
@@ -812,6 +816,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     ui_ayuda::conectar(&lanzador);
     ui_ayuda::conectar(&utilidades);
     ui_ayuda::conectar(&agenda);
+    ui_ayuda::conectar(&mails);
     ui_ayuda::conectar(&widgets);
     ui_ayuda::conectar(&cabecera);
     ui_ayuda::conectar(&completa);
@@ -840,6 +845,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     traje(t, lanzador.clone(), p, false);
     traje(t, utilidades.clone(), p, false);
     traje(t, agenda.clone(), p, false);
+    traje(t, mails.clone(), p, false);
     traje(t, widgets.clone(), g, false);
     traje(t, cabecera.clone(), g, false);
     traje(t, completa.clone(), g, false);
@@ -858,7 +864,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         let relojes = relojes.clone();
         let inactivas = inactivas.clone();
         let cambio = cambio.clone();
-        let agenda = agenda.clone();
+        let (agenda, mails) = (agenda.clone(), mails.clone());
         let (widgets, completa) = (widgets.clone(), completa.clone());
         let cabecera = cabecera.clone();
         std::thread::spawn(move || {
@@ -896,7 +902,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                     let (tablero, lanzador) = (tablero.clone(), lanzador.clone());
                     let (utilidades, selector) = (utilidades.clone(), selector.clone());
                     let ventana = ventana.clone();
-                    let agenda = agenda.clone();
+                    let (agenda, mails) = (agenda.clone(), mails.clone());
                     let (widgets, completa) = (widgets.clone(), completa.clone());
                     let cabecera = cabecera.clone();
                     let (marcos, barras, paneles, globos, listas) = (
@@ -945,7 +951,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                         let (tablero, lanzador) = (tablero.upgrade(), lanzador.upgrade());
                         let (utilidades, selector) = (utilidades.upgrade(), selector.upgrade());
                         let ventana = ventana.upgrade();
-                        let agenda = agenda.upgrade();
+                        let (agenda, mails) = (agenda.upgrade(), mails.upgrade());
                         let (widgets, completa) = (widgets.upgrade(), completa.upgrade());
                         let cabecera = cabecera.upgrade();
                         let tintas = (minis.iter().map(|m| m.global::<TintaMini>()))
@@ -961,6 +967,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                             .chain(selector.iter().map(|v| v.global::<TintaMini>()))
                             .chain(ventana.iter().map(|v| v.global::<TintaMini>()))
                             .chain(agenda.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(mails.iter().map(|v| v.global::<TintaMini>()))
                             .chain(widgets.iter().map(|v| v.global::<TintaMini>()))
                             .chain(cabecera.iter().map(|v| v.global::<TintaMini>()))
                             .chain(completa.iter().map(|v| v.global::<TintaMini>()))
@@ -1039,6 +1046,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
             ui_osd::TITULO,
             ui_tablero::TITULO,
             ui_lanzador::TITULO,
+            ui_mails::TITULO,
             ui_utilidades::TITULO,
             ui_color::TITULO,
             ui_agenda::TITULO,
