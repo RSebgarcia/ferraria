@@ -12,6 +12,7 @@ use crate::config::Medidas;
 use crate::monitores::{self, Monitor};
 use crate::ui_agenda::{self, arriba, fila, hoy};
 use crate::ui_avisos::{avisar, Tipo};
+use crate::videos::{self, Lugar, Sitio};
 use crate::{CabeceraInicio, DiaInicio, NotaInicio, PanelInicio};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -27,7 +28,7 @@ pub const TITULO: &str = "ferraria-inicio";
 pub const ARRIBA: &str = "ferraria-inicio-arriba";
 /// El ancho de la columna, el tamano de la cabecera y lo que queda libre contra los bordes (px logicos).
 const ANCHO: f32 = 440.0;
-const CABECERA: (f32, f32) = (640.0, 470.0);
+const CABECERA: (f32, f32) = (640.0, 462.0);
 const MARGEN: f32 = 36.0;
 const MESES: [&str; 12] = [
     "Enero",
@@ -59,6 +60,8 @@ struct Inicio {
     ruta: PathBuf,
     /// En que monitor esta (el indice, para abrir ahi el panel express)
     monitor: usize,
+    /// Donde van YouTube y Spotify
+    lugar: Lugar,
     agenda: RefCell<Agenda>,
     visto: Cell<Option<SystemTime>>,
     dia: RefCell<String>,
@@ -279,6 +282,13 @@ impl Inicio {
         self.panel.set_iconos(hay_iconos());
     }
 
+    /// Cual de los dos se ve abajo a la izquierda.
+    fn mirar_videos(&self) {
+        let v = videos::mirar(self.lugar);
+        self.cabecera.set_youtube(v == Some(Sitio::YouTube));
+        self.cabecera.set_spotify(v == Some(Sitio::Spotify));
+    }
+
     fn cambiar<T>(&self, f: impl FnOnce(&mut Agenda, &str) -> Result<T, String>) {
         let hoy = hoy();
         if let Err(e) = agenda::cambiar(&self.ruta, |a| f(a, &hoy)) {
@@ -316,6 +326,14 @@ pub fn armar(
         m.x + px(med.izquierda() + MARGEN + 8.0),
         m.y + px(med.arriba() + MARGEN - 24.0),
     ));
+    // Lo que queda libre abajo de la cabecera, hasta la columna: ahi van los videos
+    let lugar = videos::lugar(
+        &m,
+        med.izquierda() + MARGEN + 8.0,
+        med.arriba() + MARGEN - 24.0 + CABECERA.1 + 12.0,
+        ANCHO + med.derecha() + 2.0 * MARGEN,
+        med.pie() + MARGEN,
+    );
     let hoy = hoy();
     panel.set_dia_elegido(hoy.as_str().into());
     panel.show()?;
@@ -327,6 +345,7 @@ pub fn armar(
         cabecera,
         ruta,
         monitor: i,
+        lugar,
         agenda: RefCell::new(Agenda::default()),
         visto: Cell::new(None),
         dia: RefCell::new(hoy.clone()),
@@ -354,6 +373,15 @@ pub fn armar(
     c.on_foco(move || {
         crate::ui_utilidades::alternar_pomodoro();
         yo.pintar_hora();
+    });
+    let yo = s.clone();
+    c.on_video(move |spotify| {
+        let sitio = if spotify {
+            Sitio::Spotify
+        } else {
+            Sitio::YouTube
+        };
+        videos::tocar(sitio, yo.lugar);
     });
     let yo = s.clone();
     p.on_mover_mes(move |n| {
@@ -398,6 +426,7 @@ pub fn armar(
         move || {
             yo.repasar(false);
             yo.pintar_hora();
+            yo.mirar_videos();
         },
     );
     s.panel.set_prendido(true);
@@ -465,6 +494,7 @@ mod tests {
             cabecera: CabeceraInicio::new().unwrap(),
             ruta,
             monitor: 0,
+            lugar: Lugar::entre(0, 0, 1, 1),
             agenda: RefCell::new(Agenda::default()),
             visto: Cell::new(None),
             dia: RefCell::new(hoy.clone()),
