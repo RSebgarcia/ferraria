@@ -10,6 +10,7 @@ use crate::monitores::{self, Monitor};
 use crate::ui_agenda::{self, arriba, cambios_de, color, fila, hoy, para_escribir, REPETIR};
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_inicio::{otro_mes, primero_del_mes};
+use crate::{jira, sistema, ui_reloj};
 use crate::{ChipAgenda, CosaDia, DiaAgenda, FilaAgenda, PanelAgendaCompleta, ProyectoAgenda};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -23,6 +24,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
 pub const TITULO: &str = "ferraria-agenda-completa";
 /// Las tareas que se ven en la tarjeta de un proyecto antes de pedir mas.
 const POR_PROYECTO: usize = 8;
+/// Cada cuanto se mira Jira, y cuanto se espera al abrir Ferraria.
+const JIRA: Duration = Duration::from_secs(30 * 60);
+const JIRA_AL_ABRIR: Duration = Duration::from_secs(8);
 const DIAS: [&str; 7] = [
     "LUNES",
     "MARTES",
@@ -59,6 +63,40 @@ struct Completa {
     abiertos: RefCell<BTreeSet<String>>,
     vigia: slint::Timer,
     cierre: slint::Timer,
+    /// Trae lo que cambio en Jira, este abierta o no la agenda
+    de_jira: slint::Timer,
+}
+
+/// Como viene Jira, en su ventanita.
+fn pintar_jira(p: &PanelAgendaCompleta) {
+    let e = jira::estado();
+    p.set_jira(e.disponible);
+    p.set_jira_conectada(e.conectada);
+    p.set_jira_ocupada(e.ocupada);
+    p.set_jira_error(e.error);
+    p.set_jira_mensaje(e.mensaje.into());
+}
+
+/// `sola`: la de cada media hora. Esa avisa solo si algo cambio; un error queda dicho en la ventanita.
+fn traer_jira(nueva: Option<(String, String)>, sola: bool) {
+    let (h, m) = ui_reloj::horas_y_minutos();
+    jira::actualizar(nueva, hoy(), format!("{h}:{m}"), move |r| {
+        if let (true, Ok(Some(que))) = (sola, &r) {
+            avisar("\u{e627}", "Jira", que, Tipo::Comun);
+        }
+        let bien = r.is_ok();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(c) = LA_COMPLETA.with_borrow(|c| c.clone()) {
+                if bien {
+                    c.panel.set_jira_clave("".into());
+                }
+                pintar_jira(&c.panel);
+            }
+        });
+    });
+    if let Some(c) = LA_COMPLETA.with_borrow(|c| c.clone()) {
+        pintar_jira(&c.panel);
+    }
 }
 
 thread_local! {
@@ -513,6 +551,8 @@ impl Completa {
             p.set_dia_elegido(hoy.into());
             p.set_editando("".into());
             p.set_proyecto_editando("".into());
+            p.set_jira_abierta(false);
+            p.set_jira_clave("".into());
             self.abiertos.borrow_mut().clear();
         }
         self.repasar(true);
@@ -571,8 +611,33 @@ pub fn armar(
         abiertos: RefCell::new(BTreeSet::new()),
         vigia: slint::Timer::default(),
         cierre: slint::Timer::default(),
+        de_jira: slint::Timer::default(),
     });
     let p = &c.panel;
+    pintar_jira(p);
+    let yo = c.clone();
+    p.on_jira_conectar(move || {
+        let p = &yo.panel;
+        let dato = |t: slint::SharedString| t.trim().to_string();
+        let (correo, clave) = (dato(p.get_jira_correo()), dato(p.get_jira_clave()));
+        if correo.is_empty() || clave.is_empty() {
+            p.set_jira_error(true);
+            return p.set_jira_mensaje("Faltan el correo o la clave.".into());
+        }
+        traer_jira(Some((correo, clave)), false);
+    });
+    p.on_jira_actualizar(|| traer_jira(None, false));
+    let yo = c.clone();
+    p.on_jira_olvidar(move || {
+        jira::olvidar();
+        pintar_jira(&yo.panel);
+    });
+    p.on_jira_pagina(|| sistema::abrir(jira::PAGINA));
+    if jira::estado().disponible {
+        slint::Timer::single_shot(JIRA_AL_ABRIR, || traer_jira(None, true));
+        c.de_jira
+            .start(slint::TimerMode::Repeated, JIRA, || traer_jira(None, true));
+    }
     let yo = c.clone();
     p.on_cerrar(move || yo.cerrar());
     let yo = c.clone();
@@ -704,7 +769,7 @@ mod tests {
             .map(|c| agenda::ruta(&c))
             .filter(|r| r.is_file())
             .unwrap_or_else(|| agenda::ruta(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))));
-        let paneles: Vec<_> = (0..4)
+        let paneles: Vec<_> = (0..5)
             .map(|i| {
                 let p = PanelAgendaCompleta::new().unwrap();
                 let hoy = hoy();
@@ -723,9 +788,13 @@ mod tests {
                     abiertos: RefCell::new(BTreeSet::new()),
                     vigia: slint::Timer::default(),
                     cierre: slint::Timer::default(),
+                    de_jira: slint::Timer::default(),
                 };
                 c.repasar(true);
-                c.panel.set_seccion(i);
+                // La ultima, con la ventanita de Jira
+                c.panel.set_seccion(i % 4);
+                c.panel.set_jira(true);
+                c.panel.set_jira_abierta(i == 4);
                 c.panel.set_abierto(true);
                 let w = c.panel.window();
                 w.set_position(slint::PhysicalPosition::new(-30000, -30000));

@@ -32,6 +32,7 @@ mod fondos;
 mod glazewm;
 mod inactividad;
 mod inicio;
+mod jira;
 mod juegos;
 mod lanzador;
 mod letras;
