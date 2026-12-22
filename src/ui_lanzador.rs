@@ -316,6 +316,8 @@ struct Lanzador {
     traer: Traer,
     /// La del monitor donde se abrio: los iconos se preparan de ese tamano (CAE-114)
     escala: Cell<f32>,
+    /// En que monitor se abrio
+    donde: Cell<Option<Monitor>>,
     /// La ventana que tenia el teclado, para devolverselo
     antes: Cell<isize>,
     tuvo: Cell<bool>,
@@ -395,6 +397,10 @@ fn aparte(f: impl FnOnce() + Send + 'static) {
 /// lo cierra.
 pub fn alternar(i: Option<usize>, escrito: &'static str) {
     let Some(l) = el_lanzador() else { return };
+    // Es el lanzador agrandado: la misma tecla lo cierra (CAE-150)
+    if crate::ui_mails::cerrar() {
+        return;
+    }
     if l.panel.get_abierto() {
         if escrito.is_empty() || entender(escrito).0 == l.modo.get() {
             return l.cerrar(true);
@@ -407,6 +413,20 @@ pub fn alternar(i: Option<usize>, escrito: &'static str) {
     }
     let i = i.or_else(|| monitores::cual(&l.mons, monitores::mouse()));
     l.abrir(l.mons[i.unwrap_or(0)], escrito);
+}
+
+/// Vuelve de /mail (CAE-150) con lo que quedo escrito.
+pub fn volver(escrito: &str, antes: isize) {
+    let Some(l) = el_lanzador() else { return };
+    let Some(m) = l.donde.get() else { return };
+    // Ya estaba a la vista: aparece de una
+    let animar = l.panel.get_animar();
+    l.panel.set_animar(false);
+    l.abrir(m, escrito);
+    l.antes.set(antes);
+    slint::Timer::single_shot(Duration::from_millis(50), move || {
+        l.panel.set_animar(animar)
+    });
 }
 
 /// Pone un fondo cualquiera de la carpeta o de Wallpaper Engine.
@@ -429,6 +449,7 @@ fn tomar_teclado() {
 impl Lanzador {
     fn abrir(self: &Rc<Self>, m: Monitor, escrito: &str) {
         let (p, k) = (&self.panel, m.escala);
+        self.donde.set(Some(m));
         let s = ajustes::sitio(Panel::Lanzador);
         p.set_lado(s.lado() as i32);
         p.set_esquina(s.esquina());
@@ -2003,6 +2024,7 @@ pub fn armar(
         med: cfg.medidas,
         traer,
         escala: Cell::new(mons.first().map_or(1.0, |m| m.escala)),
+        donde: Cell::new(None),
         antes: Cell::new(0),
         tuvo: Cell::new(false),
         cerrado: Cell::new(None),
@@ -2046,7 +2068,20 @@ pub fn armar(
         ui_ajustes::abrir_en_el_lanzador();
     });
     let yo = l.clone();
-    p.on_escrito(move || yo.pintar(true));
+    p.on_escrito(move || {
+        let t = yo.panel.get_consulta();
+        if let (true, Some(m)) = (crate::ui_mails::es(&t), yo.donde.get()) {
+            // Se agranda y pasa a ser la bandeja (CAE-150): ella lo tapa y recien ahi este se va, sin animacion
+            let alto = ALTO - BAJO[yo.panel.get_cabecera() as usize];
+            crate::ui_mails::abrir(m, &t, alto, yo.antes.get());
+            yo.cerrar(false);
+            slint::Timer::single_shot(Duration::from_millis(50), || {
+                monitores::mostrar(TITULO, false)
+            });
+            return;
+        }
+        yo.pintar(true)
+    });
     let yo = l.clone();
     p.on_retroceder(move || {
         // De ">clip " se vuelve a las acciones de una
