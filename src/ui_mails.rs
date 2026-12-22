@@ -774,6 +774,30 @@ mod tests {
         slint::run_event_loop().unwrap();
     }
 
+    /// Para ver cuanta memoria suma: abre dos y, entre una y otra, espera a que se la mire desde afuera.
+    #[test]
+    #[ignore]
+    fn pesan_los_mails() {
+        crate::pruebas::motor_de_dibujo();
+        let hechas: Rc<RefCell<Vec<Rc<Bandeja>>>> = Rc::default();
+        let reloj = slint::Timer::default();
+        reloj.start(
+            slint::TimerMode::Repeated,
+            Duration::from_secs(4),
+            move || {
+                println!("listas {}", hechas.borrow().len());
+                if hechas.borrow().len() == 2 {
+                    return slint::quit_event_loop().unwrap();
+                }
+                let b = nueva(crate::config::interna().medidas).unwrap();
+                a_la_vista(&b, -30000);
+                b.elegir(8);
+                hechas.borrow_mut().push(b);
+            },
+        );
+        slint::run_event_loop_until_quit().unwrap();
+    }
+
     /// Lo que uso el procesador hasta ahora, en ms.
     fn procesador() -> f64 {
         let mut t = [FILETIME {
@@ -787,7 +811,9 @@ mod tests {
             .sum()
     }
 
-    /// Mide cuanto pasa entre un cuadro y otro, en el monitor 1 y sin pedir el teclado. Con --release, que es como
+    /// Mide, en el monitor 1 y sin pedir el teclado, cuanto pasa entre una vuelta y otra del programa: si dibujar
+    /// tardara mas que un cuadro, se veria aca. Los dibujos de verdad por segundo los cuenta Slint, con
+    /// `SLINT_DEBUG_PERFORMANCE=refresh_lazy,console`. Con --release, que es como
     /// se usa: `cargo test --release mide_los_mails -- --ignored --nocapture`. En FERRARIA_X, donde empieza.
     #[test]
     #[ignore]
@@ -885,7 +911,7 @@ mod tests {
             let en = |q: f64| ms.get(((ms.len() as f64 - 1.0) * q) as usize).copied().unwrap_or(0.0);
             let gasto = (procesador() - antes.get()) / pasado.as_secs_f64() / 10.0;
             println!(
-                "{nombre}: {} cuadros, {:.0} por segundo; entre uno y otro: tipico {:.1} ms, 95 % {:.1}, peor {:.1}; procesador {gasto:.0} % de un nucleo",
+                "{nombre}: {} vueltas, {:.0} por segundo; entre uno y otro: tipico {:.1} ms, 95 % {:.1}, peor {:.1}; procesador {gasto:.0} % de un nucleo",
                 v.len(),
                 v.len() as f64 / pasado.as_secs_f64(),
                 en(0.5),
