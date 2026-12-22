@@ -25,6 +25,7 @@ use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_color;
 use crate::ui_tablero;
 use crate::ventanas;
+use crate::widgets::Forma;
 use crate::{
     ajustes, ui_ajustes, ui_inactividad, ui_utilidades, AppFijada, FilaFicha, FilaLanzador,
     FondoLanzador, PanelLanzador,
@@ -47,6 +48,8 @@ pub const TITULO: &str = "ferraria-lanzador";
 /// Medidas en px logicos (como en ui/panel-lanzador.slint).
 const ANCHO: f32 = 640.0;
 const ALTO: f32 = 574.0;
+/// Lo que se achica sin el encabezado o solo con las apps fijadas (CAE-145).
+const BAJO: [f32; 3] = [0.0, 44.0, 104.0];
 /// Cuanto se ensancha, mitad para cada lado (CAE-101), para mostrar lo de una app (CAE-94).
 const FICHA: f32 = 270.0;
 /// Cuanto hay que quedarse sobre una app para que salga.
@@ -313,6 +316,8 @@ struct Lanzador {
     traer: Traer,
     /// La del monitor donde se abrio: los iconos se preparan de ese tamano (CAE-114)
     escala: Cell<f32>,
+    /// En que monitor se abrio
+    donde: Cell<Option<Monitor>>,
     /// La ventana que tenia el teclado, para devolverselo
     antes: Cell<isize>,
     tuvo: Cell<bool>,
@@ -392,6 +397,10 @@ fn aparte(f: impl FnOnce() + Send + 'static) {
 /// lo cierra.
 pub fn alternar(i: Option<usize>, escrito: &'static str) {
     let Some(l) = el_lanzador() else { return };
+    // Es el lanzador agrandado: la misma tecla lo cierra (CAE-150)
+    if crate::ui_mails::cerrar() {
+        return;
+    }
     if l.panel.get_abierto() {
         if escrito.is_empty() || entender(escrito).0 == l.modo.get() {
             return l.cerrar(true);
@@ -404,6 +413,20 @@ pub fn alternar(i: Option<usize>, escrito: &'static str) {
     }
     let i = i.or_else(|| monitores::cual(&l.mons, monitores::mouse()));
     l.abrir(l.mons[i.unwrap_or(0)], escrito);
+}
+
+/// Vuelve de /mail (CAE-150) con lo que quedo escrito.
+pub fn volver(escrito: &str, antes: isize) {
+    let Some(l) = el_lanzador() else { return };
+    let Some(m) = l.donde.get() else { return };
+    // Ya estaba a la vista: aparece de una
+    let animar = l.panel.get_animar();
+    l.panel.set_animar(false);
+    l.abrir(m, escrito);
+    l.antes.set(antes);
+    slint::Timer::single_shot(Duration::from_millis(50), move || {
+        l.panel.set_animar(animar)
+    });
 }
 
 /// Pone un fondo cualquiera de la carpeta o de Wallpaper Engine.
@@ -426,10 +449,18 @@ fn tomar_teclado() {
 impl Lanzador {
     fn abrir(self: &Rc<Self>, m: Monitor, escrito: &str) {
         let (p, k) = (&self.panel, m.escala);
+        self.donde.set(Some(m));
         let s = ajustes::sitio(Panel::Lanzador);
         p.set_lado(s.lado() as i32);
         p.set_esquina(s.esquina());
-        let t = s.con_curvas((ANCHO + FICHA, ALTO), self.med.cajones);
+        // Sin las fijadas, el bajo no tendria nada adentro
+        let forma = match ajustes::encabezados().lanzador {
+            Forma::Bajo if !ajustes::si(Opcion::Fijadas) => Forma::Sin,
+            f => f,
+        } as i32;
+        p.set_cabecera(forma);
+        let alto = ALTO - BAJO[forma as usize];
+        let t = s.con_curvas((ANCHO + FICHA, alto), self.med.cajones);
         crate::tamano::medir(p.window(), t.0, t.1);
         p.window().set_position(s.donde(&m, &self.med, t));
         self.cierre.stop();
@@ -550,9 +581,30 @@ impl Lanzador {
         }
     }
 
+    /// Si se instalo o se saco algo desde la ultima lectura, se lee todo de nuevo (CAE-82). Sin los iconos, la lista
+    /// es rapida, y va en otro hilo: no demora la apertura.
+    fn mirar_instaladas(&self) {
+        aparte(|| {
+            let hay: Vec<_> = inicio::lista().into_iter().map(|a| a.id).collect();
+            con_el_lanzador(move |l| {
+                // Sin ninguna, la primera lectura todavia no termino
+                let cambio = {
+                    let apps = l.apps.borrow();
+                    !apps.is_empty()
+                        && !hay.is_empty()
+                        && !hay.iter().eq(apps.iter().map(|(a, _)| &a.id))
+                };
+                if cambio {
+                    l.apps_leidas.set(None);
+                    l.leer_apps();
+                }
+            });
+        });
+    }
+
     fn leer_apps(self: &Rc<Self>) {
         if (self.apps_leidas.get()).is_some_and(|c| c.elapsed() < FRESCO) {
-            return;
+            return self.mirar_instaladas();
         }
         self.apps_leidas.set(Some(Instant::now()));
         let lado = (32.0 * self.escala.get()).round() as u32;
@@ -1972,6 +2024,7 @@ pub fn armar(
         med: cfg.medidas,
         traer,
         escala: Cell::new(mons.first().map_or(1.0, |m| m.escala)),
+        donde: Cell::new(None),
         antes: Cell::new(0),
         tuvo: Cell::new(false),
         cerrado: Cell::new(None),
@@ -2015,7 +2068,20 @@ pub fn armar(
         ui_ajustes::abrir_en_el_lanzador();
     });
     let yo = l.clone();
-    p.on_escrito(move || yo.pintar(true));
+    p.on_escrito(move || {
+        let t = yo.panel.get_consulta();
+        if let (true, Some(m)) = (crate::ui_mails::es(&t), yo.donde.get()) {
+            // Se agranda y pasa a ser la bandeja (CAE-150): ella lo tapa y recien ahi este se va, sin animacion
+            let alto = ALTO - BAJO[yo.panel.get_cabecera() as usize];
+            crate::ui_mails::abrir(m, &t, alto, yo.antes.get());
+            yo.cerrar(false);
+            slint::Timer::single_shot(Duration::from_millis(50), || {
+                monitores::mostrar(TITULO, false)
+            });
+            return;
+        }
+        yo.pintar(true)
+    });
     let yo = l.clone();
     p.on_retroceder(move || {
         // De ">clip " se vuelve a las acciones de una

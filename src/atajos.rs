@@ -16,7 +16,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 const WIN_ALT: HOT_KEY_MODIFIERS = MOD_WIN | MOD_ALT;
 
 /// Se llaman en el hilo de las ventanas. El primero es el del lanzador.
-const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 11] = [
+/// Win+Alt+K no esta: la atrapa el gancho de la tecla Win (CAE-80).
+const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 10] = [
     (MOD_ALT, VK_SPACE, || ui_lanzador::alternar(None, "")),
     (MOD_ALT, b'E' as u16, || {
         ui_lanzador::alternar(None, ui_lanzador::FONDOS)
@@ -27,9 +28,6 @@ const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 11] = [
     (WIN_ALT, VK_OEM_PERIOD, || {
         ui_lanzador::alternar(None, ui_lanzador::EMOJIS)
     }),
-    (WIN_ALT, b'K' as u16, || {
-        ui_lanzador::alternar(None, ui_lanzador::ATAJOS)
-    }),
     (WIN_ALT, b'P' as u16, || ui_sesion::alternar(None)),
     (WIN_ALT, b'A' as u16, || ui_tablero::alternar(None, None)),
     (WIN_ALT, b'U' as u16, || ui_utilidades::alternar(None)),
@@ -38,8 +36,8 @@ const ATAJOS: [(HOT_KEY_MODIFIERS, u16, fn()); 11] = [
     (WIN_ALT, b'H' as u16, ui_agenda::alternar),
 ];
 
-/// El de la agenda (CAE-90): solo se toma en la PC que la tiene.
-const AGENDA: usize = 10;
+/// El de la agenda (CAE-90), que va ultimo: solo se toma en la PC que la tiene.
+const AGENDA: usize = ATAJOS.len() - 1;
 
 static SOLA: AtomicBool = AtomicBool::new(false);
 

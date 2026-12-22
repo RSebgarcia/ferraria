@@ -245,6 +245,69 @@ pub fn armar(
 mod tests {
     use super::*;
 
+    /// Desde los cuatro bordes sale de ahi y vuelve ahi, tambien la primera vez (CAE-147):
+    /// `cargo test sale_de_su_borde -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn sale_de_su_borde() {
+        crate::pruebas::motor_de_dibujo();
+        let paneles: Vec<_> = (0..4)
+            .map(|_| {
+                let p = PanelOsd::new().unwrap();
+                p.window()
+                    .set_position(slint::PhysicalPosition::new(-30000, -30000));
+                p.window().set_size(slint::PhysicalSize::new(300, 300));
+                p.show().unwrap();
+                p
+            })
+            .collect();
+        let (paso, reloj) = (Cell::new(0), slint::Timer::default());
+        reloj.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(100),
+            move || {
+                let n = paso.replace(paso.get() + 1);
+                // Donde cae el medio de lo pintado, de 0 a 1
+                let medio = |p: &PanelOsd| {
+                    let f = p.window().take_snapshot().unwrap();
+                    let (mut x, mut y, mut t) = (0.0, 0.0, 0.0);
+                    for (i, c) in f.as_slice().iter().enumerate() {
+                        let a = c.a as f64;
+                        x += (i % 300) as f64 * a;
+                        y += (i / 300) as f64 * a;
+                        t += a;
+                    }
+                    (t > 0.0).then(|| (x / t / 300.0, y / t / 300.0))
+                };
+                match n {
+                    5 | 25 => {
+                        for (lado, p) in paneles.iter().enumerate() {
+                            p.set_lado(lado as i32);
+                            p.set_abierto(true);
+                        }
+                    }
+                    15 | 35 => paneles.iter().for_each(|p| p.set_abierto(false)),
+                    45 => slint::quit_event_loop().unwrap(),
+                    _ => {}
+                }
+                if [6, 7, 16, 17, 18, 26, 27, 36, 37, 38].contains(&n) {
+                    for (lado, (x, y)) in paneles
+                        .iter()
+                        .map(medio)
+                        .enumerate()
+                        .filter_map(|(l, m)| Some((l, m?)))
+                    {
+                        println!("{n}: {lado} {x:.2} {y:.2}");
+                        // A mitad de camino, pegado a su borde
+                        let hacia = [x, y, 1.0 - x, 1.0 - y][lado];
+                        assert!(hacia < 0.55, "{n}: el lado {lado} va al reves");
+                    }
+                }
+            },
+        );
+        slint::run_event_loop().unwrap();
+    }
+
     /// Dibuja el panel afuera de la pantalla, en la carpeta FERRARIA_VOLCAR (CAE-106):
     /// `cargo test dibuja_el_osd -- --ignored`
     #[test]

@@ -399,10 +399,23 @@ impl Inactividad {
             });
     }
 
-    /// Suelta todo lo que ocupa memoria.
-    fn esconder(&self) {
-        for (n, p) in self.pantallas.iter().enumerate() {
-            monitores::mostrar(&titulo(n), false);
+    /// Suelta todo lo que ocupa memoria: quedaban unos 14 MB por monitor (CAE-144). La ventana se achica antes de
+    /// esconderse, porque escondida no se vuelve a dibujar y no suelta su lienzo.
+    fn esconder(self: &Rc<Self>) {
+        let yo = self.clone();
+        let ms = Duration::from_millis(200);
+        self.cierre
+            .start(slint::TimerMode::SingleShot, ms, move || {
+                for (n, p) in yo.pantallas.iter().enumerate() {
+                    monitores::mostrar(&titulo(n), false);
+                    // Slint no mira lo transparente, y se quedaba con la foto: se dibuja una vez sin ella
+                    p.panel.set_animar(false);
+                    p.panel.set_abierto(true);
+                    let _ = p.panel.window().take_snapshot();
+                    p.panel.set_abierto(false);
+                }
+            });
+        for p in &self.pantallas {
             p.toca.set(false);
             p.foto.replace(None);
             p.digitos.replace(Default::default());
@@ -971,6 +984,57 @@ pub fn armar(mons: &[Monitor]) -> Result<Vec<slint::Weak<PanelInactividad>>, sli
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Al esconderse suelta la memoria de los fondos (CAE-144): `cargo test suelta_la_memoria -- --ignored`
+    #[test]
+    #[ignore]
+    fn suelta_la_memoria() {
+        crate::pruebas::motor_de_dibujo();
+        let m = Monitor {
+            x: -30000,
+            y: -30000,
+            ancho: 1920,
+            alto: 1080,
+            escala: 1.0,
+        };
+        // La memoria propia de este programa, en MB
+        let propia = || {
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn K32GetProcessMemoryInfo(p: isize, m: *mut [usize; 10], mide: u32) -> i32;
+            }
+            let mut m = [0usize; 10];
+            m[0] = size_of_val(&m);
+            // -1 es este programa; el ultimo numero es la memoria propia
+            unsafe { K32GetProcessMemoryInfo(-1, &mut m, size_of_val(&m) as u32) };
+            m[9] as f64 / 1048576.0
+        };
+        let _v = armar(&[m]).unwrap();
+        // Cada paso espera a que termine el anterior: sin optimizar, dibujar la pantalla entera tarda
+        let (antes, paso) = (Cell::new(0.0), Cell::new(0));
+        let reloj = slint::Timer::default();
+        let ms = Duration::from_millis(900);
+        reloj.start(slint::TimerMode::Repeated, ms, move || {
+            let (i, n) = (ella().unwrap(), paso.replace(paso.get() + 1));
+            println!("{n}: {:.1} MB", propia());
+            match n {
+                0 => antes.set(propia()),
+                1 | 5 => {
+                    i.turno.set(1000 + n);
+                    i.como.set(Some(Como::AMano));
+                    let b = SharedPixelBuffer::<Rgb8Pixel>::new(1920, 1080);
+                    i.mostrar(1000 + n, vec![(None, Some(b))]);
+                }
+                3 | 7 => i.cerrar(),
+                9 => {
+                    assert!(propia() - antes.get() < 4.0);
+                    slint::quit_event_loop().unwrap();
+                }
+                _ => {}
+            }
+        });
+        slint::run_event_loop().unwrap();
+    }
 
     /// Dibuja cada punto de partida y el editor, con el escritorio de verdad y sin mostrar nada:
     /// `FERRARIA_VOLCAR=carpeta cargo test dibuja_la_inactividad -- --ignored`

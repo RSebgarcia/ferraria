@@ -47,12 +47,16 @@ export component Destacada inherits Tarjeta {
     in property <length> adorno-lado;
     in property <length> adorno-x;
     in property <length> adorno-y;
+    // Sin los degrades
+    in property <bool> lisa;
+    // Aunque cada una ponga el suyo: sin este, a una que no tiene nada adentro no se le recortan las puntas
+    border-radius: 24px;
     clip: true;
-    Rectangle {
+    if !lisa: Rectangle {
         border-radius: root.border-radius;
         background: @radial-gradient(circle r1 at 0px 0px, TintaMini.contenedor-primario.transparentize(0.3) 0%, TintaMini.contenedor-primario.transparentize(1) 100%);
     }
-    Rectangle {
+    if !lisa: Rectangle {
         border-radius: root.border-radius;
         background: @radial-gradient(circle r2 at self.width self.height, TintaMini.contenedor-terciario.transparentize(0.35) 0%, TintaMini.contenedor-terciario.transparentize(1) 100%);
     }
@@ -169,8 +173,11 @@ component Pestana inherits Rectangle {
     in property <string> icono;
     in property <string> nombre;
     in property <bool> actual;
+    // El icono al lado del nombre y no arriba (CAE-145)
+    in property <bool> baja;
     callback clic();
-    out property <length> ancho: max(24px, rotulo.preferred-width);
+    out property <length> ancho: baja ? rotulo.preferred-width + 26px : max(24px, rotulo.preferred-width);
+    property <length> desde: (root.width - ancho) / 2;
     property <color> tinta: actual ? TintaMini.primario : TintaMini.texto-suave;
     animate tinta { duration: 200ms; }
     accessible-role: tab;
@@ -181,16 +188,19 @@ component Pestana inherits Rectangle {
         animate background { duration: 200ms; }
     }
     Simbolo {
-        y: 2px;
-        height: 24px;
+        x: baja ? desde : 0px;
+        y: baja ? 0px : 2px;
+        width: baja ? 18px : parent.width;
+        height: baja ? parent.height : 24px;
         text: icono;
-        font-size: 24px;
+        font-size: baja ? 18px : 24px;
         lleno: actual;
         color: tinta;
     }
     rotulo := Text {
-        y: 26px;
-        height: 17px;
+        x: baja ? desde + 26px : (parent.width - self.width) / 2;
+        y: baja ? 0px : 26px;
+        height: baja ? parent.height : 17px;
         text: nombre;
         font-size: 13.5px;
         font-weight: 500;
@@ -239,7 +249,9 @@ component Heroe inherits Tarjeta {
     // De 0 a 1; menos que 0 = no se sabe
     in property <float> uso: -1;
     in property <string> detalle-icono: "\u{e846}";  // thermometer
+    // Vacio = no se sabe: su renglon no va, y lo de arriba queda al medio
     in property <string> detalle;
+    property <length> baja: detalle == "" ? 33px : 0px;
     in property <float> detalle-valor;
     in property <bool> detalle-alerta;
     height: 150px;
@@ -248,7 +260,7 @@ component Heroe inherits Tarjeta {
     animate va { duration: 600ms; easing: cubic-bezier(0.34, 0.8, 0.34, 1); }
     Anillo {
         x: 16px;
-        y: 16px;
+        y: 16px + baja;
         width: 52px;
         grosor: 4px;
         valor: max(0, uso);
@@ -261,7 +273,7 @@ component Heroe inherits Tarjeta {
     }
     Linea {
         x: 84px;
-        y: 20px;
+        y: 20px + baja;
         width: parent.width - 84px - 124px;
         text: nombre;
         font-size: 17px;
@@ -270,13 +282,13 @@ component Heroe inherits Tarjeta {
     }
     Linea {
         x: 84px;
-        y: 44px;
+        y: 44px + baja;
         width: parent.width - 84px - 124px;
         text: modelo;
         font-size: 12.5px;
         color: TintaMini.texto-suave;
     }
-    Simbolo {
+    if detalle != "": Simbolo {
         x: 16px;
         y: 94px;
         width: 22px;
@@ -286,7 +298,7 @@ component Heroe inherits Tarjeta {
         font-size: 22px;
         color: detalle-alerta ? TintaMini.error : root.tinta;
     }
-    Linea {
+    if detalle != "": Linea {
         x: 42px;
         y: 94px;
         width: 170px;
@@ -294,7 +306,7 @@ component Heroe inherits Tarjeta {
         text: detalle;
         font-size: 14px;
     }
-    Rectangle {
+    if detalle != "": Rectangle {
         x: 20px;
         y: 122px;
         width: 170px;
@@ -868,6 +880,8 @@ export component PanelTablero inherits Window {
     in property <float> gpu: -1;
     in property <string> gpu-modelo;
     // En grados; 0 = no se sabe
+    // En grados; 0 = no se sabe
+    in property <float> cpu-temp;
     in property <float> gpu-temp;
     in property <bool> con-bateria;
     in property <float> bateria;
@@ -935,6 +949,9 @@ export component PanelTablero inherits Window {
     property <[length]> altos: [alto-inicio, alto-medios, 382px, 462px];
     // Con la letra, mas lugar para leerla (CAE-139)
     property <length> alto-medios: con-letra ? 400px : 320px;
+    // Las pestanas bajas (CAE-145): src/ui_tablero.rs cuenta lo mismo
+    in property <bool> pestanas-bajas;
+    property <length> achica: pestanas-bajas ? 22px : 0px;
     property <length> ancho: anchos[pestana];
     property <length> alto: altos[pestana];
     // Recien abierto no se estira: aparece ya del tamano justo
@@ -970,7 +987,7 @@ export component PanelTablero inherits Window {
             x: Sitio.x(root.lado, root.esquina, parent.width - self.width);
             y: Sitio.y(root.lado, parent.height - self.height);
             width: root.ancho + 32px + Sitio.curva-x(root.lado, root.esquina, root.radio);
-            height: root.alto + 94px + Sitio.curva-y(root.lado, root.esquina, root.radio);
+            height: root.alto + 94px - root.achica + Sitio.curva-y(root.lado, root.esquina, root.radio);
             lado: root.lado;
             esquina: root.esquina;
             abierto: root.abierto;
@@ -985,7 +1002,7 @@ export component PanelTablero inherits Window {
                 x: 16px;
                 y: 6px;
                 width: root.ancho;
-                height: 56px;
+                height: 56px - root.achica;
                 property <length> cuarto: self.width / 4;
                 TouchArea {
                     scroll-event(e) => {
@@ -997,7 +1014,8 @@ export component PanelTablero inherits Window {
                     p0 := Pestana {
                         x: 0px;
                         width: barra.cuarto;
-                        height: 50px;
+                        height: 50px - root.achica;
+                        baja: root.pestanas-bajas;
                         icono: "\u{e871}";
                         nombre: "Dashboard";
                         actual: root.pestana == 0;
@@ -1006,7 +1024,8 @@ export component PanelTablero inherits Window {
                     p1 := Pestana {
                         x: barra.cuarto;
                         width: barra.cuarto;
-                        height: 50px;
+                        height: 50px - root.achica;
+                        baja: root.pestanas-bajas;
                         icono: "\u{e03d}";
                         nombre: "Media";
                         actual: root.pestana == 1;
@@ -1015,7 +1034,8 @@ export component PanelTablero inherits Window {
                     p2 := Pestana {
                         x: 2 * barra.cuarto;
                         width: barra.cuarto;
-                        height: 50px;
+                        height: 50px - root.achica;
+                        baja: root.pestanas-bajas;
                         icono: "\u{e9e4}";
                         nombre: "Performance";
                         actual: root.pestana == 2;
@@ -1024,7 +1044,8 @@ export component PanelTablero inherits Window {
                     p3 := Pestana {
                         x: 3 * barra.cuarto;
                         width: barra.cuarto;
-                        height: 50px;
+                        height: 50px - root.achica;
+                        baja: root.pestanas-bajas;
                         icono: "\u{e2bd}";
                         nombre: "Weather";
                         actual: root.pestana == 3;
@@ -1032,7 +1053,7 @@ export component PanelTablero inherits Window {
                     }
                 }
                 Rectangle {
-                    y: 55px;
+                    y: 55px - root.achica;
                     height: 1px;
                     background: TintaMini.contorno.transparentize(0.65);
                 }
@@ -1042,7 +1063,7 @@ export component PanelTablero inherits Window {
                     width: [p0.ancho, p1.ancho, p2.ancho, p3.ancho][root.pestana];
                     animate width { duration: root.paso; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
                     x: barra.cuarto * (va + 0.5) - self.width / 2;
-                    y: 52px;
+                    y: 52px - root.achica;
                     height: 3px;
                     border-top-left-radius: 3px;
                     border-top-right-radius: 3px;
@@ -1052,7 +1073,7 @@ export component PanelTablero inherits Window {
 
             Rectangle {
                 x: 16px;
-                y: 78px;
+                y: 78px - root.achica;
                 width: root.ancho;
                 height: root.alto;
                 border-radius: 16px;
@@ -1956,8 +1977,9 @@ export component PanelTablero inherits Window {
                             modelo: cpu-modelo;
                             tinta: TintaMini.primario;
                             uso: cpu;
-                            // Windows no da la temperatura del procesador sin un controlador propio
-                            detalle: "Temperature unavailable";
+                            detalle: cpu-temp > 0 ? round(cpu-temp) + " °C" : "";
+                            detalle-valor: cpu-temp / 100;
+                            detalle-alerta: cpu-temp > 90;
                         }
                         Heroe {
                             x: ancho-heroe + 12px;
@@ -1968,7 +1990,7 @@ export component PanelTablero inherits Window {
                             modelo: gpu-modelo;
                             tinta: TintaMini.secundario;
                             uso: gpu;
-                            detalle: gpu-temp > 0 ? round(gpu-temp) + " °C" : "Temperature unavailable";
+                            detalle: gpu-temp > 0 ? round(gpu-temp) + " °C" : "";
                             detalle-valor: gpu-temp / 100;
                             detalle-alerta: gpu-temp > 90;
                         }

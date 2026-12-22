@@ -169,7 +169,11 @@ Inicio del segundo monitor y la agenda entera.
 - **Los datos** están en `Documentos\Ferraria\ferraria-agenda.json` (afuera del repo y de la instalación, así
   los encuentran igual la Ferraria instalada, la del repo y el conector). No viaja a la otra PC. **No se borra ni se edita a mano:** se cambia con el conector (o, más adelante, desde Ferraria). Una vez por
   día queda una copia de cómo estaba en `ferraria-agenda.respaldo`.
-- **El conector de Claude** es `target\release\ferraria-agenda.exe`, un servidor MCP. Está registrado en Claude Code
+- **Con la Ferraria del instalador**, el conector está en `%LOCALAPPDATA%\Programs\Ferraria\ferraria-agenda.exe` desde
+  la 0.2.5 (CAE-149) y se pone al día solo: si no estaba, aparece un minuto después de abrir Ferraria. Para que Claude use
+  ese: `claude mcp remove --scope user ferraria-agenda` y después
+  `claude mcp add --scope user ferraria-agenda -- "$env:LOCALAPPDATA\Programs\Ferraria\ferraria-agenda.exe"`.
+- **El conector de Claude** de la carpeta del repo es `target\release\ferraria-agenda.exe`, un servidor MCP. Está registrado en Claude Code
   (alcance de usuario) con `claude mcp add --scope user ferraria-agenda -- C:\Ferraria\target\release\ferraria-agenda.exe`
   (sin `--carpeta` usa Documentos\Ferraria).
   `actualizar.ps1` lo pone al día junto con Ferraria.

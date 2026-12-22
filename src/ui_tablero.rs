@@ -9,6 +9,7 @@ use crate::letras::{self, Linea};
 use crate::lugares::Panel;
 use crate::medios::{self, Ahora, Pedido};
 use crate::monitores::{self, Monitor};
+use crate::widgets::Forma;
 use crate::{red, sistema, ui_notas, widgets, DiaClima, DiaMes, LectorTablero, PanelTablero};
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -38,6 +39,11 @@ const PAGINAS: [(f32, f32); 4] = [
     (840.0, 462.0),
 ];
 const DE_MAS: (f32, f32) = (32.0, 94.0);
+/// Lo mismo, con las pestanas bajas (CAE-145).
+fn de_mas() -> (f32, f32) {
+    let bajas = ajustes::encabezados().tablero != Forma::Alto;
+    (DE_MAS.0, DE_MAS.1 - if bajas { 22.0 } else { 0.0 })
+}
 /// El lado de las tapas.
 const TAPAS: [f32; 2] = [144.0, 228.0];
 /// Cuantas lecturas de red muestra el grafico, y cuanto mide.
@@ -172,7 +178,9 @@ impl Tablero {
         let s = ajustes::sitio(Panel::Tablero);
         p.set_lado(s.lado() as i32);
         p.set_esquina(s.esquina());
-        let t = (mayor(|p| p.0) + DE_MAS.0, mayor(|p| p.1) + DE_MAS.1);
+        let mas = de_mas();
+        p.set_pestanas_bajas(mas != DE_MAS);
+        let t = (mayor(|p| p.0) + mas.0, mayor(|p| p.1) + mas.1);
         let t = s.con_curvas(t, self.med.cajones);
         crate::tamano::medir(p.window(), t.0, t.1);
         p.window().set_position(s.donde(&m, &self.med, t));
@@ -302,7 +310,8 @@ impl Tablero {
                 p => PAGINAS[p as usize],
             };
             let s = ajustes::sitio(Panel::Tablero);
-            let t = s.con_curvas((ancho + DE_MAS.0, alto + DE_MAS.1), self.med.cajones);
+            let mas = de_mas();
+            let t = s.con_curvas((ancho + mas.0, alto + mas.1), self.med.cajones);
             let encima = s.encima(&m, &self.med, t, monitores::mouse());
             if encima {
                 self.adentro.set(Instant::now());
@@ -445,6 +454,7 @@ impl Tablero {
     fn lectura(&self, l: Lectura) {
         let p = &self.panel;
         p.set_cpu(l.cpu);
+        p.set_cpu_temp(l.cpu_temp.unwrap_or(0.0));
         p.set_gpu(l.gpu.unwrap_or(-1.0));
         p.set_gpu_temp(l.gpu_temp.unwrap_or(0.0));
         p.set_ram(l.ram.0 as f32 / l.ram.1.max(1) as f32);
@@ -829,6 +839,13 @@ pub fn fecha() -> String {
     let (a, m, d) = hoy();
     let dia = DIAS[dia_de_semana(a, m, d) as usize];
     format!("{dia}, {} {d}", MESES[m as usize - 1])
+}
+
+/// "Thu, Dec 10"
+pub fn fecha_corta() -> String {
+    let (a, m, d) = hoy();
+    let dia = DIAS[dia_de_semana(a, m, d) as usize];
+    format!("{}, {} {d}", &dia[..3], &MESES[m as usize - 1][..3])
 }
 
 /// 0 = lunes (la cuenta de Sakamoto).

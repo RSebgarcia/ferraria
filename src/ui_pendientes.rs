@@ -2,7 +2,7 @@
 
 use crate::pendientes::{self, Lista, Pendiente};
 use crate::ui_avisos::{self, avisar, Tipo};
-use crate::{config, PanelUtilidades, PendienteFila};
+use crate::{config, ui_utilidades, PanelUtilidades, PendienteFila};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -90,6 +90,9 @@ impl Pendientes {
         };
         let v: Vec<_> = v.into_iter().map(fila).collect();
         p.set_pendientes(ModelRc::new(VecModel::from(v)));
+        // Despues: todavia puede estar armandose
+        let ya = std::time::Duration::ZERO;
+        slint::Timer::single_shot(ya, ui_utilidades::repasar_cabecera);
         self.pintar_hora();
     }
 

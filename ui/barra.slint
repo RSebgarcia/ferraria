@@ -172,6 +172,20 @@ export component Barra inherits Window {
         }
         return max(0, min(espacios.length - 1, floor((y - espacios-y - 5px) / 28px)));
     }
+    // Lo mismo con las tareas, para un archivo que se arrastra desde otro programa (CAE-151)
+    property <length> tareas-y: -1px;
+    public pure function tarea-en(y: length) -> int {
+        if tareas-y < 0px || y < tareas-y || y >= tareas-y + 6px + tareas.length * 34px {
+            return -1;
+        }
+        return max(0, min(tareas.length - 1, floor((y - tareas-y - 3px) / 34px)));
+    }
+    // El centro de ese boton, para poner su lista
+    public pure function tarea-centro(i: int) -> length {
+        return tareas-y + 20px + i * 34px;
+    }
+    // La tarea que esta por abrirse con ese archivo encima ("" ninguna)
+    in property <string> por-abrir;
     // Todos los del monitor; en `espacios` van solo los que se dibujan (CAE-77)
     in-out property <[Pastilla]> espacios-todos;
     // Tambien los vacios: mientras se arrastra una tarea, para poder soltarla ahi
@@ -399,6 +413,13 @@ export component Barra inherits Window {
                     property <length> mide: 10px + tareas.length * 30px + (tareas.length - 1) * 4px;
                     width: acostada ? self.mide : grosor;
                     height: acostada ? grosor : self.mide;
+                    property <length> lugar: acostada ? self.absolute-position.x : self.absolute-position.y;
+                    init => {
+                        tareas-y = self.lugar;
+                    }
+                    changed lugar => {
+                        tareas-y = self.lugar;
+                    }
                     // El fondo del grupo: 36 px de ancho o, acostada, de alto
                     Rectangle {
                         x: (parent.width - self.width) / 2;
@@ -432,6 +453,16 @@ export component Barra inherits Window {
                                 border-radius: self.width / 2;
                                 background: primario;
                                 opacity: 0.55 * (1 - fase);
+                            }
+                            // Con un archivo encima, se llena desde el centro; llena, se abre (CAE-151)
+                            Rectangle {
+                                property <bool> va: por-abrir != "" && por-abrir == t.clave;
+                                property <float> carga: self.va ? 1 : 0;
+                                animate carga { duration: !animar ? 0ms : self.va ? 500ms : 150ms; }
+                                width: 30px * self.carga;
+                                height: self.width;
+                                border-radius: self.width * 0.4;
+                                background: primario.transparentize(0.45);
                             }
                             // La capa de estado al pasar el mouse
                             Rectangle {

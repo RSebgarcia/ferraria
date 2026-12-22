@@ -1272,10 +1272,10 @@ mod tests {
     #[test]
     fn proyecto_por_nombre() {
         let mut a = Agenda::default();
-        a.crear_proyecto("Redes · nimrodelart", "", HOY).unwrap();
+        a.crear_proyecto("Redes · tienda", "", HOY).unwrap();
         a.crear_proyecto("App Entrena", "", HOY).unwrap();
-        a.crear_proyecto("App Tilko", "", HOY).unwrap();
-        assert_eq!(a.proyecto("nimrod").unwrap().nombre, "Redes · nimrodelart");
+        a.crear_proyecto("App Compras", "", HOY).unwrap();
+        assert_eq!(a.proyecto("tienda").unwrap().nombre, "Redes · tienda");
         assert!(a.proyecto("app").is_err());
         assert!(a.crear_proyecto("app entrena", "", HOY).is_err());
     }

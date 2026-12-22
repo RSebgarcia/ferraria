@@ -1,8 +1,10 @@
 [package]
 name = "ferraria"
-version = "0.2.4"
+version = "0.2.5"
 license = "GPL-3.0-only"
 edition = "2021"
+# Desde que esta el conector de la agenda (src/bin) hay dos programas
+default-run = "ferraria"
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif"] }
@@ -52,6 +54,8 @@ windows = { version = "0.62", features = [
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Ole",
+  # Lo que se arrastra sobre la barra (CAE-151)
+  "Win32_System_SystemServices",
   "Win32_System_Variant",
   "Win32_UI_Accessibility",
   "Win32_UI_Shell_PropertiesSystem",

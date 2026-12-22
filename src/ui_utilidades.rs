@@ -3,6 +3,7 @@
 //! pomodoro y capturas. Si la PC no tiene Wi-Fi, en su lugar va el selector de color; si no tiene Bluetooth,
 //! No molestar.
 
+use crate::clima::Clima;
 use crate::config::{Config, Medidas};
 use crate::lugares::Panel;
 use crate::monitores::{self, Monitor};
@@ -10,8 +11,9 @@ use crate::pomodoro::{self, Pomodoro};
 use crate::sistema::{self, Niveles, Orden};
 use crate::ui_avisos::{avisar, Tipo};
 use crate::{
-    ajustes, avisos, estado, radios, sharex, ui_color, ui_copiado, ui_pendientes, ui_tablero,
-    ui_texto, ventanas, widgets, PanelUtilidades, TintaMini,
+    ajustes, avisos, estado, medios, radios, sharex, ui_ajustes, ui_color, ui_copiado,
+    ui_inactividad, ui_pendientes, ui_tablero, ui_texto, ventanas, widgets, DatoCabecera,
+    PanelUtilidades, TintaMini,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -54,6 +56,8 @@ struct Utilidades {
     /// Lo tiene solo un momento, para el portapapeles (CAE-103)
     prestado: Cell<bool>,
     pomodoro: Cell<Pomodoro>,
+    /// El icono y los grados, para el encabezado (CAE-145)
+    clima: RefCell<Option<(String, String)>>,
     /// Pone o saca las animaciones de todos los paneles
     animar: RefCell<Option<Animar>>,
     vigia: slint::Timer,
@@ -167,6 +171,41 @@ pub fn niveles(n: &Niveles) {
     }
 }
 
+/// Llego el tiempo; None = apagado.
+pub fn clima(c: Option<&Clima>) {
+    if let Some(u) = utilidades() {
+        *u.clima.borrow_mut() = c.map(|c| (c.icono.to_string(), c.temperatura.clone()));
+        u.pintar_cabecera();
+    }
+}
+
+/// Cambio la lista de pendientes.
+pub fn repasar_cabecera() {
+    if let Some(u) = utilidades() {
+        u.pintar_cabecera();
+    }
+}
+
+/// La luna de noche, el sol asomando a la manana y a la tarde, y el sol.
+fn cielo(hora: u16) -> &'static str {
+    match hora {
+        6..=8 | 18..=19 => "\u{e1c6}",
+        9..=17 => "\u{e518}",
+        _ => "\u{f159}",
+    }
+}
+
+/// Lo que falta hacer, abajo de la fecha. `ya`: el que sigue se ve al lado.
+fn quedan(faltan: i32, proximo: Option<&str>, ya: bool) -> String {
+    match (faltan, proximo) {
+        (1, Some(p)) if !ya => format!("1 thing to do: {p}"),
+        (1, _) => "1 thing to do".into(),
+        (n, Some(p)) if !ya => format!("{n} things to do, the next one is {p}"),
+        (0, _) => "Nothing left to do".into(),
+        (n, _) => format!("{n} things to do"),
+    }
+}
+
 /// El modo juego: los paneles aparecen y se van de una, sin animarse.
 pub fn juego() -> bool {
     utilidades().is_some_and(|u| u.panel.get_juego())
@@ -228,7 +267,10 @@ impl Utilidades {
     }
 
     fn acomodar(&self, i: usize) {
-        let (lugares, ancho, alto) = widgets::utiles(&ajustes::otros().utiles, self.tope(i));
+        let (lugares, ancho, alto) = {
+            let o = ajustes::otros();
+            widgets::utiles(&o.utiles, self.tope(i), &o.encabezados)
+        };
         self.ancho.set(ancho);
         self.alto.set(alto);
         self.panel.set_ancho(ancho);
@@ -257,12 +299,12 @@ impl Utilidades {
         let t = self.mide();
         crate::tamano::medir(p.window(), t.0, t.1);
         p.window().set_position(s.donde(&m, &self.med, t));
-        p.set_fecha(ui_tablero::fecha().into());
         p.set_no_molestar(avisos::no_molestar());
         p.set_hay_sharex(sharex::esta());
         p.set_mas_capturas(false);
         self.pintar_pomodoro();
         ui_pendientes::repasar();
+        self.pintar_cabecera();
         leer_radios();
 
         self.recordar_ventana();
@@ -342,6 +384,55 @@ impl Utilidades {
         }
     }
 
+    /// La fecha y lo que se eligio para acompanarla (CAE-145).
+    fn pintar_cabecera(&self) {
+        let (p, e) = (&self.panel, ajustes::encabezados());
+        p.set_cabecera(e.utilidades as i32);
+        p.set_titulos(e.titulos);
+        p.set_fecha(ui_tablero::fecha().into());
+        p.set_fecha_corta(ui_tablero::fecha_corta().into());
+        let proximo = ui_pendientes::proximo().map(|p| p.0);
+        let en_pastilla = e.tiene("pendiente");
+        p.set_detalle(quedan(p.get_pendientes_faltan(), proximo.as_deref(), en_pastilla).into());
+        let dato = |id: &str| {
+            let (icono, texto) = match id {
+                "clima" => self.clima.borrow().clone()?,
+                "pendiente" => ("\u{e6b1}".into(), proximo.clone()?),
+                "musica" => (
+                    "\u{e405}".into(),
+                    Some(medios::titulo()).filter(|t| !t.is_empty())?,
+                ),
+                "despierta" if p.get_despierta() => ("\u{efef}".into(), "Awake".into()),
+                "despierta" => ("\u{e1f9}".into(), "Can sleep".into()),
+                _ => return None,
+            };
+            Some(DatoCabecera {
+                icono: icono.into(),
+                texto: texto.into(),
+            })
+        };
+        // En el orden de la lista, y los botones al final
+        let datos = (widgets::MUESTRA.iter().map(|m| m.0)).filter(|id| e.tiene(id));
+        let datos: Vec<_> = datos.filter_map(dato).collect();
+        p.set_datos(ModelRc::new(VecModel::from(datos)));
+        p.set_rapidos(e.tiene("botones"));
+        let t = ui_tablero::ahora_local();
+        let minutos = t.wHour as f32 * 60.0 + t.wMinute as f32;
+        p.set_dia(if e.linea_del_dia {
+            minutos / 1440.0
+        } else {
+            -1.0
+        });
+        p.set_cabecera_icono(
+            if e.sol_y_luna {
+                cielo(t.wHour)
+            } else {
+                "\u{e1bd}"
+            }
+            .into(),
+        );
+    }
+
     /// Mantener despierta la PC. Vale para este hilo, que vive tanto como Ferraria: al cerrarla, se termina.
     fn despertar(&self, v: bool) {
         let que = if v {
@@ -351,6 +442,7 @@ impl Utilidades {
         };
         if unsafe { SetThreadExecutionState(que) } != 0 {
             self.panel.set_despierta(v);
+            self.pintar_cabecera();
         }
     }
 
@@ -505,6 +597,7 @@ pub fn armar(
         tuvo: Cell::new(false),
         prestado: Cell::new(false),
         pomodoro: Cell::new(guardado.retomar(ahora())),
+        clima: RefCell::default(),
         animar: RefCell::default(),
         vigia: slint::Timer::default(),
         cierre: slint::Timer::default(),
@@ -522,6 +615,15 @@ pub fn armar(
             }
             leer_radios();
         });
+    });
+    let yo = u.clone();
+    p.on_rapido(move |i| {
+        yo.cerrar();
+        match i {
+            0 => sistema::energia(sistema::Energia::Bloquear),
+            1 => ui_inactividad::empezar(),
+            _ => ui_ajustes::abrir(None),
+        }
     });
     let (yo, t) = (u.clone(), tx.clone());
     p.on_no_molestar_clic(move || {
@@ -572,4 +674,135 @@ pub fn armar(
     // Desde ya, para que al abrirlo los botones no cambien a la vista
     leer_radios();
     Ok(debil)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::widgets::{Encabezados, Forma};
+    use crate::{AppFijada, FilaLanzador, PanelLanzador, PanelTablero};
+
+    #[test]
+    fn lo_que_falta_hacer() {
+        assert_eq!(quedan(0, None, false), "Nothing left to do");
+        assert_eq!(quedan(1, Some("Pay"), false), "1 thing to do: Pay");
+        assert_eq!(quedan(1, Some("Pay"), true), "1 thing to do");
+        let dice = quedan(3, Some("Pay"), false);
+        assert_eq!(dice, "3 things to do, the next one is Pay");
+        assert_eq!(quedan(3, Some("Pay"), true), "3 things to do");
+    }
+
+    /// Dibuja cada encabezado (CAE-145) en la carpeta FERRARIA_VOLCAR:
+    /// `cargo test dibuja_los_encabezados -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_los_encabezados() {
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        type Foto = Box<dyn Fn() -> slint::SharedPixelBuffer<slint::Rgba8Pixel>>;
+        let mut fotos: Vec<(String, Foto)> = Vec::new();
+        macro_rules! sacar {
+            ($nombre:expr, $p:expr, $t:expr) => {{
+                let (p, t) = ($p, $t);
+                p.set_animar(false);
+                p.set_abierto(true);
+                let w = p.window();
+                w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+                w.set_size(slint::LogicalSize::new(t.0, t.1));
+                p.show().unwrap();
+                let foto = move || p.window().take_snapshot().unwrap();
+                fotos.push(($nombre, Box::new(foto)));
+            }};
+        }
+        let dato = |icono: &str, texto: &str| DatoCabecera {
+            icono: icono.into(),
+            texto: texto.into(),
+        };
+        let clima = dato("\u{f172}", "24°C");
+        let largo = dato("\u{e6b1}", "Call the bank about the card");
+        let musica = dato("\u{e405}", "Never Gonna Give You Up");
+        let casos = [
+            (Forma::Bajo, vec![clima.clone()], true, false, true),
+            (Forma::Bajo, vec![largo.clone()], true, true, false),
+            (
+                Forma::Bajo,
+                vec![largo.clone(), musica.clone()],
+                false,
+                false,
+                false,
+            ),
+            (Forma::Alto, vec![clima], true, false, true),
+            (Forma::Alto, vec![largo, musica], false, true, true),
+            (Forma::Sin, vec![], false, false, true),
+        ];
+        let todas = ["atajos", "timer", "capturas"].map(String::from);
+        for (n, (forma, datos, rapidos, titulos, sharex)) in casos.into_iter().enumerate() {
+            let p = PanelUtilidades::new().unwrap();
+            let e = Encabezados {
+                utilidades: forma,
+                titulos,
+                ..Default::default()
+            };
+            let (sitios, ancho, alto) = widgets::utiles(&todas, 1000.0, &e);
+            p.set_lugares(ModelRc::new(VecModel::from(sitios.to_vec())));
+            p.set_ancho(ancho);
+            p.set_cabecera(forma as i32);
+            p.set_titulos(titulos);
+            p.set_hay_sharex(sharex);
+            p.set_detalle("3 things to do, the next one is Call the bank".into());
+            p.set_datos(ModelRc::new(VecModel::from(datos)));
+            p.set_rapidos(rapidos);
+            p.set_dia(0.6);
+            p.set_cabecera_icono(cielo([3, 7, 12][n % 3]).into());
+            sacar!(format!("cab-util-{n}"), p, (ancho + 25.0, alto + 25.0));
+        }
+        for bajas in [false, true] {
+            let p = PanelTablero::new().unwrap();
+            p.set_pestanas_bajas(bajas);
+            p.set_pestana(2);
+            sacar!(format!("cab-tablero-{bajas}"), p, (1050.0, 480.0));
+        }
+        for (lado, cabecera, cuantas) in [
+            (3, 0, 8),
+            (3, 1, 8),
+            (3, 1, 0),
+            (3, 2, 8),
+            (1, 1, 10),
+            (1, 2, 0),
+        ] {
+            let p = PanelLanzador::new().unwrap();
+            p.set_lado(lado);
+            p.set_cabecera(cabecera);
+            p.set_titulo("Apps".into());
+            p.set_detalle("Type to search".into());
+            p.set_con_fijadas(true);
+            let fijadas = (0..cuantas).map(|_| AppFijada::default());
+            p.set_apps_fijadas(ModelRc::new(VecModel::from_iter(fijadas)));
+            let filas = (0..5).map(|i| FilaLanzador {
+                titulo: format!("App {}", i + 1).into(),
+                icono: "\u{e405}".into(),
+                alto: 56.0,
+                pos: i as f32 * 56.0,
+                ..Default::default()
+            });
+            p.set_filas(ModelRc::new(VecModel::from_iter(filas)));
+            p.set_largo(280.0);
+            let alto = 574.0 - [0.0, 44.0, 104.0][cabecera as usize];
+            sacar!(
+                format!("cab-lanzador-{lado}-{cabecera}-{cuantas}"),
+                p,
+                (960.0, alto)
+            );
+        }
+        slint::Timer::single_shot(Duration::from_millis(1500), move || {
+            for (nombre, foto) in &fotos {
+                let f = foto();
+                let ruta = format!("{carpeta}/{nombre}.png");
+                let color = image::ColorType::Rgba8;
+                image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+            }
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop().unwrap();
+    }
 }
