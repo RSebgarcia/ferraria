@@ -133,6 +133,8 @@ begin
       DelTree(ExpandConstant('{app}\ferraria*.toml'), False, True, False);
       DelTree(ExpandConstant('{app}\ferraria-notas.*'), False, True, False);
       DelTree(ExpandConstant('{app}\ferraria-pendientes.*'), False, True, False);
+      DelTree(ExpandConstant('{app}\ferraria-correo.*'), False, True, False);
+      DelTree(ExpandConstant('{app}\ferraria-google.*'), False, True, False);
       RemoveDir(ExpandConstant('{app}'));
     end;
 end;
