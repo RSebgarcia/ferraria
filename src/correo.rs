@@ -4,8 +4,9 @@
 //!   (127.0.0.1) con un codigo que solo sirve junto con el secreto que Ferraria invento para esa vez (PKCE).
 //! - Lo que queda guardado es el permiso, en ferraria-correo.dat, cifrado con la cuenta de Windows. Los mails no se
 //!   escriben en el disco: asi lo dice la politica de privacidad (sitio/privacy.html).
-//! - El registro de Ferraria en Google va en ferraria-google.json, al lado de ferraria.toml, y no esta en el repo.
-//!   Sin ese archivo, /mail no aparece.
+//! - El registro de Ferraria en Google no esta en el repo: la version publicada lo trae adentro, desde un secreto de
+//!   GitHub (CAE-156), y una compilada en casa lo lee de ferraria-google.json, al lado de ferraria.toml. Dice que
+//!   programa es, no abre ninguna cuenta. Sin ninguno de los dos, /mail no aparece.
 
 use crate::notas_red::{al_azar, destapar, tapar};
 use crate::web::{escapar, Servidor};
@@ -59,6 +60,25 @@ struct Guardada {
 struct Registro {
     id: String,
     secreto: String,
+}
+
+/// El que puso GitHub al compilar la version (.github/workflows/version.yml).
+const DE_FABRICA: Option<&str> = option_env!("FERRARIA_GOOGLE");
+
+impl Registro {
+    fn leer(json: &[u8]) -> Option<Self> {
+        let v: Value = serde_json::from_slice(json).ok()?;
+        let dato = |n: &str| Some(v["installed"][n].as_str()?.to_string());
+        Some(Self {
+            id: dato("client_id")?,
+            secreto: dato("client_secret")?,
+        })
+    }
+
+    /// El archivo de esta PC gana; si falta o esta mal, el de fabrica.
+    fn elegir(archivo: Option<&[u8]>, de_fabrica: Option<&str>) -> Option<Self> {
+        (archivo.and_then(Self::leer)).or_else(|| Self::leer(de_fabrica?.as_bytes()))
+    }
 }
 
 /// Un mail en la lista.
@@ -151,20 +171,15 @@ fn cerrojo<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 impl Correo {
     /// None = esta PC no tiene el registro de Google.
     pub fn abrir(carpeta: &Path) -> Option<Self> {
-        let v: Value =
-            serde_json::from_slice(&std::fs::read(carpeta.join("ferraria-google.json")).ok()?)
-                .ok()?;
-        let dato = |n: &str| Some(v["installed"][n].as_str()?.to_string());
+        let archivo = std::fs::read(carpeta.join("ferraria-google.json")).ok();
+        let registro = Registro::elegir(archivo.as_deref(), DE_FABRICA)?;
         let ruta = carpeta.join("ferraria-correo.dat");
         let cuentas = std::fs::read(&ruta)
             .ok()
             .and_then(|b| serde_json::from_slice(&destapar(&b)?).ok())
             .unwrap_or_default();
         Some(Self {
-            registro: Registro {
-                id: dato("client_id")?,
-                secreto: dato("client_secret")?,
-            },
+            registro,
             ruta,
             cuentas: Mutex::new(cuentas),
             pases: Mutex::default(),
@@ -1082,6 +1097,20 @@ fn entidad(n: &str) -> Option<char> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn el_registro_del_archivo_gana() {
+        let r = |id: &str| format!(r#"{{"installed":{{"client_id":"{id}","client_secret":"x"}}}}"#);
+        let id = |a: Option<&str>, f: Option<&str>| {
+            Registro::elegir(a.map(str::as_bytes), f).map(|r| r.id)
+        };
+        let (mio, fabrica) = (r("mio"), r("fabrica"));
+        assert_eq!(id(Some(&mio), Some(&fabrica)), Some("mio".into()));
+        assert_eq!(id(None, Some(&fabrica)), Some("fabrica".into()));
+        assert_eq!(id(Some("roto"), Some(&fabrica)), Some("fabrica".into()));
+        assert_eq!(id(None, Some("")), None);
+        assert_eq!(id(None, None), None);
+    }
 
     #[test]
     fn cifra_como_pide_google() {
