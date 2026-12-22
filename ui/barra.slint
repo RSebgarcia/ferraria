@@ -953,7 +953,7 @@ export component Barra inherits Window {
                                     // Si cambia mientras el mouse esta encima (la rueda), el texto acompaña
                                     property <string> dice: self.has-hover && s.visible && !self.con-mini ? s.ayuda : "";
                                     // Estos abren su minipanel en vez del texto
-                                    property <bool> con-mini: s.clave == "volumen" || s.clave == "red" || s.clave == "teclado" || s.clave == "avisos";
+                                    property <bool> con-mini: s.clave == "volumen" || s.clave == "red" || s.clave == "teclado" || s.clave == "avisos" || s.clave == "correo";
                                     changed has-hover => {
                                         if self.con-mini {
                                             root.mini-encima(s.clave, self.has-hover, self.lugar);

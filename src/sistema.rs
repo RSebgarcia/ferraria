@@ -178,6 +178,7 @@ pub fn arrancar(mut partes: Vec<String>, pintar: impl Fn(Vista) + Send + 'static
                 antes = vigilado;
             }
             let t = ahora();
+            let sobre = crate::ui_mails::sobre();
             let nueva = Vista {
                 horas: format!("{:02}", t.wHour),
                 minutos: format!("{:02}", t.wMinute),
@@ -187,26 +188,29 @@ pub fn arrancar(mut partes: Vec<String>, pintar: impl Fn(Vista) + Send + 'static
                     String::new()
                 },
                 fecha: fecha(&t),
-                items: partes
-                    .iter()
-                    .filter_map(|p| {
-                        Some(match p.as_str() {
-                            "teclado" => item_teclado(&teclado::idioma(layout)),
-                            "mayus" => Item {
-                                visible: antes.mayus,
-                                ..item("mayus", "\u{f7de}", "Caps Lock is on".into())
-                            },
-                            "microfono" => microfono(sonido.as_ref()?.leer(false)),
-                            "volumen" => volumen(sonido.as_ref()?.leer(true)),
-                            "bluetooth" => bluetooth.clone().unwrap_or_else(|| falta(p)),
-                            "bateria" => bateria.clone().unwrap_or_else(|| falta(p)),
-                            "red" => red.clone(),
-                            "avisos" => campana(avisos::cuenta(), avisos::no_molestar()),
-                            _ => return None,
+                items: con_sobre(
+                    partes
+                        .iter()
+                        .filter_map(|p| {
+                            Some(match p.as_str() {
+                                "teclado" => item_teclado(&teclado::idioma(layout)),
+                                "mayus" => Item {
+                                    visible: antes.mayus,
+                                    ..item("mayus", "\u{f7de}", "Caps Lock is on".into())
+                                },
+                                "microfono" => microfono(sonido.as_ref()?.leer(false)),
+                                "volumen" => volumen(sonido.as_ref()?.leer(true)),
+                                "bluetooth" => bluetooth.clone().unwrap_or_else(|| falta(p)),
+                                "bateria" => bateria.clone().unwrap_or_else(|| falta(p)),
+                                "red" => red.clone(),
+                                "avisos" => campana(avisos::cuenta(), avisos::no_molestar()),
+                                _ => return None,
+                            })
                         })
-                    })
-                    .chain([la_otra_pc(ui_notas::otra())])
-                    .collect(),
+                        .chain([la_otra_pc(ui_notas::otra())])
+                        .collect(),
+                    sobre,
+                ),
                 niveles: Niveles {
                     salida: sonido.as_ref().and_then(|s| {
                         let (_, v, mudo) = s.leer(true)?;
@@ -500,6 +504,29 @@ fn bateria(por: usize, cargando: bool, minutos: Option<u32>) -> Item {
 }
 
 // --- Notificaciones ---
+
+/// El sobre de los mails (CAE-155): va despues del teclado, antes que los demas.
+fn con_sobre(mut v: Vec<Item>, sobre: Option<(usize, bool)>) -> Vec<Item> {
+    let Some((nuevos, afuera)) = sobre else {
+        return v;
+    };
+    let ayuda = match nuevos {
+        0 => "Mail".to_string(),
+        n => format!("Mail ({n} unread)"),
+    };
+    let sobre = Item {
+        contador: nuevos,
+        tono: match () {
+            _ if afuera => Tono::Alerta,
+            _ if nuevos == 0 => Tono::Suave,
+            _ => Tono::Normal,
+        },
+        ..item("correo", "\u{e158}", ayuda)
+    };
+    let lugar = (v.iter()).position(|i| !["teclado", "mayus"].contains(&i.clave.as_str()));
+    v.insert(lugar.unwrap_or(v.len()), sobre);
+    v
+}
 
 /// La campana, como en Stellaria. Lo que dicen las notificaciones esta en `avisos`.
 fn campana((nuevas, todas): (usize, usize), callada: bool) -> Item {

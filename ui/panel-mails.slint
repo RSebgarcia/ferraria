@@ -342,6 +342,8 @@ export component PanelMails inherits Window {
     in property <bool> de-verdad;
     // 0 la bandeja, 1 no hay ninguna cuenta, 2 se esta entrando en el navegador
     in property <int> estado;
+    // El boton de sin leer lo marca como leido (CAE-155: si se elige hacerlo a mano)
+    in property <bool> por-leer;
     // Por que no se pudo entrar
     in property <string> entrar-error;
     // Lo que dice la lista cuando no hay nada
@@ -432,6 +434,8 @@ export component PanelMails inherits Window {
     }
     public function enfocar-para() {
         root.eligiendo = false;
+        // Abajo puede estar la firma: lo escrito va arriba
+        c-texto.set-selection-offsets(0, 0);
         c-para.enfocar();
     }
     // Al responder, el cursor va arriba de lo citado
@@ -882,8 +886,8 @@ export component PanelMails inherits Window {
                                 clic => { root.borrar(); }
                             }
                             Boton {
-                                icono: "\u{f18a}";
-                                texto: "Unread";
+                                icono: root.por-leer ? "\u{e877}" : "\u{f18a}";
+                                texto: root.por-leer ? "Read" : "Unread";
                                 clic => { root.sin-leer-otra-vez(); }
                             }
                         }

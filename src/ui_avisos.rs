@@ -71,7 +71,7 @@ pub fn avisar_de(titulo: &str, mensaje: &str, foto: impl Fn(u32) -> Image) {
 }
 
 /// El monitor del mouse, si no hay un juego o un video tapandolo entero.
-fn monitor_libre(mons: &[Monitor]) -> Option<Monitor> {
+pub fn monitor_libre(mons: &[Monitor]) -> Option<Monitor> {
     let m = mons[monitores::cual(mons, monitores::mouse())?];
     (!monitores::tapado(&m)).then_some(m)
 }

@@ -11,7 +11,7 @@ use crate::notas_red::{al_azar, destapar, tapar};
 use crate::web::{escapar, Servidor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -21,6 +21,10 @@ use std::time::{Duration, Instant};
 use windows_sys::core::w;
 
 const PERMISO: &str = "https://www.googleapis.com/auth/gmail.modify";
+/// La bandeja sin las promociones ni lo social (CAE-155).
+const PRINCIPAL: &str = "&q=-category%3Apromotions%20-category%3Asocial";
+/// De cuantos sin leer se trae quien los manda.
+pub const ULTIMOS: usize = 8;
 /// Cuantos trae cada vez.
 pub const TANDA: usize = 50;
 /// Lo que se espera a que la persona termine en el navegador.
@@ -72,6 +76,20 @@ pub struct Llegado {
     pub cuando: i64,
     pub nueva: bool,
     pub en_bandeja: bool,
+    /// Ni promocion ni social
+    pub principal: bool,
+}
+
+/// Los que estan sin leer en la bandeja.
+pub struct SinLeer {
+    pub cuantos: i32,
+    /// Del mas nuevo al mas viejo; si `todas` es false, solo los primeros
+    pub claves: Vec<String>,
+    pub todas: bool,
+    /// Los ultimos que no se conocian
+    pub mails: Vec<Llegado>,
+    /// El numero que cambia cada vez que algo cambia en esa cuenta
+    pub historia: String,
 }
 
 pub struct Tanda {
@@ -99,6 +117,8 @@ pub struct Cuerpo {
 pub struct Remitente {
     pub correo: String,
     pub nombre: String,
+    /// La firma que tiene en Gmail, sin su diseno
+    pub firma: String,
 }
 
 /// Lo que se manda.
@@ -343,13 +363,68 @@ impl Correo {
     }
 
     /// Los de la bandeja de entrada, los mas nuevos primero, desde esa pagina.
-    pub fn bandeja(&self, correo: &str, pagina: Option<&str>) -> Result<Tanda, Fallo> {
-        let mut t = self.tanda(correo, "labelIds=INBOX", pagina)?;
+    pub fn bandeja(
+        &self,
+        correo: &str,
+        principal: bool,
+        pagina: Option<&str>,
+    ) -> Result<Tanda, Fallo> {
+        let cuales = format!("labelIds=INBOX{}", if principal { PRINCIPAL } else { "" });
+        let mut t = self.tanda(correo, &cuales, pagina)?;
         if pagina.is_none() {
-            let v = self.pedir(correo, "labels/INBOX")?;
-            t.sin_leer = v["messagesUnread"].as_i64().map(|n| n as i32);
+            t.sin_leer = Some(self.contar(correo, principal)?.0);
         }
         Ok(t)
+    }
+
+    /// Cuantos hay sin leer, las claves de los primeros 500 y si son todas.
+    fn contar(&self, correo: &str, principal: bool) -> Result<(i32, Vec<String>, bool), Fallo> {
+        let q = if principal { PRINCIPAL } else { "" };
+        let v = self.pedir(
+            correo,
+            &format!("messages?maxResults=500&fields=nextPageToken,messages/id&labelIds=INBOX&labelIds=UNREAD{q}"),
+        )?;
+        let ids = v["messages"].as_array().into_iter().flatten();
+        let claves: Vec<_> = ids
+            .filter_map(|m| m["id"].as_str().map(String::from))
+            .collect();
+        let todas = v["nextPageToken"].is_null();
+        let mut cuantos = claves.len() as i32;
+        if !todas && !principal {
+            let v = self.pedir(correo, "labels/INBOX")?;
+            cuantos = v["messagesUnread"].as_i64().map_or(cuantos, |n| n as i32);
+        }
+        Ok((cuantos, claves, todas))
+    }
+
+    /// Para saber si llego algo, sin traer la bandeja. None = nada cambio desde `historia`: es un solo pedido, y la
+    /// respuesta no llega a 200 letras.
+    pub fn sin_leer(
+        &self,
+        correo: &str,
+        principal: bool,
+        conocidos: &HashSet<String>,
+        historia: &str,
+    ) -> Result<Option<SinLeer>, Fallo> {
+        // Antes que los mails: si cambia algo en el medio, se ve la proxima
+        let v = self.pedir(correo, "profile")?;
+        let nueva = v["historyId"].as_str().unwrap_or_default().to_string();
+        if !nueva.is_empty() && nueva == historia {
+            return Ok(None);
+        }
+        let (cuantos, claves, todas) = self.contar(correo, principal)?;
+        let faltan: Vec<&str> = (claves.iter().take(ULTIMOS))
+            .filter(|c| !conocidos.contains(*c))
+            .map(String::as_str)
+            .collect();
+        let mails = self.encabezados(correo, &faltan)?;
+        Ok(Some(SinLeer {
+            cuantos,
+            claves,
+            todas,
+            mails,
+            historia: nueva,
+        }))
     }
 
     /// Los que encuentra Gmail, esten donde esten.
@@ -366,10 +441,19 @@ impl Correo {
         let claves: Vec<&str> = (v["messages"].as_array().into_iter().flatten())
             .filter_map(|m| m["id"].as_str())
             .collect();
+        Ok(Tanda {
+            mails: self.encabezados(correo, &claves)?,
+            sigue: v["nextPageToken"].as_str().map(Into::into),
+            sin_leer: None,
+        })
+    }
+
+    /// Quien los manda, el asunto y como empiezan.
+    fn encabezados(&self, correo: &str, claves: &[&str]) -> Result<Vec<Llegado>, Fallo> {
         // La lista trae solo las claves. De a cuatro a la vez, por la misma conexion
         let (va, hechos) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
         std::thread::scope(|s| {
-            for _ in 0..4 {
+            for _ in 0..claves.len().min(4) {
                 s.spawn(|| {
                     while let Some(c) = claves.get(va.fetch_add(1, Ordering::Relaxed)) {
                         let r = self.pedir(
@@ -395,11 +479,7 @@ impl Correo {
             }
         }
         mails.sort_by_key(|m| std::cmp::Reverse(m.cuando));
-        Ok(Tanda {
-            mails,
-            sigue: v["nextPageToken"].as_str().map(Into::into),
-            sin_leer: None,
-        })
+        Ok(mails)
     }
 
     pub fn leer(&self, correo: &str, clave: &str) -> Result<Cuerpo, Fallo> {
@@ -426,12 +506,13 @@ impl Correo {
     }
 
     /// Todos los de la bandeja, tambien los que no se bajaron.
-    pub fn todo_leido(&self, correo: &str) -> Result<(), Fallo> {
+    pub fn todo_leido(&self, correo: &str, principal: bool) -> Result<(), Fallo> {
+        let q = if principal { PRINCIPAL } else { "" };
         let (mut claves, mut pagina) = (Vec::new(), String::new());
         loop {
             let v = self.pedir(
                 correo,
-                &format!("messages?maxResults=500&labelIds=INBOX&labelIds=UNREAD{pagina}"),
+                &format!("messages?maxResults=500&labelIds=INBOX&labelIds=UNREAD{q}{pagina}"),
             )?;
             let ids = v["messages"].as_array().into_iter().flatten();
             claves.extend(ids.filter_map(|m| m["id"].as_str().map(String::from)));
@@ -469,6 +550,7 @@ fn remitentes(v: &Value) -> Vec<Remitente> {
         .map(|a| Remitente {
             correo: t(&a["sendAsEmail"]),
             nombre: t(&a["displayName"]),
+            firma: de_html(a["signature"].as_str().unwrap_or_default()),
         })
         .collect()
 }
@@ -720,6 +802,7 @@ fn llegado(v: &Value) -> Option<Llegado> {
         cuando: v["internalDate"].as_str()?.parse().ok()?,
         nueva: marca("UNREAD"),
         en_bandeja: marca("INBOX"),
+        principal: !marca("CATEGORY_PROMOTIONS") && !marca("CATEGORY_SOCIAL"),
     })
 }
 
@@ -1081,6 +1164,7 @@ mod tests {
         let de = Remitente {
             correo: "a@b.example".into(),
             nombre: "Marina".into(),
+            ..Default::default()
         };
         let t = armada(&Carta {
             de,
@@ -1114,8 +1198,12 @@ mod tests {
         let r = remitentes(&json!({ "sendAs": [
             { "sendAsEmail": "yo@g.example", "displayName": "", "isPrimary": true },
             { "sendAsEmail": "no@c.example", "verificationStatus": "pending" },
-            { "sendAsEmail": "yo@e.example", "displayName": "Yo", "isDefault": true,
+            { "sendAsEmail": "yo@e.example", "displayName": "Yo", "isDefault": true, "signature": "<div>Yo<br>Taller</div>",
               "verificationStatus": "accepted" } ] }));
+        assert_eq!(
+            (r[0].firma.as_str(), r[1].firma.as_str()),
+            ("Yo\nTaller", "")
+        );
         let r: Vec<_> = r.iter().map(|r| r.correo.as_str()).collect();
         assert_eq!(r, ["yo@e.example", "yo@g.example"]);
         // Los permisos guardados antes de poder manejar
@@ -1177,7 +1265,10 @@ mod tests {
             permiso: "1//inventado".into(),
             maneja: true,
         }]);
-        assert_eq!(c.bandeja("a@b.example", None).err(), Some(Fallo::Afuera));
+        assert_eq!(
+            c.bandeja("a@b.example", false, None).err(),
+            Some(Fallo::Afuera)
+        );
         let r = c.con_pase("inventado", "/gmail/v1/users/me/profile", None);
         assert_eq!(r, Err(Fallo::Afuera));
         // Lo guardado vuelve igual, y no se lee a simple vista

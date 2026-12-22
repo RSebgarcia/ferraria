@@ -3,6 +3,7 @@
 //!
 //! Los si o no se leen de cualquier hilo en el momento de usarlos: asi el cambio se nota enseguida.
 
+use crate::buzon;
 use crate::config::{Config, Medidas, Tamano};
 use crate::estado;
 use crate::lugares::{Lugares, Panel, Sitio};
@@ -84,6 +85,7 @@ pub struct Guardados {
     tamano: Option<Tamano>,
     lugares: Option<Lugares>,
     encabezados: Option<Encabezados>,
+    mails: Option<buzon::Opciones>,
     si: BTreeMap<String, bool>,
 }
 
@@ -111,6 +113,8 @@ pub struct Otros {
     pub lugares: Lugares,
     /// Los encabezados de los paneles (CAE-145)
     pub encabezados: Encabezados,
+    /// Lo de los mails (CAE-155)
+    pub mails: buzon::Opciones,
 }
 
 static OTROS: LazyLock<Mutex<Otros>> = LazyLock::new(Mutex::default);
@@ -148,6 +152,7 @@ pub fn arrancar(c: &mut Config) {
     let guardados = estado::leer().ajustes;
     let mut lugares = guardados.lugares.unwrap_or_default();
     let encabezados = guardados.encabezados.clone().unwrap_or_default();
+    let mails = guardados.mails.clone().unwrap_or_default();
     mezclar(c, guardados);
     // El borde de la barra tambien se puede cambiar en el archivo
     lugares.con_barra(c.medidas.lado, c.medidas.lado);
@@ -155,7 +160,7 @@ pub fn arrancar(c: &mut Config) {
         VALORES[o as usize].store(*campo(c, o), Ordering::Relaxed);
     }
     cargar(c);
-    con(|o| (o.lugares, o.encabezados) = (lugares, encabezados));
+    con(|o| (o.lugares, o.encabezados, o.mails) = (lugares, encabezados, mails));
 }
 
 /// Lo que no son llaves, tal como esta en la configuracion.
@@ -173,6 +178,7 @@ pub fn cargar(c: &Config) {
             utiles: c.utilidades.tarjetas.clone(),
             lugares: Lugares::default(),
             encabezados: Encabezados::default(),
+            mails: buzon::Opciones::default(),
         }
     });
 }
@@ -295,6 +301,23 @@ pub fn cambiar_encabezados(f: impl FnOnce(&mut Encabezados)) {
         o.encabezados.clone()
     });
     estado::cambiar(|e| e.ajustes.encabezados = Some(v));
+}
+
+pub fn mails() -> buzon::Opciones {
+    con(|o| o.mails.clone())
+}
+
+/// Mira algo de lo de los mails sin copiarlo todo.
+pub fn de_mails<T>(f: impl FnOnce(&buzon::Opciones) -> T) -> T {
+    con(|o| f(&o.mails))
+}
+
+pub fn cambiar_mails(f: impl FnOnce(&mut buzon::Opciones)) {
+    let v = con(|o| {
+        f(&mut o.mails);
+        o.mails.clone()
+    });
+    estado::cambiar(|e| e.ajustes.mails = Some(v));
 }
 
 /// Valen al volver a abrir Ferraria.

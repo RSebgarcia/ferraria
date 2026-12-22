@@ -62,6 +62,16 @@ export struct GrupoAvisos {
     avisos: [AvisoMini],
 }
 
+// Un mail sin leer (CAE-155)
+export struct CorreoMini {
+    id: int,
+    inicial: string,
+    de: string,
+    asunto: string,
+    hora: string,
+    cuenta: string,
+}
+
 export struct DatoMini {
     que: string,
     valor: string,
@@ -310,9 +320,9 @@ export component PanelMini inherits Window {
     changed region-alto => {
         root.caja-movio();
     }
-    // "volumen", "red", "teclado", "ventana" o "avisos"
+    // "volumen", "red", "teclado", "ventana", "avisos" o "correo"
     in property <string> tipo: "volumen";
-    out property <length> ancho: tipo == "volumen" ? 364px : tipo == "red" ? 344px : tipo == "teclado" ? 324px : 392px;
+    out property <length> ancho: tipo == "volumen" ? 364px : tipo == "red" ? 344px : tipo == "teclado" ? 324px : tipo == "correo" ? 380px : 392px;
     // El alto del monitor: la lista de notificaciones ocupa hasta el 62 %
     in property <length> pantalla: 1080px;
     // Lo que mide el contenido; el programa ajusta la ventana
@@ -363,6 +373,17 @@ export component PanelMini inherits Window {
     callback aviso-descartar(string);
     callback aviso-abrir(string);
     callback alternar-no-molestar();
+
+    // Los mails (CAE-155)
+    in property <[CorreoMini]> correos;
+    in property <int> correos-sin-leer;
+    // La cuenta que pide entrar de nuevo
+    in property <string> correo-afuera;
+    // Marcar todo no se deshace: se pregunta en el mismo boton
+    in-out property <bool> correo-pregunta;
+    // 0 = la bandeja
+    callback correo-abrir(int);
+    callback correo-leido();
 
     // Ventana: la vista previa la dibuja Windows encima de este recuadro
     in property <string> ventana-titulo;
@@ -642,6 +663,126 @@ export component PanelMini inherits Window {
                             texto: "Language and keyboard";
                             clic => {
                                 root.ajustes();
+                            }
+                        }
+                    }
+
+                    if tipo == "correo": VerticalLayout {
+                        spacing: 10px;
+                        Titulo {
+                            icono: "\u{e158}";
+                            texto: "Mail";
+                            valor: correos-sin-leer == 0 ? "All caught up" : correos-sin-leer + " unread";
+                        }
+                        if correo-afuera != "": Rectangle {
+                            height: 48px;
+                            border-radius: 16px;
+                            background: TintaMini.alerta;
+                            Simbolo {
+                                x: 12px;
+                                width: 24px;
+                                text: "\u{e16f}";
+                                font-size: 20px;
+                                color: TintaMini.sobre-alerta;
+                            }
+                            Text {
+                                x: 46px;
+                                width: parent.width - 60px;
+                                text: correo-afuera + " asks you to sign in again";
+                                font-size: 13px;
+                                color: TintaMini.sobre-alerta;
+                                overflow: elide;
+                            }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.correo-abrir(0); }
+                            }
+                        }
+                        if correos.length > 0: VerticalLayout {
+                            spacing: 2px;
+                            for c in correos: Rectangle {
+                                height: 54px;
+                                border-radius: 16px;
+                                background: toque-c.pressed ? TintaMini.realce : toque-c.has-hover ? TintaMini.contenedor-alto : transparent;
+                                animate background { duration: 160ms; }
+                                accessible-role: button;
+                                accessible-label: c.de + ", " + c.asunto;
+                                Rectangle {
+                                    x: 8px;
+                                    width: 36px;
+                                    height: 36px;
+                                    border-radius: 12px;
+                                    background: TintaMini.realce;
+                                    Text {
+                                        text: c.inicial;
+                                        font-size: 15px;
+                                        font-weight: 600;
+                                        color: TintaMini.sobre-realce;
+                                    }
+                                }
+                                Text {
+                                    x: 56px;
+                                    y: 8px;
+                                    width: parent.width - 56px - hora-c.width - 18px;
+                                    text: c.de;
+                                    font-size: 13.5px;
+                                    font-weight: 600;
+                                    color: TintaMini.texto;
+                                    overflow: elide;
+                                }
+                                hora-c := Text {
+                                    x: parent.width - self.width - 10px;
+                                    y: 9px;
+                                    text: c.hora;
+                                    font-size: 12px;
+                                    color: TintaMini.texto-suave;
+                                }
+                                Text {
+                                    x: 56px;
+                                    y: 28px;
+                                    width: parent.width - 56px - (c.cuenta != "" ? cuenta-c.width + 18px : 10px);
+                                    text: c.asunto;
+                                    font-size: 12.5px;
+                                    color: TintaMini.texto-suave;
+                                    overflow: elide;
+                                }
+                                cuenta-c := Text {
+                                    x: parent.width - self.width - 10px;
+                                    y: 28px;
+                                    width: min(self.preferred-width, 96px);
+                                    text: c.cuenta;
+                                    font-size: 12px;
+                                    color: TintaMini.primario;
+                                    overflow: elide;
+                                }
+                                toque-c := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.correo-abrir(c.id); }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Boton {
+                                icono: "\u{e151}";
+                                texto: "Open mail";
+                                fondo: TintaMini.primario;
+                                tinta: TintaMini.sobre-primario;
+                                clic => { root.correo-abrir(0); }
+                            }
+                            if correos-sin-leer > 0: Boton {
+                                icono: "\u{e877}";
+                                texto: correo-pregunta ? "Mark " + correos-sin-leer + " as read?" : "Mark all read";
+                                fondo: correo-pregunta ? TintaMini.alerta : TintaMini.realce;
+                                tinta: correo-pregunta ? TintaMini.sobre-alerta : TintaMini.sobre-realce;
+                                clic => {
+                                    if (correo-pregunta) {
+                                        correo-pregunta = false;
+                                        root.correo-leido();
+                                    } else {
+                                        correo-pregunta = true;
+                                    }
+                                }
                             }
                         }
                     }

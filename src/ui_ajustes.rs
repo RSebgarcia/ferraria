@@ -4,6 +4,8 @@
 //! Casi todo se aplica en el momento. Las medidas y GlazeWM piden reiniciar Ferraria: hay un boton que lo hace y
 //! vuelve a la misma pagina.
 
+mod mails;
+
 use crate::ajustes::{self, si, Ciudad, Opcion};
 use crate::config::{self, Config, Lado, Medidas, Tamano};
 use crate::lugares::{Lugares, Panel, Sitio, PANELES};
@@ -16,7 +18,7 @@ use crate::ui_notas::Pareja;
 use crate::widgets::{self, Forma, Widget, DEL_TABLERO, UTILES};
 use crate::{
     actualizar, avisos, campanita, clima, estado, extras, fondos, inactividad, inicio, lanzador,
-    tema, ui_bandeja, ui_inactividad, ui_notas, ui_osd, ui_reloj, ui_sesion, ui_tablero,
+    tema, ui_bandeja, ui_inactividad, ui_mails, ui_notas, ui_osd, ui_reloj, ui_sesion, ui_tablero,
     ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
@@ -49,7 +51,8 @@ const LANZADOR: usize = 10;
 const AVISOS: usize = 11;
 const ATAJOS: usize = 12;
 const EXTRAS: usize = 13;
-const ACERCA: usize = 14;
+pub const MAILS: usize = 14;
+const ACERCA: usize = 15;
 
 /// Las partes de la barra: nombre, icono, como se llama y que muestra.
 const PARTES: [(&str, &str, &str, &str); 10] = [
@@ -105,6 +108,8 @@ struct Ventana {
     /// En el mapa de Positions (CAE-142): lo elegido (None = la barra) y lo que paso recien
     elegido: Cell<Option<Panel>>,
     paso: RefCell<String>,
+    /// Lo que esta abierto en Mail (CAE-155)
+    mail: RefCell<mails::Abierto>,
     /// Donde estaba el mouse dentro de la ventana al empezar a moverla
     agarre: Cell<(i32, i32)>,
     cierre: slint::Timer,
@@ -401,7 +406,7 @@ const fn pagina(
 }
 
 /// En el orden en que se ven, con el titulo del grupo en la primera de cada uno.
-const PAGINAS: [Pagina; 14] = [
+const PAGINAS: [Pagina; 15] = [
     pagina(
         TEMA,
         "Look",
@@ -473,6 +478,13 @@ const PAGINAS: [Pagina; 14] = [
         "Apps, files, music and answers.",
     ),
     pagina(
+        MAILS,
+        "",
+        "\u{e158}",
+        "Mail",
+        "Your accounts, and how you read and send.",
+    ),
+    pagina(
         AVISOS,
         "",
         "\u{e7f4}",
@@ -505,6 +517,11 @@ const PAGINAS: [Pagina; 14] = [
         ),
     ),
 ];
+
+/// Las que hay en esta PC: sin el registro de Google no hay mails.
+fn paginas() -> impl Iterator<Item = &'static Pagina> {
+    (PAGINAS.iter()).filter(|p| p.n != MAILS || ui_mails::hay())
+}
 
 /// Una fila que lleva a otra pagina.
 fn ir(pagina: usize, titulo: &str, detalle: &str) -> FilaAjuste {
@@ -628,7 +645,11 @@ impl Ventana {
         };
         p.set_titulo(titulo.into());
         p.set_texto(texto.into());
-        let entradas = PAGINAS.iter().map(|p| OpcionAjuste {
+        if self.entradas.row_count() != paginas().count() {
+            let v = vec![OpcionAjuste::default(); paginas().count()];
+            self.entradas.set_vec(v);
+        }
+        let entradas = paginas().map(|p| OpcionAjuste {
             detalle: p.grupo.into(),
             ..opcion(
                 &p.n.to_string(),
@@ -696,6 +717,7 @@ impl Ventana {
                 seccion("Header", vec![del_alto_del_lanzador()]),
                 seccion("How it opens", vec![sale(Some(Panel::Lanzador))]),
             ],
+            MAILS => self.mails(),
             AVISOS => self.avisos(),
             ATAJOS => self.atajos(),
             EXTRAS => vec![seccion("Programs", de_extras(&extras::estan()))],
@@ -712,7 +734,7 @@ impl Ventana {
             palabras.iter().all(|p| t.contains(p))
         };
         let mut v = Vec::new();
-        for p in &PAGINAS {
+        for p in paginas() {
             let mut filas = Vec::new();
             for s in self.pagina(p.n) {
                 for f in s.filas.iter() {
@@ -728,7 +750,9 @@ impl Ventana {
                     );
                     match f.tipo {
                         // Los titulos, los dibujos y los atajos a otra pagina no son una opcion
-                        10..=15 => {}
+                        10..=15 | 17 => {}
+                        // Las cuentas se abren en su pagina
+                        7 if mails::es_cuenta(&f.clave) => {}
                         // Del mapa, uno por panel, que lleva ahi
                         16 => {
                             let salen = PANELES.iter().map(|o| sale(Some(o.0)));
@@ -1562,6 +1586,10 @@ impl Ventana {
 
     /// Mientras se arrastra esa parte: como quedaria todo si se la suelta en ese lugar.
     fn previa(&self, clave: &str, a: usize) {
+        // Las cuentas no tienen dibujo
+        if mails::es_cuenta(clave) {
+            return;
+        }
         let o = ajustes::otros();
         let nueva = if let Some(id) = clave.strip_prefix("tablero:") {
             del_tablero(&widgets::mover(&o.widgets, id, a), id)
@@ -1587,7 +1615,8 @@ impl Ventana {
 
     /// Se solto ahi, o se movio con el teclado.
     fn mover_parte(self: &Rc<Self>, clave: &str, a: usize, teclado: bool) {
-        if let Some(id) = clave.strip_prefix("tablero:") {
+        if self.mover_cuenta(clave, a) {
+        } else if let Some(id) = clave.strip_prefix("tablero:") {
             ajustes::poner_widgets(widgets::mover(&ajustes::otros().widgets, id, a));
             ui_tablero::repasar_widgets();
         } else if let Some(id) = clave.strip_prefix("utiles:") {
@@ -1612,6 +1641,9 @@ impl Ventana {
     }
 
     fn alternar(self: &Rc<Self>, clave: &str, v: bool) {
+        if self.alternar_mail(clave, v) {
+            return;
+        }
         match clave {
             "inteligente" => tema::elegir(|a| a.inteligente = v),
             "vidrio" => tema::elegir(|a| a.vidrio = v),
@@ -1681,6 +1713,9 @@ impl Ventana {
 
     fn elegir(self: &Rc<Self>, clave: &str, id: &str) {
         self.panel.set_foco("".into());
+        if self.elegir_mail(clave, id) {
+            return;
+        }
         match clave {
             "modo" => tema::elegir(|a| a.modo = id.into()),
             "esquema" => tema::elegir(|a| a.esquema = id.into()),
@@ -1741,6 +1776,9 @@ impl Ventana {
 
     fn escrito(self: &Rc<Self>, clave: &str, t: &str) {
         let t = t.trim().to_string();
+        if self.escrito_mail(clave, &t) {
+            return;
+        }
         if clave == "fondos" {
             let t = if t.is_empty() {
                 config::Lanzador::default().fondos
@@ -1793,6 +1831,9 @@ impl Ventana {
     }
 
     fn hacer(self: &Rc<Self>, que: &str) {
+        if self.hacer_mail(que) {
+            return;
+        }
         match que {
             "reiniciar" => reiniciar(self.pagina.get()),
             "buscar_version" => actualizar::buscar(),
@@ -2322,6 +2363,7 @@ pub fn armar(
         apps: RefCell::default(),
         elegido: Cell::new(Some(Panel::Tablero)),
         paso: RefCell::default(),
+        mail: RefCell::default(),
         agarre: Cell::default(),
         cierre: slint::Timer::default(),
     });
@@ -2383,6 +2425,12 @@ mod tests {
         let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
         const RUEDITA: f32 = -3000.0;
         let mut dibujos = Vec::new();
+        let cuentas = ui_mails::de_prueba();
+        ajustes::cambiar_mails(|o| {
+            let c = o.de(&cuentas[0]);
+            c.firmas
+                .insert(cuentas[0].clone(), "Marina Quiroga\nTaller, Rosario".into());
+        });
         let paginas = (0..=ACERCA).map(|n| (n, "", 0.0));
         let otros = [
             (BARRA, "", 150.0),
@@ -2395,6 +2443,11 @@ mod tests {
             (TABLERO, "", RUEDITA),
             (UTILIDADES, "", RUEDITA),
             (LANZADOR, "", RUEDITA),
+            (MAILS, "", 1.0),
+            (MAILS, "", 2.0),
+            (MAILS, "", 58.0),
+            (MAILS, "", RUEDITA),
+            (TEMA, "mail", 0.0),
         ];
         for (n, busca, arrastra) in paginas.chain(otros) {
             let (tx, _) = std::sync::mpsc::channel();
@@ -2405,23 +2458,27 @@ mod tests {
             v.panel.set_animar(false);
             v.panel.set_busca(busca.into());
             v.pagina.set(n);
+            if n == MAILS && [1.0, 2.0].contains(&arrastra) {
+                mails::abrir_de_prueba(&v, &cuentas[0], arrastra == 2.0);
+            }
             v.pintar(true);
             v.panel.set_abierto(true);
-            if arrastra != 0.0 {
+            if arrastra != 0.0 && arrastra != 1.0 {
                 let v = v.clone();
                 slint::Timer::single_shot(Duration::from_millis(700), move || {
                     let w = v.panel.window();
-                    if arrastra == RUEDITA {
+                    if arrastra == RUEDITA || arrastra == 2.0 {
                         w.dispatch_event(WindowEvent::PointerScrolled {
                             position: slint::LogicalPosition::new(500.0, 440.0),
                             delta_x: 0.0,
-                            delta_y: RUEDITA,
+                            delta_y: if arrastra == RUEDITA { RUEDITA } else { -330.0 },
                         });
                         return;
                     }
                     // En Positions, las utilidades a la izquierda de arriba y la barra al borde de arriba
                     let (x, y) = match (n, arrastra as i32) {
                         (BARRA, _) => (500.0, 330.0),
+                        (MAILS, _) => (500.0, 160.0),
                         (LUGARES, -200) => (618.0, 352.0),
                         (LUGARES, _) => (268.0, 270.0),
                         _ => (500.0, 440.0),
