@@ -22,6 +22,8 @@ export struct FilaLanzador {
     app: bool,
     favorita: bool,
     cuenta: bool,
+    // Un archivo o una carpeta: se arrastra a otro programa (CAE-159)
+    se-lleva: bool,
     // Las secciones de lo buscado (CAE-127): el titulo va arriba de la fila, y `mas` es "Show N more".
     // `pos` es cuanto hay debajo de ella (la lista va de abajo hacia arriba; desde el borde de arriba, al reves) y `alto`, lo que mide con su titulo
     seccion: string,
@@ -173,7 +175,12 @@ component Ficha inherits Rectangle {
     in property <length> fila-y;
     // Con el teclado: primero los recientes y despues las acciones; -1 = ninguna
     in property <int> elegida;
+    // Si es la de un archivo (CAE-159); de una app, vacios
+    in property <string> nombre;
+    in property <string> tamano;
+    in property <string> ruta;
     callback clic(int);
+    callback llevar(int);
 
     property <length> puente: 12px;
     property <length> desde: max(0px, fila-y);
@@ -222,11 +229,41 @@ component Ficha inherits Rectangle {
             width: parent.width - 40px;
             height: 18px;
             text: "Recent";
+            visible: nombre == "";
             font-size: 12.5px;
             font-weight: 600;
             color: TintaMini.primario;
         }
-        if recientes.length == 0: Linea {
+        if nombre != "": VerticalLayout {
+            x: 20px;
+            y: 18px;
+            width: parent.width - 40px;
+            alignment: start;
+            spacing: 8px;
+            Text {
+                text: nombre;
+                font-size: 17px;
+                font-weight: 600;
+                color: TintaMini.texto;
+                wrap: word-wrap;
+                max-height: 92px;
+                overflow: elide;
+            }
+            if tamano != "": Text {
+                text: tamano;
+                font-size: 13px;
+                color: TintaMini.primario;
+            }
+            Text {
+                text: ruta;
+                font-size: 12.5px;
+                color: TintaMini.texto-suave;
+                wrap: char-wrap;
+                max-height: 130px;
+                overflow: elide;
+            }
+        }
+        if recientes.length == 0 && nombre == "": Linea {
             y: 0px;
             height: parent.height - 76px;
             text: "No recent files";
@@ -274,8 +311,17 @@ component Ficha inherits Rectangle {
                 font-size: 11.5px;
                 color: TintaMini.texto-suave;
             }
+            property <bool> llevado;
             sobre := TouchArea {
                 mouse-cursor: pointer;
+                changed pressed => { if (self.pressed) { llevado = false; } }
+                // Con el boton apretado y el mouse corrido, se lleva el archivo
+                moved => {
+                    if (!llevado && self.pressed && (abs(self.mouse-x - self.pressed-x) > 6px || abs(self.mouse-y - self.pressed-y) > 6px)) {
+                        llevado = true;
+                        root.llevar(i);
+                    }
+                }
                 clicked => {
                     root.clic(i);
                 }
@@ -329,6 +375,8 @@ component Fila inherits Rectangle {
     callback favorita();
     callback ocultar();
     callback derecho();
+    callback llevar();
+    property <bool> llevado;
     property <bool> con-botones: datos.app && (elegida || toque.has-hover || b1.encima || b2.encima);
     // Lo que ocupa el titulo de su seccion, arriba
     property <length> arriba: datos.seccion != "" ? 26px : 0px;
@@ -357,8 +405,18 @@ component Fila inherits Rectangle {
         toque := TouchArea {
             mouse-cursor: pointer;
             pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) {
+                    llevado = false;
+                }
                 if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
                     root.derecho();
+                }
+            }
+            // Con el boton apretado y el mouse corrido, se lleva el archivo
+            moved => {
+                if (datos.se-lleva && !llevado && self.pressed && (abs(self.mouse-x - self.pressed-x) > 6px || abs(self.mouse-y - self.pressed-y) > 6px)) {
+                    llevado = true;
+                    root.llevar();
                 }
             }
             clicked => {
@@ -567,6 +625,11 @@ export component PanelLanzador inherits Window {
     callback a-la-derecha(int) -> bool;
     callback ficha-clic(int);
     callback derecho(int);
+    in property <string> ficha-nombre;
+    in property <string> ficha-tamano;
+    in property <string> ficha-ruta;
+    callback llevar(int);
+    callback ficha-llevar(int);
     public function abrir-ficha(i: int, con-teclado: bool) {
         ficha-de = i;
         ficha-elegida = con-teclado ? 0 : -1;
@@ -874,6 +937,9 @@ export component PanelLanzador inherits Window {
                 derecho => {
                     root.derecho(i);
                 }
+                llevar => {
+                    root.llevar(i);
+                }
             }
         }
 
@@ -889,6 +955,12 @@ export component PanelLanzador inherits Window {
             acciones: root.ficha-acciones;
             fila-y: root.ficha-y;
             elegida: root.ficha-elegida;
+            nombre: root.ficha-nombre;
+            tamano: root.ficha-tamano;
+            ruta: root.ficha-ruta;
+            llevar(i) => {
+                root.ficha-llevar(i);
+            }
             clic(i) => {
                 // Mientras se abre pasa por abajo del mouse: ese clic era para la fila
                 if (root.abre == 270px) {

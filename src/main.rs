@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 
 mod actualizar;
+mod adjuntos;
 mod aeri;
 // La agenda la usa tambien el conector de Claude (src/bin/ferraria-agenda.rs), que usa el resto
 #[allow(dead_code)]
@@ -37,6 +38,7 @@ mod jira;
 mod juegos;
 mod lanzador;
 mod letras;
+mod llevar;
 mod lugares;
 mod medios;
 mod menu_nativo;
