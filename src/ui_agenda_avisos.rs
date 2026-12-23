@@ -6,11 +6,13 @@
 //! Lo que se ve sale siempre de la agenda: si Claude o el Inicio la cambian, el cartel se pone al dia o se va.
 
 use crate::agenda::{self, Agenda, Cambios, Tarea};
+use crate::ajustes::{self, DeAgenda};
 use crate::config::Medidas;
+use crate::idioma::{frase, tr};
 use crate::monitores::{self, Monitor};
-use crate::ui_agenda::{self, hoy};
+use crate::ui_agenda::{self, ahora, hoy};
 use crate::ui_avisos::{avisar, Tipo};
-use crate::{avisos, campanita, ui_reloj, CartelAgenda, PanelAgendaAvisos};
+use crate::{avisos, campanita, CartelAgenda, PanelAgendaAvisos};
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::RefCell;
@@ -19,8 +21,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 pub const TITULO: &str = "ferraria-agenda-avisos";
-/// Desde que hora se ofrece el cierre del dia.
-const CIERRE: &str = "20:00";
 const ANCHO: f32 = 432.0;
 /// Un cartel con el espacio hasta el que sigue, y ese espacio.
 const PASO: f32 = 144.0;
@@ -70,9 +70,15 @@ fn por_avisar<'a>(a: &'a Agenda, hoy: &str, hm: &str, ya: &Atendidos) -> Vec<&'a
         .collect()
 }
 
-/// Lo de "Hoy" que quedo sin hacer, si ya es la hora del cierre. Lo que tiene una hora mas tarde todavia no cuenta.
-fn por_cerrar<'a>(a: &'a Agenda, hoy: &str, hm: &str, ya: &Atendidos) -> Vec<&'a Tarea> {
-    if hm < CIERRE || ya.esta(CLAVE_CIERRE) {
+/// Lo de "Hoy" que quedo sin hacer, si ya es la hora del `cierre` (vacia = nunca). Lo que tiene una hora mas tarde todavia no cuenta.
+fn por_cerrar<'a>(
+    a: &'a Agenda,
+    hoy: &str,
+    hm: &str,
+    cierre: &str,
+    ya: &Atendidos,
+) -> Vec<&'a Tarea> {
+    if cierre.is_empty() || hm < cierre || ya.esta(CLAVE_CIERRE) {
         return Vec::new();
     }
     let falta =
@@ -86,14 +92,19 @@ fn en_una_hora(hm: &str) -> Option<String> {
     (h < 23).then(|| format!("{:02}{}", h + 1, &hm[2..]))
 }
 
-fn carteles(a: &Agenda, hoy: &str, hm: &str, ya: &Atendidos) -> Vec<CartelAgenda> {
+fn carteles(a: &Agenda, hoy: &str, hm: &str, op: &DeAgenda, ya: &Atendidos) -> Vec<CartelAgenda> {
     let mut v: Vec<_> = (por_avisar(a, hoy, hm, ya).into_iter())
+        .filter(|_| op.avisos)
         .map(|t| CartelAgenda {
             clave: clave(t).into(),
             cierre: false,
             cuando: match a.nombre_de(&t.proyecto) {
                 Some(p) => format!("{} · {p}", t.hora.as_deref().unwrap_or_default()),
-                None => format!("{} · Recordatorio", t.hora.as_deref().unwrap_or_default()),
+                None => format!(
+                    "{} · {}",
+                    t.hora.as_deref().unwrap_or_default(),
+                    tr("Reminder")
+                ),
             }
             .into(),
             titulo: t.titulo.as_str().into(),
@@ -101,15 +112,15 @@ fn carteles(a: &Agenda, hoy: &str, hm: &str, ya: &Atendidos) -> Vec<CartelAgenda
             sin_fecha: false,
         })
         .collect();
-    let quedan = por_cerrar(a, hoy, hm, ya);
+    let quedan = por_cerrar(a, hoy, hm, &op.cierre, ya);
     if !quedan.is_empty() {
         v.push(CartelAgenda {
             clave: CLAVE_CIERRE.into(),
             cierre: true,
-            cuando: "Cierre del día".into(),
+            cuando: tr("End of the day").into(),
             titulo: match quedan[..] {
-                [t] => format!("«{}» quedó sin hacer", t.titulo),
-                _ => format!("Quedaron {} cosas de Hoy sin hacer", quedan.len()),
+                [t] => frase("Left undone: {}", &[&t.titulo]),
+                _ => frase("{} things from Today were left undone", &[&quedan.len()]),
             }
             .into(),
             una_hora: false,
@@ -127,7 +138,7 @@ fn cerrar_el_dia(
     hm: &str,
     sin_fecha: bool,
 ) -> Result<(usize, usize), String> {
-    let quedan: Vec<_> = (por_cerrar(a, hoy, hm, &Atendidos::default()).iter())
+    let quedan: Vec<_> = (por_cerrar(a, hoy, hm, "00:00", &Atendidos::default()).iter())
         .map(|t| (t.id.clone(), sin_fecha && t.repetir == 0))
         .collect();
     let sueltas = quedan.iter().filter(|q| q.1).count();
@@ -145,15 +156,18 @@ fn cerrar_el_dia(
 fn decir_cierre((manana, sueltas): (usize, usize)) -> String {
     let n = |n: usize| {
         if n == 1 {
-            "1 cosa".into()
+            tr("1 thing").into()
         } else {
-            format!("{n} cosas")
+            frase("{} things", &[&n])
         }
     };
     match (manana, sueltas) {
-        (m, 0) => format!("{} para mañana", n(m)),
-        (0, s) => format!("{} sin fecha, en «Para hacer»", n(s)),
-        (m, s) => format!("{} sin fecha; {} se repite y va mañana", n(s), n(m)),
+        (m, 0) => frase("{} for tomorrow", &[&n(m)]),
+        (0, s) => frase("{} without a date, in To do", &[&n(s)]),
+        (m, s) => frase(
+            "{} without a date; {} repeats and goes tomorrow",
+            &[&n(s), &n(m)],
+        ),
     }
 }
 
@@ -172,11 +186,6 @@ thread_local! {
     static ELLOS: RefCell<Option<Rc<Avisos>>> = const { RefCell::new(None) };
 }
 
-fn ahora() -> String {
-    let (h, m) = ui_reloj::horas_y_minutos();
-    format!("{h}:{m}")
-}
-
 impl Avisos {
     fn repasar(&self) {
         // Si no se entiende, queda lo de antes: el error ya lo dice el panel express
@@ -185,7 +194,7 @@ impl Avisos {
         };
         let hoy = hoy();
         let ya = self.atendidos.take().de(&hoy);
-        let mut v = carteles(&a, &hoy, &ahora(), &ya);
+        let mut v = carteles(&a, &hoy, &ahora(), &ajustes::agenda(), &ya);
         self.atendidos.replace(ya);
         v.truncate(MAXIMO);
         let antes = self.vistos.borrow().clone();
@@ -251,13 +260,13 @@ impl Avisos {
         let r = match que {
             "hecho" => agenda::cambiar(&self.ruta, |a| a.tildar(id, true, &hoy)).map(|_| None),
             "hora" => agenda::cambiar(&self.ruta, |a| {
-                let hora = en_una_hora(&hm).ok_or("En una hora ya es mañana.")?;
+                let hora = en_una_hora(&hm).ok_or(tr("In an hour it is already tomorrow."))?;
                 let c = Cambios {
                     hora: Some(Some(hora.clone())),
                     ..Cambios::default()
                 };
                 a.editar(id, c, &hoy)?;
-                Ok(format!("Te lo recuerdo a las {hora}"))
+                Ok(frase("I'll remind you at {}", &[&hora]))
             })
             .map(Some),
             "manana" | "sin-fecha" => agenda::cambiar(&self.ruta, |a| {
@@ -375,8 +384,20 @@ mod tests {
         let vuelve = anotar(&mut a, "Vuelve", "2026-12-20", "", 7);
         let noche = anotar(&mut a, "De noche", HOY, "21:30", 0);
         let ya = Atendidos::default();
-        assert!(por_cerrar(&a, HOY, "19:59", &ya).is_empty());
-        assert_eq!(por_cerrar(&a, HOY, "20:00", &ya).len(), 2);
+        assert!(por_cerrar(&a, HOY, "19:59", "20:00", &ya).is_empty());
+        assert_eq!(por_cerrar(&a, HOY, "20:00", "20:00", &ya).len(), 2);
+        assert!(por_cerrar(&a, HOY, "23:59", "", &ya).is_empty());
+        // Con los avisos apagados queda solo el cierre
+        let sin = DeAgenda {
+            avisos: false,
+            ..DeAgenda::default()
+        };
+        assert_eq!(
+            carteles(&a, HOY, "22:00", &DeAgenda::default(), &ya).len(),
+            2
+        );
+        let v = carteles(&a, HOY, "22:00", &sin, &ya);
+        assert!(v.len() == 1 && v[0].cierre);
         let mut b = a.clone();
         assert_eq!(cerrar_el_dia(&mut b, HOY, "20:00", false), Ok((2, 0)));
         let fecha = |a: &Agenda, id: &str| a.tarea(id).unwrap().fecha.clone();
@@ -388,7 +409,7 @@ mod tests {
         assert_eq!(cerrar_el_dia(&mut a, HOY, "20:00", true), Ok((1, 1)));
         assert_eq!(fecha(&a, &suelta), None);
         assert_eq!(fecha(&a, &vuelve).as_deref(), Some("2026-12-23"));
-        assert!(por_cerrar(&a, HOY, "20:00", &ya).is_empty());
+        assert!(por_cerrar(&a, HOY, "20:00", "20:00", &ya).is_empty());
     }
 
     /// `FERRARIA_VOLCAR=carpeta cargo test dibuja_los_carteles -- --ignored`
@@ -400,7 +421,13 @@ mod tests {
         let largo = "Mandar el presupuesto de la tienda y preguntar si hace falta cambiar algo de las fotos";
         anotar(&mut a, "Llamar al banco", HOY, "15:00", 0);
         anotar(&mut a, largo, HOY, "18:30", 0);
-        let v = carteles(&a, HOY, "20:00", &Atendidos::default());
+        let v = carteles(
+            &a,
+            HOY,
+            "20:00",
+            &DeAgenda::default(),
+            &Atendidos::default(),
+        );
         assert_eq!(v.len(), 3);
         let p = PanelAgendaAvisos::new().unwrap();
         let w = p.window();

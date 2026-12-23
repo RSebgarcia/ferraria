@@ -6,6 +6,10 @@
 
 #[path = "../agenda.rs"]
 mod agenda;
+// Contesta siempre en castellano, sea cual sea el idioma de Ferraria
+#[allow(dead_code)]
+#[path = "../idioma.rs"]
+mod idioma;
 
 use agenda::{Agenda, Cambios, CambiosProyecto, Estado, Nueva, Tarea};
 use serde_json::{json, Value};
@@ -16,6 +20,7 @@ use std::path::{Path, PathBuf};
 const PROTOCOLO: &str = "2025-06-18";
 
 fn main() {
+    idioma::arrancar("es");
     let ruta = agenda::ruta(&carpeta());
     let entrada = std::io::stdin();
     let mut salida = std::io::stdout().lock();

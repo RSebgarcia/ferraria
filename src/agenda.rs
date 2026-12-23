@@ -8,6 +8,7 @@
 //! Las fechas van como texto, "2026-12-21", y las horas tambien, "18:30": asi se comparan y se ordenan tal cual.
 //! Una tarea con fecha es un recordatorio: ese dia aparece en "Hoy", y si pasa sin hacerse sigue ahi.
 
+use crate::idioma::{corto, frase, tr, DIAS, MESES};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -17,6 +18,11 @@ pub const ARCHIVO: &str = "ferraria-agenda.json";
 
 /// Documentos\Ferraria, la de esta persona (sigue a Documentos si Windows la mudo, por ejemplo a OneDrive).
 pub fn carpeta_personal() -> Option<PathBuf> {
+    // Las pruebas que dibujan usan una inventada
+    #[cfg(test)]
+    if let Some(c) = std::env::var_os("FERRARIA_AGENDA") {
+        return Some(c.into());
+    }
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
     // SAFETY: la cadena que devuelve Windows se copia y se libera una sola vez.
@@ -214,35 +220,26 @@ pub fn hora_valida(h: &str) -> bool {
         && h[3..].parse::<u8>().is_ok_and(|x| x < 60)
 }
 
-/// Lo que se le dice a quien lee: "hoy · 18:30", "mañana", "de ayer", "del martes", "lun 28 dic".
+/// Lo que se le dice a quien lee: "today · 18:30", "tomorrow", "from yesterday", "from Tuesday", "Mon, Dec 28".
 pub fn decir_fecha(f: &str, hora: Option<&str>, hoy: &str) -> String {
-    const DIAS: [&str; 7] = [
-        "lunes",
-        "martes",
-        "miércoles",
-        "jueves",
-        "viernes",
-        "sábado",
-        "domingo",
-    ];
-    const MESES: [&str; 12] = [
-        "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
-    ];
     let (Some(d), Some(h)) = (dia_de(f), dia_de(hoy)) else {
         return f.to_string();
     };
     let (_, m, dd) = civil(d);
     let semana = DIAS[(d + 3).rem_euclid(7) as usize];
-    let abrev: String = semana.chars().take(3).collect();
-    let corto = format!("{abrev} {dd} {}", MESES[m as usize - 1]);
+    let fecha_corta = frase(
+        "{0}, {1} {2}",
+        &[&corto(semana), &corto(MESES[m as usize - 1]), &dd],
+    );
+    let semana = tr(semana);
     let mut s = match d - h {
-        0 => "hoy".to_string(),
-        1 => "mañana".to_string(),
-        -1 => "de ayer".to_string(),
-        -6..=-2 => format!("del {semana}"),
-        n if n < 0 => format!("del {corto}"),
-        2..=6 => format!("el {semana} {dd}"),
-        _ => corto,
+        0 => tr("today").to_string(),
+        1 => tr("tomorrow").to_string(),
+        -1 => tr("from yesterday").to_string(),
+        -6..=-2 => frase("from {}", &[&semana]),
+        n if n < 0 => frase("from {}", &[&fecha_corta]),
+        2..=6 => frase("on {} {}", &[&semana, &dd]),
+        _ => fecha_corta,
     };
     if let Some(h) = hora {
         s = format!("{s} · {h}");
@@ -251,9 +248,18 @@ pub fn decir_fecha(f: &str, hora: Option<&str>, hoy: &str) -> String {
 }
 
 /// Una fecha escrita a mano: "hoy", "mañana", "pasado mañana", un dia de la semana ("vie", "jueves": el proximo),
-/// "28/12" (este año, o el que viene si ya paso), "28/12/2027", "2027-01-04" o "en 3 dias". Vacio = sin fecha.
+/// "28/12" (este año, o el que viene si ya paso), "28/12/2027", "2027-01-04" o "en 3 dias". Tambien en ingles.
+/// Vacio = sin fecha.
 pub fn entender_fecha(s: &str, hoy: &str) -> Result<Option<String>, String> {
-    const DIAS: [&str; 7] = ["lun", "mar", "mie", "jue", "vie", "sab", "dom"];
+    const DIAS: [[&str; 2]; 7] = [
+        ["lun", "mon"],
+        ["mar", "tue"],
+        ["mie", "wed"],
+        ["jue", "thu"],
+        ["vie", "fri"],
+        ["sab", "sat"],
+        ["dom", "sun"],
+    ];
     let t: String = s
         .trim()
         .to_lowercase()
@@ -268,38 +274,38 @@ pub fn entender_fecha(s: &str, hoy: &str) -> Result<Option<String>, String> {
             c => c,
         })
         .collect();
-    let t = t.trim_start_matches("el ").trim();
+    let t = t.trim_start_matches("el ").trim_start_matches("on ").trim();
     let no = || {
-        Err(format!(
-            "No entiendo la fecha «{}». Probá con mañana, vie, 28/12 o 2027-01-04.",
-            s.trim()
+        Err(frase(
+            "I don't get the date {}. Try tomorrow, fri, 28/12 or 2027-01-04.",
+            &[&s.trim()],
         ))
     };
-    if t.is_empty() || t == "sin fecha" {
+    if t.is_empty() || t == "sin fecha" || t == "no date" {
         return Ok(None);
     }
     let Some(h) = dia_de(hoy) else { return no() };
     let en = |n: i64| Ok(Some(fecha(h + n)));
     match t {
-        "hoy" => return en(0),
-        "manana" => return en(1),
-        "pasado manana" | "pasado" => return en(2),
+        "hoy" | "today" => return en(0),
+        "manana" | "tomorrow" => return en(1),
+        "pasado manana" | "pasado" | "day after tomorrow" => return en(2),
         _ => {}
     }
-    if let Some(i) = DIAS.iter().position(|d| t.starts_with(d)) {
+    if let Some(i) = DIAS.iter().position(|d| d.iter().any(|d| t.starts_with(d))) {
         let hoy_es = (h + 3).rem_euclid(7);
         let falta = (i as i64 - hoy_es).rem_euclid(7);
         return en(if falta == 0 { 7 } else { falta });
     }
-    if let Some(r) = t.strip_prefix("en ") {
+    if let Some(r) = t.strip_prefix("en ").or_else(|| t.strip_prefix("in ")) {
         let mut p = r.split_whitespace();
         let n: i64 = match p.next().and_then(|n| n.parse().ok()) {
             Some(n) if (0..=3660).contains(&n) => n,
             _ => return no(),
         };
         return match p.next().unwrap_or("dias") {
-            u if u.starts_with("dia") => en(n),
-            u if u.starts_with("semana") => en(7 * n),
+            u if u.starts_with("dia") || u.starts_with("day") => en(n),
+            u if u.starts_with("semana") || u.starts_with("week") => en(7 * n),
             _ => no(),
         };
     }
@@ -332,9 +338,14 @@ pub fn entender_fecha(s: &str, hoy: &str) -> Result<Option<String>, String> {
     }
 }
 
-/// Una hora escrita a mano: "18:30", "18.30", "18", "18 hs", "9:5". Vacio = sin hora.
+/// Una hora escrita a mano: "18:30", "18.30", "18", "18 hs", "9:5", "6pm". Vacio = sin hora.
 pub fn entender_hora(s: &str) -> Result<Option<String>, String> {
     let t = s.trim().to_lowercase();
+    let (t, sumar) = match (t.strip_suffix("am"), t.strip_suffix("pm")) {
+        (Some(t), _) => (t.trim().to_string(), Some(0)),
+        (_, Some(t)) => (t.trim().to_string(), Some(12)),
+        _ => (t, None),
+    };
     let t = t
         .trim_end_matches("hs")
         .trim_end_matches('h')
@@ -349,23 +360,28 @@ pub fn entender_hora(s: &str) -> Result<Option<String>, String> {
         Some(x) => x.trim().parse::<u8>().ok(),
         None => Some(0),
     };
+    // 12am es la medianoche y 12pm el mediodia
+    let h = match (h, sumar) {
+        (Some(h), Some(mas)) => (1..=12).contains(&h).then(|| h % 12 + mas),
+        (h, _) => h,
+    };
     match (h, m) {
         (Some(h), Some(m)) if h < 24 && m < 60 => Ok(Some(format!("{h:02}:{m:02}"))),
-        _ => Err(format!(
-            "No entiendo la hora «{}». Va como 18:30.",
-            s.trim()
+        _ => Err(frase(
+            "I don't get the time {}. It goes like 18:30.",
+            &[&s.trim()],
         )),
     }
 }
 
 pub fn decir_repetir(n: u32) -> String {
     match n {
-        1 => "todos los días".into(),
-        7 => "cada semana".into(),
-        14 => "cada 2 semanas".into(),
-        30 => "cada mes".into(),
-        n if n % 7 == 0 => format!("cada {} semanas", n / 7),
-        n => format!("cada {n} días"),
+        1 => tr("every day").into(),
+        7 => tr("every week").into(),
+        14 => tr("every 2 weeks").into(),
+        30 => tr("every month").into(),
+        n if n % 7 == 0 => frase("every {} weeks", &[&(n / 7)]),
+        n => frase("every {} days", &[&n]),
     }
 }
 
@@ -379,9 +395,9 @@ pub fn ruta(carpeta: &Path) -> PathBuf {
 pub fn leer(ruta: &Path) -> Result<Agenda, String> {
     match std::fs::read(ruta) {
         Ok(b) => serde_json::from_slice(&b)
-            .map_err(|e| format!("No se entiende {}: {e}", ruta.display())),
+            .map_err(|e| frase("Can't make sense of {}: {}", &[&ruta.display(), &e])),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Agenda::default()),
-        Err(e) => Err(format!("No se pudo leer {}: {e}", ruta.display())),
+        Err(e) => Err(frase("Couldn't read {}: {}", &[&ruta.display(), &e])),
     }
 }
 
@@ -410,10 +426,10 @@ impl Candado {
                         std::thread::sleep(Duration::from_millis(20));
                     }
                 }
-                Err(e) => return Err(format!("No se pudo tomar la agenda: {e}")),
+                Err(e) => return Err(frase("Couldn't open the agenda: {}", &[&e])),
             }
         }
-        Err("La agenda esta ocupada. Proba de nuevo en un momento.".into())
+        Err(tr("The agenda is busy. Try again in a moment.").into())
     }
 }
 
@@ -439,7 +455,7 @@ fn guardar(ruta: &Path, a: &Agenda) -> Result<(), String> {
     let b = serde_json::to_vec_pretty(a).map_err(|e| e.to_string())?;
     std::fs::write(&nuevo, b)
         .and_then(|_| std::fs::rename(&nuevo, ruta))
-        .map_err(|e| format!("No se pudo guardar la agenda: {e}"))
+        .map_err(|e| frase("Couldn't save the agenda: {}", &[&e]))
 }
 
 /// Lee la agenda con el candado puesto, la cambia y la guarda. Si `f` falla, no se guarda nada.
@@ -493,10 +509,16 @@ fn recortar(s: &str, largo: usize) -> String {
 
 fn revisar(fecha: &Option<String>, hora: &Option<String>) -> Result<(), String> {
     if let Some(f) = fecha.as_deref().filter(|f| dia_de(f).is_none()) {
-        return Err(format!("La fecha «{f}» no existe: va como AAAA-MM-DD."));
+        return Err(frase(
+            "The date {} does not exist: it goes like YYYY-MM-DD.",
+            &[&f],
+        ));
     }
     if let Some(h) = hora.as_deref().filter(|h| !hora_valida(h)) {
-        return Err(format!("La hora «{h}» no se entiende: va como HH:MM."));
+        return Err(frase(
+            "The time {} is not clear: it goes like HH:MM.",
+            &[&h],
+        ));
     }
     Ok(())
 }
@@ -556,20 +578,27 @@ impl Agenda {
             .collect();
         match v.as_slice() {
             [p] => Ok(p),
-            [] => Err(format!(
-                "No hay un proyecto «{quien}». Están: {}.",
-                self.proyectos
-                    .iter()
-                    .map(|p| p.nombre.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
+            [] => Err(frase(
+                "There is no project {}. There are: {}.",
+                &[
+                    &quien,
+                    &self
+                        .proyectos
+                        .iter()
+                        .map(|p| p.nombre.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ],
             )),
-            v => Err(format!(
-                "«{quien}» puede ser {}. ¿Cuál?",
-                v.iter()
-                    .map(|p| p.nombre.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" o ")
+            v => Err(frase(
+                "{} could be {}. Which one?",
+                &[
+                    &quien,
+                    &v.iter()
+                        .map(|p| p.nombre.as_str())
+                        .collect::<Vec<_>>()
+                        .join(tr(" or ")),
+                ],
             )),
         }
     }
@@ -585,14 +614,14 @@ impl Agenda {
         self.tareas
             .iter()
             .find(|t| t.id == id.trim())
-            .ok_or_else(|| format!("No hay una tarea con id «{id}»."))
+            .ok_or_else(|| frase("There is no task with id {}.", &[&id]))
     }
 
     fn tarea_mut(&mut self, id: &str) -> Result<&mut Tarea, String> {
         self.tareas
             .iter_mut()
             .find(|t| t.id == id.trim())
-            .ok_or_else(|| format!("No hay una tarea con id «{id}»."))
+            .ok_or_else(|| frase("There is no task with id {}.", &[&id]))
     }
 
     fn proyecto_mut(&mut self, id: &str) -> Option<&mut Proyecto> {
@@ -602,7 +631,7 @@ impl Agenda {
     pub fn anotar(&mut self, n: Nueva, hoy: &str) -> Result<String, String> {
         let titulo = recortar(&n.titulo, LARGO);
         if titulo.is_empty() {
-            return Err("La tarea no tiene texto.".into());
+            return Err(tr("The task has no text.").into());
         }
         let (mut fecha, hora) = (sin_vacio(n.fecha), sin_vacio(n.hora));
         revisar(&fecha, &hora)?;
@@ -628,7 +657,7 @@ impl Agenda {
         if let Some(x) = c.titulo {
             t.titulo = recortar(&x, LARGO);
             if t.titulo.is_empty() {
-                return Err("La tarea no puede quedar sin texto.".into());
+                return Err(tr("The task can't be left without text.").into());
             }
         }
         if let Some(x) = c.proyecto {
@@ -698,7 +727,7 @@ impl Agenda {
             .tareas
             .iter()
             .position(|t| t.id == id.trim())
-            .ok_or_else(|| format!("No hay una tarea con id «{id}»."))?;
+            .ok_or_else(|| frase("There is no task with id {}.", &[&id]))?;
         Ok(self.tareas.remove(i))
     }
 
@@ -745,14 +774,14 @@ impl Agenda {
     ) -> Result<String, String> {
         let nombre = recortar(nombre, 80);
         if nombre.is_empty() {
-            return Err("El proyecto no tiene nombre.".into());
+            return Err(tr("The project has no name.").into());
         }
         if self
             .proyectos
             .iter()
             .any(|p| p.nombre.eq_ignore_ascii_case(&nombre))
         {
-            return Err(format!("Ya hay un proyecto «{nombre}»."));
+            return Err(frase("There is already a project {}.", &[&nombre]));
         }
         let usados: Vec<_> = self.proyectos.iter().map(|p| p.color.as_str()).collect();
         let color = COLORES
@@ -782,20 +811,18 @@ impl Agenda {
                 .iter()
                 .any(|p| p.id != id && p.nombre.eq_ignore_ascii_case(&n));
             if n.is_empty() || otro {
-                return Err(format!(
-                    "El nombre «{n}» no sirve: está vacío o ya lo tiene otro."
-                ));
+                return Err(frase("The name {} won't do: it is empty or taken.", &[&n]));
             }
         }
         if let Some(c) = &c.color {
             let b = c.as_bytes();
             if b.len() != 7 || b[0] != b'#' || !c[1..].chars().all(|x| x.is_ascii_hexdigit()) {
-                return Err(format!("El color «{c}» va como #RRGGBB."));
+                return Err(frase("The color {} goes like #RRGGBB.", &[&c]));
             }
         }
         let p = self
             .proyecto_mut(id)
-            .ok_or_else(|| format!("No hay un proyecto con id «{id}»."))?;
+            .ok_or_else(|| frase("There is no project with id {}.", &[&id]))?;
         if let Some(n) = c.nombre {
             p.nombre = recortar(&n, 80);
         }
@@ -815,7 +842,7 @@ impl Agenda {
     pub fn ordenar_proyectos(&mut self, ids: &[String]) -> Result<(), String> {
         for id in ids {
             if !self.proyectos.iter().any(|p| p.id == *id) {
-                return Err(format!("No hay un proyecto con id «{id}»."));
+                return Err(frase("There is no project with id {}.", &[&id]));
             }
         }
         let min = self
@@ -837,7 +864,7 @@ impl Agenda {
         let antes = self.proyectos.len();
         self.proyectos.retain(|p| p.id != id);
         if self.proyectos.len() == antes {
-            return Err(format!("No hay un proyecto con id «{id}»."));
+            return Err(frase("There is no project with id {}.", &[&id]));
         }
         let n = self.tareas.len();
         self.tareas.retain(|t| t.proyecto != id);
@@ -847,7 +874,7 @@ impl Agenda {
     pub fn anotar_nota(&mut self, texto: &str, en: i64) -> Result<String, String> {
         let texto = recortar(texto, LARGO_NOTA);
         if texto.is_empty() {
-            return Err("La nota no tiene texto.".into());
+            return Err(tr("The note has no text.").into());
         }
         let id = self.nuevo_id('n');
         self.notas.push(Nota {
@@ -863,7 +890,7 @@ impl Agenda {
             .notas
             .iter()
             .position(|n| n.id == id.trim())
-            .ok_or_else(|| format!("No hay una nota con id «{id}»."))?;
+            .ok_or_else(|| frase("There is no note with id {}.", &[&id]))?;
         Ok(self.notas.remove(i))
     }
 
@@ -874,9 +901,7 @@ impl Agenda {
             "lun" => s.lun = hecho,
             "mie" => s.mie = hecho,
             "vie" => s.vie = hecho,
-            _ => {
-                return Err("El entreno es los lunes, miércoles y viernes (lun, mie, vie).".into())
-            }
+            _ => return Err(tr("Workouts are on Monday, Wednesday and Friday.").into()),
         }
         Ok(())
     }
@@ -1141,10 +1166,10 @@ mod tests {
         assert_eq!(de_la_semana(HOY), 0); // lunes
         assert_eq!(lunes_de("2026-12-27"), HOY);
         assert!(hora_valida("09:05") && !hora_valida("24:00") && !hora_valida("9:05"));
-        assert_eq!(decir_fecha(HOY, Some("18:30"), HOY), "hoy · 18:30");
-        assert_eq!(decir_fecha("2026-12-22", None, HOY), "mañana");
-        assert_eq!(decir_fecha("2026-12-16", None, HOY), "del miércoles");
-        assert_eq!(decir_fecha("2027-01-04", None, HOY), "lun 4 ene");
+        assert_eq!(decir_fecha(HOY, Some("18:30"), HOY), "today · 18:30");
+        assert_eq!(decir_fecha("2026-12-22", None, HOY), "tomorrow");
+        assert_eq!(decir_fecha("2026-12-16", None, HOY), "from Wednesday");
+        assert_eq!(decir_fecha("2027-01-04", None, HOY), "Mon, Jan 4");
     }
 
     #[test]
@@ -1160,12 +1185,17 @@ mod tests {
         assert_eq!(f("4/1/27").as_deref(), Some("2027-01-04"));
         assert_eq!(f("2027-02-01").as_deref(), Some("2027-02-01"));
         assert_eq!(f("en 2 semanas").as_deref(), Some("2027-01-04"));
+        assert_eq!(f("tomorrow").as_deref(), Some("2026-12-22"));
+        assert_eq!(f("on Friday").as_deref(), Some("2026-12-25"));
+        assert_eq!(f("in 3 days").as_deref(), Some("2026-12-24"));
         assert!(entender_fecha("31/2", HOY).is_err());
         assert!(entender_fecha("algún día", HOY).is_err());
         let h = |s: &str| entender_hora(s).unwrap();
         assert_eq!(h("18:30").as_deref(), Some("18:30"));
         assert_eq!(h("9.5").as_deref(), Some("09:05"));
         assert_eq!(h("18 hs").as_deref(), Some("18:00"));
+        assert_eq!(h("6:30 pm").as_deref(), Some("18:30"));
+        assert_eq!(h("12am").as_deref(), Some("00:00"));
         assert_eq!(h(" "), None);
         assert!(entender_hora("25:00").is_err());
     }

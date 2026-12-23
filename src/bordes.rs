@@ -40,7 +40,8 @@ struct Elegido {
 impl Elegido {
     fn leer() -> Elegido {
         let prendidos = PANELES.iter().filter(|p| si(p.1)).map(|p| p.0);
-        let agenda = ui_agenda::prendida().then_some(Panel::Agenda);
+        let agenda = ui_agenda::prendida() && ajustes::agenda().rincon;
+        let agenda = agenda.then_some(Panel::Agenda);
         Elegido {
             esquina: si(Opcion::Esquina),
             paneles: (prendidos.chain(agenda))

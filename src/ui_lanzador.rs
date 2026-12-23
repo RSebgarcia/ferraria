@@ -1,6 +1,7 @@
 //! El lanzador (CAE-58): busca y abre apps, hace cuentas y tiene las acciones, los fondos, los colores, los
 //! atajos, los emojis y el portapapeles. Se abre con la tecla Win, Alt+Espacio o el logo.
 
+use crate::agenda;
 use crate::ajustes::Opcion;
 use crate::apps;
 use crate::archivos::{self, Hallado};
@@ -22,6 +23,7 @@ use crate::recientes;
 use crate::sharex;
 use crate::sistema::{self, Energia};
 use crate::tema;
+use crate::ui_agenda;
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_color;
 use crate::ui_tablero;
@@ -130,7 +132,7 @@ pub const VARIANTES: [(&str, &str); 9] = [
     ("monochrome", "Monochrome"),
 ];
 
-pub const LISTA_ATAJOS: [(&str, &str); 26] = [
+pub const LISTA_ATAJOS: [(&str, &str); 27] = [
     ("Win", "Open the launcher"),
     ("Alt + Space", "Open the launcher"),
     ("Win + Alt + A", "Dashboard"),
@@ -159,6 +161,7 @@ pub const LISTA_ATAJOS: [(&str, &str); 26] = [
         "Actions, wallpapers, colors and clipboard",
     ),
     (": in the launcher", "Find an emoji"),
+    ("/agenda in the launcher", "Your agenda, or add to it: /agenda call the bank tomorrow 15:00"),
     (
         "/pdf, /xls, /app, /settings… in the launcher",
         "Only that kind: also /games /yt /img /doc /ppt /pbi /video /music /folder or any extension",
@@ -253,7 +256,20 @@ enum Accion {
     Ajustes,
     /// La pantalla del reloj, sin esperar (CAE-62)
     Inactividad,
+    Agenda(EnAgenda),
     Energia(Energia),
+}
+
+/// Lo de /agenda (CAE-162).
+#[derive(Clone)]
+enum EnAgenda {
+    /// Crearla en esta PC, o prenderla si estaba apagada
+    Crear,
+    Abrir,
+    /// Lo escrito, para anotar
+    Anotar(String),
+    /// Cambiar esa tarea
+    Tarea(String),
 }
 
 /// Lo que hace cada cosa al costado de una app.
@@ -786,6 +802,9 @@ impl Lanzador {
     // --- Las filas de cada modo ---
 
     fn de_apps(self: &Rc<Self>, texto: &str) -> Filas {
+        if let Some(resto) = ui_agenda::buscado(texto) {
+            return de_agenda(resto);
+        }
         let mut v = Vec::new();
         if let Some(n) = lanzador::calcular(texto) {
             let n = lanzador::numero(n);
@@ -936,7 +955,7 @@ impl Lanzador {
             .map(|(j, i)| (puntaje(&j.nombre, t), j, i))
             .filter(|(p, j, _)| *p > 0.0 && !ya.contains(&normal(&j.nombre)))
             .map(|(p, j, i)| {
-                let mut f = simbolo("\u{e5c3}", &j.nombre, &frase("{} game", &[&j.de]));
+                let mut f = suyo("\u{e5c3}", &j.nombre, &frase("{} game", &[&j.de]));
                 if i.size().width > 0 {
                     f.tipo = 1;
                     f.imagen = i.clone();
@@ -986,7 +1005,7 @@ impl Lanzador {
                 } else {
                     frase("Open window · {}", &[&a.programa])
                 };
-                let mut f = simbolo("\u{e6fa}", &a.titulo, &detalle);
+                let mut f = suyo("\u{e6fa}", &a.titulo, &detalle);
                 if let Some(i) = &a.icono {
                     f.tipo = 1;
                     f.imagen = apps::para(Some(i.clone()), 32.0, self.panel.window());
@@ -1040,7 +1059,7 @@ impl Lanzador {
                 } else {
                     tr("Application")
                 };
-                let mut f = simbolo("\u{e5c3}", &a.nombre, detalle);
+                let mut f = suyo("\u{e5c3}", &a.nombre, detalle);
                 if i.size().width > 0 {
                     f.tipo = 1;
                     f.imagen = i.clone();
@@ -1078,7 +1097,7 @@ impl Lanzador {
             } else {
                 donde.to_string()
             };
-            let mut f = simbolo(icono, &h.nombre, &donde);
+            let mut f = suyo(icono, &h.nombre, &donde);
             f.se_lleva = true;
             if i.size().width > 0 {
                 f.tipo = 1;
@@ -1130,7 +1149,7 @@ impl Lanzador {
             Canciones::Hay(c) => {
                 pagina[0].0.detalle = tr("See everything on YouTube Music").into();
                 for (c, tapa) in c {
-                    let mut f = simbolo("\u{e405}", &c.titulo, &c.detalle);
+                    let mut f = suyo("\u{e405}", &c.titulo, &c.detalle);
                     if tapa.size().width > 0 {
                         f.tipo = 1;
                         f.imagen = tapa.clone();
@@ -1389,7 +1408,7 @@ impl Lanzador {
             .filter(|c| texto.is_empty() || normal(&c.texto).contains(texto))
             .map(|c| {
                 let (icono, titulo) = c.decir();
-                let mut f = simbolo(icono, &titulo, &avisos::hace(c.hora, ahora));
+                let mut f = suyo(icono, &titulo, &avisos::hace(c.hora, ahora));
                 // Un color copiado se muestra (CAE-109)
                 if let Some(c) = ui_color::leer(&c.texto) {
                     f.tipo = 3;
@@ -1648,6 +1667,18 @@ impl Lanzador {
             Accion::Configuracion => {
                 sistema::abrir("ms-settings:");
                 self.cerrar(false);
+            }
+            Accion::Agenda(que) => {
+                self.cerrar(false);
+                let m = self.donde.get();
+                let i = m.and_then(|m| self.mons.iter().position(|x| (x.x, x.y) == (m.x, m.y)));
+                let i = i.unwrap_or(0);
+                match que {
+                    EnAgenda::Crear => ui_agenda::crear(),
+                    EnAgenda::Abrir => crate::ui_agenda_completa::abrir(i),
+                    EnAgenda::Anotar(t) => ui_agenda::anotar(&t),
+                    EnAgenda::Tarea(id) => ui_agenda::editar_en(i, &id),
+                }
             }
             Accion::Inactividad => {
                 self.cerrar(true);
@@ -2019,6 +2050,81 @@ fn simbolo(icono: &str, titulo: &str, detalle: &str) -> FilaLanzador {
     }
 }
 
+/// Con el nombre de algo de la persona (un archivo, una ventana, una tarea): va como esta, sin traducir.
+fn suyo(icono: &str, titulo: &str, detalle: &str) -> FilaLanzador {
+    FilaLanzador {
+        titulo: titulo.into(),
+        ..simbolo(icono, "", detalle)
+    }
+}
+
+/// /agenda (CAE-162): lo de hoy y lo que viene, o anotar lo escrito, diciendo antes como se entendio. Sin agenda en
+/// esta PC, ofrece crearla.
+fn de_agenda(resto: &str) -> Filas {
+    if !ui_agenda::prendida() {
+        let (titulo, detalle) = if ui_agenda::hay_archivo() {
+            (
+                "Turn on my agenda",
+                "Ferraria restarts, it takes two seconds",
+            )
+        } else {
+            (
+                "Create my agenda",
+                "Tasks, reminders and projects, only on this PC. Ferraria restarts",
+            )
+        };
+        let f = simbolo("\u{e878}", titulo, detalle);
+        return vec![(f, Accion::Agenda(EnAgenda::Crear))];
+    }
+    let (a, hoy) = (ui_agenda::leer(), ui_agenda::hoy());
+    let de_tarea = |t: &agenda::Tarea| {
+        let f = ui_agenda::fila(&a, t, 0, &hoy);
+        let partes = [f.fecha.as_str(), f.proyecto.as_str(), f.detalle.as_str()];
+        let partes: Vec<&str> = partes.into_iter().filter(|p| !p.is_empty()).collect();
+        let icono = if t.fecha.is_some() {
+            "\u{e855}"
+        } else {
+            "\u{e836}"
+        };
+        let f = suyo(icono, &t.titulo, &partes.join(" · "));
+        (f, Accion::Agenda(EnAgenda::Tarea(t.id.clone())))
+    };
+    let mut v = Filas::new();
+    let poner = |v: &mut Filas, seccion: &str, tareas: &[&agenda::Tarea], tope: usize| {
+        for (i, t) in tareas.iter().take(tope).enumerate() {
+            let (mut f, a) = de_tarea(t);
+            if i == 0 {
+                f.seccion = tr(seccion).into();
+            }
+            v.push((f, a));
+        }
+    };
+    if resto.is_empty() {
+        let de_hoy = a.de_hoy(&hoy);
+        let detalle = match de_hoy.len() {
+            0 => tr("Nothing for today. Keep typing to add something").into(),
+            n => frase("{} for today. Keep typing to add something", &[&n]),
+        };
+        let f = simbolo("\u{e878}", "Open my agenda", &detalle);
+        v.push((f, Accion::Agenda(EnAgenda::Abrir)));
+        poner(&mut v, "Today", &de_hoy, 5);
+        poner(&mut v, "Next 7 days", &a.proximos(&hoy, 7), 4);
+        return v;
+    }
+    let n = ui_agenda::entender(resto, &hoy, &ui_agenda::ahora());
+    let detalle = frase("Add: {}", &[&ui_agenda::decir(&n, &hoy)]);
+    let f = suyo("\u{e145}", &n.titulo, &detalle);
+    v.push((f, Accion::Agenda(EnAgenda::Anotar(resto.into()))));
+    let palabras = normal(resto);
+    let esta = |t: &&agenda::Tarea| {
+        let titulo = normal(&t.titulo);
+        !t.hecha && a.a_la_vista(t) && palabras.split_whitespace().all(|p| titulo.contains(p))
+    };
+    let iguales: Vec<_> = a.tareas.iter().filter(esta).collect();
+    poner(&mut v, "In your agenda", &iguales, 6);
+    v
+}
+
 /// El circulo de una opcion, lleno si es la elegida.
 fn opcion(activa: bool) -> &'static str {
     if activa {
@@ -2277,7 +2383,14 @@ mod tests {
         l.panel.set_abierto(true);
         l.panel.show().unwrap();
         l.leer_apps();
-        let casos = [">", ">scheme ", "/settings display"];
+        ui_agenda::de_prueba();
+        let casos = [
+            ">",
+            ">scheme ",
+            "/settings display",
+            "/agenda",
+            "/agenda llamar al banco mañana 15:00",
+        ];
         for (i, t) in casos.into_iter().enumerate() {
             let (a, b, carpeta) = (l.clone(), l.clone(), carpeta.clone());
             let ms = 4000 * i as u64;

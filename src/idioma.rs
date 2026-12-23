@@ -256,11 +256,11 @@ mod tests {
                 Some("slint") => &["@tr("],
                 _ => &["tr(", "frase("],
             };
-            // La agenda todavia esta en castellano (CAE-162), y de_windows.rs ya trae cada nombre en los dos
+            // El conector de la agenda habla en castellano, y de_windows.rs ya trae cada nombre en los dos
             let nombre = a.file_name().unwrap().to_string_lossy();
             let con_sueltas = nombre.ends_with(".rs")
-                && !nombre.contains("agenda")
-                && !["jira.rs", "de_windows.rs"].contains(&&*nombre);
+                && nombre != "ferraria-agenda.rs"
+                && nombre != "de_windows.rs";
             let sueltas = if con_sueltas {
                 sueltas(codigo)
             } else {

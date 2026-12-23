@@ -166,6 +166,10 @@ La agenda personal de ella: proyectos, tareas, recordatorios, notas y entreno. E
 que usaba antes, pasada a Ferraria. Se hace por etapas; ya están los datos, el conector de Claude, el panel, el
 Inicio del segundo monitor y la agenda entera.
 
+- **Se crea y se maneja desde Ferraria (CAE-162).** `/agenda` en el lanzador la abre, la crea si no hay, y anota: `/agenda
+  llamar al banco mañana 15:00`. En los ajustes, la página Agenda la prende o apaga (no borra nada) y elige el Inicio, los
+  avisos, el cierre del día y el entreno. Donde ya había agenda, la primera vez queda todo prendido, y Ferraria pasa a
+  castellano si nadie eligió idioma (CAE-161). El conector contesta siempre en castellano.
 - **Los datos** están en `Documentos\Ferraria\ferraria-agenda.json` (afuera del repo y de la instalación, así
   los encuentran igual la Ferraria instalada, la del repo y el conector). No viaja a la otra PC. **No se borra ni se edita a mano:** se cambia con el conector (o, más adelante, desde Ferraria). Una vez por
   día queda una copia de cómo estaba en `ferraria-agenda.respaldo`.

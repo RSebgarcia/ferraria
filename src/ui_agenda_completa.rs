@@ -6,10 +6,11 @@
 
 use crate::agenda::{self, Agenda, CambiosProyecto, Estado, Nueva, Tarea, COLORES};
 use crate::config::{Config, Medidas};
+use crate::idioma::{corto, frase, mayuscula, tr, DIAS, MESES};
 use crate::monitores::{self, Monitor};
 use crate::ui_agenda::{self, arriba, cambios_de, color, fila, hoy, para_escribir, REPETIR};
 use crate::ui_avisos::{avisar, Tipo};
-use crate::ui_inicio::{otro_mes, primero_del_mes};
+use crate::ui_inicio::{mes_y_anio, otro_mes, primero_del_mes};
 use crate::{jira, sistema, ui_reloj};
 use crate::{ChipAgenda, CosaDia, DiaAgenda, FilaAgenda, PanelAgendaCompleta, ProyectoAgenda};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -27,30 +28,6 @@ const POR_PROYECTO: usize = 8;
 /// Cada cuanto se mira Jira, y cuanto se espera al abrir Ferraria.
 const JIRA: Duration = Duration::from_secs(30 * 60);
 const JIRA_AL_ABRIR: Duration = Duration::from_secs(8);
-const DIAS: [&str; 7] = [
-    "LUNES",
-    "MARTES",
-    "MIÉRCOLES",
-    "JUEVES",
-    "VIERNES",
-    "SÁBADO",
-    "DOMINGO",
-];
-const MESES: [&str; 12] = [
-    "Enero",
-    "Febrero",
-    "Marzo",
-    "Abril",
-    "Mayo",
-    "Junio",
-    "Julio",
-    "Agosto",
-    "Septiembre",
-    "Octubre",
-    "Noviembre",
-    "Diciembre",
-];
-
 struct Completa {
     panel: PanelAgendaCompleta,
     ruta: PathBuf,
@@ -111,21 +88,30 @@ pub fn abrir(i: usize) {
     c.abrir(c.mons.get(i).copied().unwrap_or(c.mons[0]));
 }
 
+/// La abre en el monitor del mouse.
+pub fn abrir_aca() {
+    let mons = LA_COMPLETA.with_borrow(|c| c.as_ref().map(|c| c.mons.clone()));
+    if let Some(m) = mons {
+        abrir(monitores::cual(&m, monitores::mouse()).unwrap_or(0));
+    }
+}
+
 fn encabezado(texto: &str, cuenta: usize) -> FilaAgenda {
     FilaAgenda {
         tipo: 0,
-        titulo: texto.into(),
+        titulo: tr(texto).to_uppercase().into(),
         cuenta: cuenta as i32,
         ..Default::default()
     }
 }
 
-/// "LUNES 14/12".
+/// "Monday, Dec 14", "lunes 14/12".
 fn dia_largo(f: &str) -> String {
     let semana = DIAS[agenda::de_la_semana(f).clamp(0, 6) as usize];
     let d: u32 = f.get(8..).and_then(|s| s.parse().ok()).unwrap_or(0);
     let m: u32 = f.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(0);
-    format!("{semana} {d}/{m}")
+    let mes = corto(MESES[(m.clamp(1, 12) - 1) as usize]);
+    frase("{0}, {3} {1}", &[&tr(semana), &d, &m, &mes])
 }
 
 fn estado_de(e: Estado) -> i32 {
@@ -149,7 +135,7 @@ fn lo_que_viene(a: &Agenda, hoy: &str) -> Vec<FilaAgenda> {
     let mut v = Vec::new();
     let de_hoy = a.de_hoy(hoy);
     if !de_hoy.is_empty() {
-        v.push(encabezado("HOY", de_hoy.len()));
+        v.push(encabezado("Today", de_hoy.len()));
         v.extend(de_hoy.iter().map(|t| fila(a, t, 0, hoy)));
     }
     let mut dia = String::new();
@@ -162,7 +148,7 @@ fn lo_que_viene(a: &Agenda, hoy: &str) -> Vec<FilaAgenda> {
                 .filter(|o| o.fecha.as_deref() == Some(f.as_str()))
                 .count();
             let nombre = if f == agenda::sumar(hoy, 1) {
-                "MAÑANA".to_string()
+                "Tomorrow".to_string()
             } else {
                 dia_largo(&f)
             };
@@ -246,8 +232,8 @@ fn terminadas(a: &Agenda, hoy: &str) -> (Vec<FilaAgenda>, usize) {
                 .filter(|o| o.hecha_el.as_deref() == Some(f.as_str()))
                 .count();
             let nombre = match f.as_str() {
-                x if x == hoy => "HOY".to_string(),
-                x if x == agenda::sumar(hoy, -1) => "AYER".to_string(),
+                x if x == hoy => "Today".to_string(),
+                x if x == agenda::sumar(hoy, -1) => "Yesterday".to_string(),
                 x => dia_largo(x),
             };
             v.push(encabezado(&nombre, cuantas));
@@ -273,7 +259,7 @@ impl Completa {
             Ok(a) => {
                 *self.agenda.borrow_mut() = a;
                 self.panel
-                    .set_vacio("Nada para hoy ni para los próximos días.".into());
+                    .set_vacio(tr("Nothing for today or the coming days.").into());
             }
             Err(e) => self.panel.set_vacio(e.into()),
         }
@@ -287,6 +273,7 @@ impl Completa {
         p.set_debajo(debajo.into());
         p.set_entreno(ModelRc::new(VecModel::from(entreno.to_vec())));
         p.set_entreno_hoy(toca);
+        p.set_con_entreno(crate::ajustes::agenda().entreno);
         let tablero = a.en_tablero();
         let mut chips: Vec<ChipAgenda> = (tablero.iter())
             .map(|p| ChipAgenda {
@@ -296,7 +283,7 @@ impl Completa {
             })
             .collect();
         chips.push(ChipAgenda {
-            nombre: "Sin proyecto".into(),
+            nombre: tr("No project").into(),
             ..Default::default()
         });
         if !chips.iter().any(|c| c.id == p.get_nueva_proyecto()) {
@@ -317,19 +304,14 @@ impl Completa {
         p.set_aparte(ModelRc::new(VecModel::from(aparte)));
         // El calendario
         let mes = self.mes.borrow().clone();
-        let n: usize = mes.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(1);
-        p.set_mes(format!("{} {}", MESES[(n - 1).min(11)], mes.get(..4).unwrap_or("")).into());
+        p.set_mes(mes_y_anio(&mes).into());
         p.set_dias(ModelRc::new(VecModel::from(mes_grande(&a, &mes, &hoy))));
         let elegido = p.get_dia_elegido().to_string();
         p.set_dia_titulo(
             if elegido == hoy {
-                "Hoy".to_string()
+                tr("Today").to_string()
             } else {
-                let d = dia_largo(&elegido);
-                let mut l = d.chars();
-                l.next().map_or(String::new(), |c| {
-                    c.to_string() + &l.as_str().to_lowercase()
-                })
+                mayuscula(&dia_largo(&elegido))
             }
             .into(),
         );
@@ -337,7 +319,7 @@ impl Completa {
             .map(|(_, t, vuelve)| {
                 let mut f = fila(&a, t, 1, &hoy);
                 if *vuelve {
-                    f.fecha = "vuelve ese día".into();
+                    f.fecha = tr("comes back that day").into();
                     f.tono = 0;
                 }
                 f
@@ -522,7 +504,7 @@ impl Completa {
         // Lo que se anote va para ese dia
         p.set_nueva_fecha(
             if f == hoy() {
-                "hoy".into()
+                tr("today").into()
             } else {
                 para_escribir(f)
             }
@@ -622,7 +604,7 @@ pub fn armar(
         let (correo, clave) = (dato(p.get_jira_correo()), dato(p.get_jira_clave()));
         if correo.is_empty() || clave.is_empty() {
             p.set_jira_error(true);
-            return p.set_jira_mensaje("Faltan el correo o la clave.".into());
+            return p.set_jira_mensaje(tr("The email or the token is missing.").into());
         }
         traer_jira(Some((correo, clave)), false);
     });
@@ -713,7 +695,12 @@ pub fn armar(
             Ok(())
         });
         yo.avisar_si(r);
-        avisar("\u{e8e5}", "Agenda", "Anotado: hoy avanzaste", Tipo::Comun);
+        avisar(
+            "\u{e8e5}",
+            "Agenda",
+            "Noted: you made progress today",
+            Tipo::Comun,
+        );
     });
     let yo = c.clone();
     p.on_ver_proyecto(move |pid| {
@@ -734,7 +721,7 @@ mod tests {
 
     #[test]
     fn dias_y_secciones() {
-        assert_eq!(dia_largo("2026-12-21"), "LUNES 21/12");
+        assert_eq!(dia_largo("2026-12-21"), "Monday, Dec 21");
         let mut a = Agenda::default();
         let hoy = "2026-12-21";
         let p = a.crear_proyecto("Redes", "", hoy).unwrap();
@@ -753,7 +740,7 @@ mod tests {
         }
         let v = lo_que_viene(&a, hoy);
         let titulos: Vec<_> = v.iter().map(|f| f.titulo.to_string()).collect();
-        assert_eq!(titulos, ["HOY", "hoy", "MIÉRCOLES 23/12", "pasado"]);
+        assert_eq!(titulos, ["TODAY", "hoy", "WEDNESDAY, DEC 23", "pasado"]);
         let c = mes_grande(&a, "2026-12-01", hoy);
         assert_eq!(c.len(), 42);
         assert!(c.iter().any(|d| d.hoy));

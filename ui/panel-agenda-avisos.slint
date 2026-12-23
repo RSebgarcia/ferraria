@@ -79,26 +79,26 @@ export component PanelAgendaAvisos inherits Window {
             alignment: start;
             spacing: 6px;
             if !c.cierre: Pildora {
-                texto: "Hecho";
+                texto: @tr("Finish it");
                 icono: "\u{e5ca}";
                 prendido: true;
                 clic => { root.tocar(c.clave, "hecho"); }
             }
             if !c.cierre && c.una-hora: Pildora {
-                texto: "En una hora";
+                texto: @tr("In an hour");
                 clic => { root.tocar(c.clave, "hora"); }
             }
             if c.cierre: Pildora {
-                texto: "Pasar a mañana";
+                texto: @tr("Move to tomorrow");
                 prendido: true;
                 clic => { root.tocar(c.clave, "manana"); }
             }
             if c.cierre && c.sin-fecha: Pildora {
-                texto: "Sacar la fecha";
+                texto: @tr("Clear the date");
                 clic => { root.tocar(c.clave, "sin-fecha"); }
             }
             Pildora {
-                texto: c.cierre ? "Dejar así" : "Cerrar";
+                texto: c.cierre ? @tr("Leave it") : @tr("Close");
                 clic => { root.tocar(c.clave, "cerrar"); }
             }
         }

@@ -7,6 +7,7 @@
 //!   con la cuenta de Windows. Nunca va a un registro ni a un aviso.
 
 use crate::agenda::{self, Agenda, Tarea};
+use crate::idioma::{frase, tr};
 use crate::notas_red::{destapar, tapar};
 use crate::web::{escapar, Servidor};
 use serde::{Deserialize, Serialize};
@@ -49,13 +50,13 @@ enum Fallo {
 impl Fallo {
     fn decir(self) -> String {
         match self {
-            Fallo::SinRed => "No se pudo hablar con Jira. ¿Hay internet?".into(),
+            Fallo::SinRed => tr("Couldn't reach Jira. Is there internet?").into(),
             Fallo::Clave => {
-                "Jira no reconoce ese correo con esa clave. Puede estar mal copiada o vencida."
+                tr("Jira doesn't know that email with that token. It may be miscopied or expired.")
                     .into()
             }
-            Fallo::Busqueda => "Jira no entendió qué historias traer.".into(),
-            Fallo::Otro(c) => format!("Jira contestó con un error ({c})."),
+            Fallo::Busqueda => tr("Jira didn't get which stories to bring.").into(),
+            Fallo::Otro(c) => frase("Jira answered with an error ({}).", &[&c]),
         }
     }
 }
@@ -262,9 +263,9 @@ fn poner_al_dia(p: &Pedido, c: &Cuenta, ruta: &Path, hoy: &str) -> Result<usize,
 
 fn cuantas(n: usize) -> String {
     match n {
-        0 => "Todo al día".into(),
-        1 => "1 historia se actualizó".into(),
-        n => format!("{n} historias se actualizaron"),
+        0 => tr("All up to date").into(),
+        1 => tr("1 story was updated").into(),
+        n => frase("{} stories were updated", &[&n]),
     }
 }
 
@@ -283,20 +284,20 @@ pub fn actualizar(
     anotar_estado(|e| {
         e.ocupada = true;
         e.error = false;
-        e.mensaje = "Hablando con Jira…".into();
+        e.mensaje = tr("Talking to Jira…").into();
     });
     std::thread::spawn(move || {
         let r = (|| {
-            let p = pedido().ok_or("Falta decir qué historias traer.")?;
-            let ruta = agenda::carpeta_personal().ok_or("No se encontró la agenda.")?;
+            let p = pedido().ok_or(tr("Which stories to bring is missing."))?;
+            let ruta = agenda::carpeta_personal().ok_or(tr("The agenda was not found."))?;
             let recien = nueva.is_some();
             let c = match nueva {
                 Some((correo, clave)) => Cuenta { correo, clave },
-                None => cuenta().ok_or("No se pudo leer la clave guardada: pegala de nuevo.")?,
+                None => cuenta().ok_or(tr("Couldn't read the saved token: paste it again."))?,
             };
             let n = poner_al_dia(&p, &c, &agenda::ruta(&ruta), &hoy)?;
             if recien && !guardar(&c) {
-                return Err("Jira contestó bien, pero no se pudo guardar la clave.".to_string());
+                return Err(tr("Jira answered, but the token could not be saved.").to_string());
             }
             Ok(n)
         })();
@@ -305,7 +306,7 @@ pub fn actualizar(
             e.error = r.is_err();
             e.conectada = cuenta().is_some();
             e.mensaje = match &r {
-                Ok(n) => format!("{} (a las {hora}).", cuantas(*n)),
+                Ok(n) => frase("{} (at {}).", &[&cuantas(*n), &hora]),
                 Err(m) => m.clone(),
             };
         });
@@ -330,7 +331,7 @@ pub fn olvidar() {
         e.conectada = cuenta().is_some();
         e.error = e.conectada;
         e.mensaje = if e.conectada {
-            "No se pudo borrar la clave.".into()
+            tr("The key could not be deleted.").into()
         } else {
             String::new()
         };

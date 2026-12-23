@@ -70,6 +70,8 @@ export component PanelInicio inherits Window {
     // El mes
     in property <string> mes;
     in property <[DiaInicio]> dias;
+    // Las siete letras de arriba, de lunes a domingo
+    in property <[string]> iniciales;
     in-out property <string> dia-elegido;
     in property <string> dia-titulo;
     in property <[FilaAgenda]> dia-filas;
@@ -114,14 +116,14 @@ export component PanelInicio inherits Window {
             y: 0px;
             width: parent.width;
             height: parent.height - 3 * 14px - mes.height - notas.height - 56px;
-            titulo: "Hoy";
+            titulo: @tr("Today");
             detalle: root.hoy-detalle;
             if root.hoy.length == 0: Text {
                 x: 20px;
                 y: 52px;
                 width: parent.width - 40px;
                 height: parent.height - 70px;
-                text: "Nada para hoy. Disfrutá 🙂";
+                text: @tr("Nothing for today. Enjoy 🙂");
                 font-size: 13.5px;
                 color: TintaMini.texto-suave;
                 horizontal-alignment: center;
@@ -164,17 +166,17 @@ export component PanelInicio inherits Window {
                 x: parent.width - 80px;
                 y: 13px;
                 icono: "\u{e5cb}";
-                nombre: "Mes anterior";
+                nombre: @tr("Previous month");
                 clic => { root.mover-mes(-1); }
             }
             Flecha {
                 x: parent.width - 46px;
                 y: 13px;
                 icono: "\u{e5cc}";
-                nombre: "Mes siguiente";
+                nombre: @tr("Next month");
                 clic => { root.mover-mes(1); }
             }
-            for n[i] in ["L", "M", "M", "J", "V", "S", "D"]: Text {
+            for n[i] in root.iniciales: Text {
                 x: 14px + i * (parent.width - 28px) / 7;
                 y: 50px;
                 width: (parent.width - 28px) / 7;
@@ -254,7 +256,7 @@ export component PanelInicio inherits Window {
                     alignment: start;
                     if root.dia-filas.length == 0: Text {
                         x: 6px;
-                        text: "Nada anotado.";
+                        text: @tr("Nothing here.");
                         font-size: 12.5px;
                         color: TintaMini.texto-suave;
                     }
@@ -303,7 +305,7 @@ export component PanelInicio inherits Window {
                 x: 20px;
                 y: 14px;
                 height: 28px;
-                text: "Notas";
+                text: @tr("Notes");
                 font-family: "Rubik";
                 font-size: 17px;
                 font-weight: 600;
@@ -314,8 +316,8 @@ export component PanelInicio inherits Window {
                 x: 14px;
                 y: 48px;
                 width: parent.width - 28px;
-                pista: "Anotá lo que se te cruce (Enter guarda)";
-                nombre: "Nota nueva";
+                pista: @tr("Jot down anything (Enter saves)");
+                nombre: @tr("New note");
                 aceptar => {
                     if (self.texto != "") {
                         root.anotar-nota(self.texto);
@@ -354,7 +356,7 @@ export component PanelInicio inherits Window {
                         if root.nota-por-borrar == n.id: Pildora {
                             x: parent.width - self.width - 4px;
                             y: 4px;
-                            texto: "¿Borrar?";
+                            texto: @tr("Delete?");
                             peligro: true;
                             clic => {
                                 root.nota-por-borrar = "";
@@ -379,7 +381,7 @@ export component PanelInicio inherits Window {
                             enabled: root.nota-por-borrar != n.id;
                             mouse-cursor: pointer;
                             accessible-role: button;
-                            accessible-label: "Borrar la nota";
+                            accessible-label: @tr("Delete the note");
                             clicked => { root.nota-por-borrar = n.id; }
                         }
                     }
@@ -397,7 +399,7 @@ export component PanelInicio inherits Window {
             border-radius: 28px;
             background: TintaMini.superficie.transparentize(0.08);
             accessible-role: button;
-            accessible-label: root.iconos ? "Ocultar los iconos del escritorio" : "Mostrar los iconos del escritorio";
+            accessible-label: root.iconos ? @tr("Hide the desktop icons") : @tr("Show the desktop icons");
             Rectangle {
                 border-radius: parent.border-radius;
                 background: TintaMini.texto.transparentize(ojo.pressed ? 0.86 : ojo.has-hover ? 0.92 : 1);
@@ -420,7 +422,7 @@ export component PanelInicio inherits Window {
             border-radius: 28px;
             background: TintaMini.primario;
             accessible-role: button;
-            accessible-label: "Abrir la agenda";
+            accessible-label: @tr("Open the agenda");
             Rectangle {
                 border-radius: parent.border-radius;
                 background: TintaMini.texto.transparentize(abrir.pressed ? 0.8 : abrir.has-hover ? 0.88 : 1);
@@ -434,7 +436,7 @@ export component PanelInicio inherits Window {
                     color: TintaMini.sobre-primario;
                 }
                 Text {
-                    text: "Abrir agenda";
+                    text: @tr("Open agenda");
                     font-family: "Rubik";
                     font-size: 16px;
                     font-weight: 600;
@@ -459,6 +461,7 @@ export component CabeceraInicio inherits Window {
     in property <string> fecha;
     in property <string> debajo;
     in property <[bool]> entreno: [false, false, false];
+    in property <bool> con-entreno: true;
     in property <int> entreno-hoy: -1;
     in property <string> entreno-detalle;
     in property <bool> foco-anda;
@@ -533,14 +536,14 @@ export component CabeceraInicio inherits Window {
                     height: 28px;
                     spacing: 10px;
                     Text {
-                        text: "Entreno";
+                        text: root.con-entreno ? @tr("Workout") : @tr("Focus");
                         font-size: 17px;
                         font-weight: 600;
                         color: TintaMini.texto;
                         vertical-alignment: center;
                     }
                     Text {
-                        text: root.entreno-detalle;
+                        text: root.con-entreno ? root.entreno-detalle : "";
                         font-family: "Google Sans Flex";
                         font-size: 12.5px;
                         color: TintaMini.texto-suave;
@@ -555,7 +558,7 @@ export component CabeceraInicio inherits Window {
                     height: 30px;
                     spacing: 6px;
                     alignment: start;
-                    for n[i] in ["Lun", "Mié", "Vie"]: Pildora {
+                    for n[i] in root.con-entreno ? [@tr("Mon"), @tr("Wed"), @tr("Fri")] : []: Pildora {
                         texto: n;
                         icono: root.entreno[i] ? "\u{e5ca}" : "";
                         prendido: root.entreno[i];
@@ -564,7 +567,7 @@ export component CabeceraInicio inherits Window {
                     }
                     Rectangle { horizontal-stretch: 1; }
                     Pildora {
-                        texto: root.foco-anda ? (root.foco-pausa ? "Pausa · " : "Foco · ") + root.foco-reloj : "Bloque de foco";
+                        texto: root.foco-anda ? (root.foco-pausa ? @tr("Paused · {}", root.foco-reloj) : @tr("Focus · {}", root.foco-reloj)) : @tr("Focus block");
                         icono: root.foco-anda ? "\u{e034}" : "\u{e425}";
                         prendido: root.foco-anda;
                         clic => { root.foco(); }
@@ -574,7 +577,7 @@ export component CabeceraInicio inherits Window {
                     x: 20px;
                     y: 92px;
                     width: parent.width - 40px;
-                    text: root.foco-anda ? "Clic en el reloj para frenarlo" : "Lunes, miércoles y viernes. El foco usa el pomodoro de Ferraria";
+                    text: root.foco-anda ? @tr("Click the clock to stop it") : root.con-entreno ? @tr("Monday, Wednesday and Friday. Focus uses Ferraria's timer") : @tr("It uses Ferraria's timer");
                     font-family: "Google Sans Flex";
                     font-size: 11.5px;
                     color: TintaMini.contorno;
@@ -586,13 +589,13 @@ export component CabeceraInicio inherits Window {
                 alignment: start;
                 spacing: 8px;
                 Pildora {
-                    texto: root.youtube ? "Cerrar YouTube" : "YouTube";
+                    texto: root.youtube ? @tr("Close YouTube") : "YouTube";
                     icono: root.youtube ? "\u{e5cd}" : "\u{e037}";
                     prendido: root.youtube;
                     clic => { root.video(false); }
                 }
                 Pildora {
-                    texto: root.spotify ? "Cerrar Spotify" : "Spotify";
+                    texto: root.spotify ? @tr("Close Spotify") : "Spotify";
                     icono: root.spotify ? "\u{e5cd}" : "\u{e405}";
                     prendido: root.spotify;
                     clic => { root.video(true); }

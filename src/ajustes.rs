@@ -88,6 +88,7 @@ pub struct Guardados {
     mails: Option<buzon::Opciones>,
     /// "en" o "es" (CAE-161)
     idioma: Option<String>,
+    agenda: Option<DeAgenda>,
     si: BTreeMap<String, bool>,
 }
 
@@ -97,6 +98,48 @@ pub struct Ciudad {
     pub nombre: String,
     /// [latitud, longitud]
     pub lugar: Vec<f64>,
+}
+
+/// La agenda (CAE-162). De fabrica, como en la PC que ya la tenia: todo prendido.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeAgenda {
+    pub prendida: bool,
+    /// Los widgets sobre el escritorio del segundo monitor
+    pub inicio: bool,
+    /// Se abre con el mouse en su rincon
+    pub rincon: bool,
+    /// Los carteles a la hora de cada recordatorio
+    pub avisos: bool,
+    pub entreno: bool,
+    /// Desde que hora se ofrece pasar a mañana lo que quedo; vacia, nunca
+    pub cierre: String,
+}
+
+impl Default for DeAgenda {
+    fn default() -> Self {
+        DeAgenda {
+            prendida: true,
+            inicio: true,
+            rincon: true,
+            avisos: true,
+            entreno: true,
+            cierre: "20:00".into(),
+        }
+    }
+}
+
+impl DeAgenda {
+    /// Para quien la crea desde el lanzador o los ajustes: sin nada que aparezca donde no se lo pidio.
+    pub fn nueva(prendida: bool) -> Self {
+        DeAgenda {
+            prendida,
+            inicio: false,
+            rincon: false,
+            entreno: false,
+            ..DeAgenda::default()
+        }
+    }
 }
 
 /// Los que no son si o no.
@@ -117,6 +160,7 @@ pub struct Otros {
     pub encabezados: Encabezados,
     /// Lo de los mails (CAE-155)
     pub mails: buzon::Opciones,
+    pub agenda: DeAgenda,
 }
 
 static OTROS: LazyLock<Mutex<Otros>> = LazyLock::new(Mutex::default);
@@ -155,6 +199,7 @@ pub fn arrancar(c: &mut Config) {
     let mut lugares = guardados.lugares.unwrap_or_default();
     let encabezados = guardados.encabezados.clone().unwrap_or_default();
     let mails = guardados.mails.clone().unwrap_or_default();
+    let agenda = (guardados.agenda.clone()).unwrap_or_else(|| DeAgenda::nueva(false));
     mezclar(c, guardados);
     // El borde de la barra tambien se puede cambiar en el archivo
     lugares.con_barra(c.medidas.lado, c.medidas.lado);
@@ -162,7 +207,44 @@ pub fn arrancar(c: &mut Config) {
         VALORES[o as usize].store(*campo(c, o), Ordering::Relaxed);
     }
     cargar(c);
-    con(|o| (o.lugares, o.encabezados, o.mails) = (lugares, encabezados, mails));
+    con(|o| {
+        (o.lugares, o.encabezados, o.mails) = (lugares, encabezados, mails);
+        o.agenda = agenda;
+    });
+}
+
+/// La primera vez con esta version se decide como queda: donde ya habia una agenda (estaba toda en castellano) sigue
+/// todo igual, y Ferraria pasa a ese idioma si nadie eligio otro. En las demas queda apagada, aunque despues aparezca
+/// el archivo porque lo escribio Claude.
+pub fn la_agenda_de_antes(hay: bool) {
+    let g = estado::leer().ajustes;
+    if g.agenda.is_some() {
+        return;
+    }
+    let v = if hay {
+        DeAgenda::default()
+    } else {
+        DeAgenda::nueva(false)
+    };
+    con(|o| o.agenda = v.clone());
+    estado::cambiar(|e| {
+        e.ajustes.agenda = Some(v);
+        if hay {
+            e.ajustes.idioma.get_or_insert_with(|| "es".into());
+        }
+    });
+}
+
+pub fn agenda() -> DeAgenda {
+    con(|o| o.agenda.clone())
+}
+
+pub fn cambiar_agenda(f: impl FnOnce(&mut DeAgenda)) {
+    let v = con(|o| {
+        f(&mut o.agenda);
+        o.agenda.clone()
+    });
+    estado::cambiar(|e| e.ajustes.agenda = Some(v));
 }
 
 /// Lo que no son llaves, tal como esta en la configuracion.
@@ -181,6 +263,7 @@ pub fn cargar(c: &Config) {
             lugares: Lugares::default(),
             encabezados: Encabezados::default(),
             mails: buzon::Opciones::default(),
+            agenda: DeAgenda::default(),
         }
     });
 }

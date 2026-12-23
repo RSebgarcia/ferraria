@@ -202,17 +202,17 @@ component TarjetaProyecto inherits Rectangle {
         }
         Boton {
             icono: "\u{e5cb}";
-            nombre: "Más a la izquierda";
+            nombre: @tr("Move left");
             clic => { root.mover(-1); }
         }
         Boton {
             icono: "\u{e5cc}";
-            nombre: "Más a la derecha";
+            nombre: @tr("Move right");
             clic => { root.mover(1); }
         }
         Boton {
             icono: "\u{e3c9}";
-            nombre: "Cambiar el proyecto";
+            nombre: @tr("Edit project");
             clic => { root.cambiar(); }
         }
     }
@@ -228,7 +228,7 @@ component TarjetaProyecto inherits Rectangle {
             border-radius: 11px;
             background: TintaMini.realce;
             espera := Text {
-                text: "esperando respuesta";
+                text: @tr("waiting for an answer");
                 font-size: 11px;
                 font-weight: 500;
                 color: TintaMini.sobre-realce;
@@ -256,7 +256,7 @@ component TarjetaProyecto inherits Rectangle {
             if p.tareas.length == 0: Text {
                 x: 12px;
                 height: 40px;
-                text: "Sin tareas pendientes.";
+                text: @tr("No open tasks.");
                 font-size: 12.5px;
                 color: TintaMini.texto-suave;
                 vertical-alignment: center;
@@ -273,7 +273,7 @@ component TarjetaProyecto inherits Rectangle {
                 height: 28px;
                 Text {
                     x: 44px;
-                    text: "Ver las " + p.mas + " que faltan";
+                    text: @tr("See the other {}", p.mas);
                     font-size: 12.5px;
                     color: verMas.has-hover ? TintaMini.primario : TintaMini.texto-suave;
                     vertical-alignment: center;
@@ -290,8 +290,8 @@ component TarjetaProyecto inherits Rectangle {
         x: 12px;
         y: parent.height - 52px;
         width: parent.width - 24px - 46px;
-        pista: "Anotar en " + p.nombre;
-        nombre: "Tarea nueva en " + p.nombre;
+        pista: @tr("Add to {}", p.nombre);
+        nombre: @tr("New task in {}", p.nombre);
         aceptar => {
             if (self.texto != "") {
                 root.anotar(self.texto);
@@ -305,7 +305,7 @@ component TarjetaProyecto inherits Rectangle {
         x: parent.width - 52px;
         y: parent.height - 52px;
         icono: "\u{e8e5}";
-        nombre: "Hoy avancé en " + p.nombre;
+        nombre: @tr("I made progress on {} today", p.nombre);
         clic => { root.avance(); }
     }
 }
@@ -337,38 +337,38 @@ component EditorProyecto inherits Rectangle {
         padding: 22px;
         spacing: 12px;
         Text {
-            text: nuevo ? "Proyecto nuevo" : "Cambiar el proyecto";
+            text: nuevo ? @tr("New project") : @tr("Edit project");
             font-size: 16px;
             font-weight: 600;
             color: TintaMini.texto;
         }
         cual := Campo {
             texto <=> root.nombre;
-            pista: "Nombre";
-            nombre: "Nombre del proyecto";
+            pista: @tr("Name");
+            nombre: @tr("Project name");
             aceptar => { root.guardar(); }
             escapar => { root.cancelar(); }
             teclado => { root.teclado(); }
         }
         Campo {
             texto <=> root.nota;
-            pista: "Una nota corta (opcional)";
-            nombre: "Nota del proyecto";
+            pista: @tr("A short note (optional)");
+            nombre: @tr("Project note");
             aceptar => { root.guardar(); }
             escapar => { root.cancelar(); }
             teclado => { root.teclado(); }
         }
-        if !nuevo: Etiqueta { text: "ESTADO"; }
+        if !nuevo: Etiqueta { text: @tr("STATUS"); }
         if !nuevo: HorizontalLayout {
             spacing: 6px;
             alignment: start;
-            for n[i] in ["En marcha", "Esperando", "En pausa", "Terminado"]: Pildora {
+            for n[i] in [@tr("Under way"), @tr("Waiting"), @tr("On hold"), @tr("Finished")]: Pildora {
                 texto: n;
                 prendido: root.estado == i;
                 clic => { root.estado = i; }
             }
         }
-        Etiqueta { text: "COLOR"; }
+        Etiqueta { text: @tr("COLOR"); }
         HorizontalLayout {
             spacing: 8px;
             alignment: start;
@@ -394,7 +394,7 @@ component EditorProyecto inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             if !nuevo: Pildora {
-                texto: root.confirmando ? "¿Borrar el proyecto y sus tareas?" : "Borrar";
+                texto: root.confirmando ? @tr("Delete the project and its tasks?") : @tr("Delete");
                 icono: "\u{e872}";
                 peligro: root.confirmando;
                 clic => {
@@ -407,11 +407,11 @@ component EditorProyecto inherits Rectangle {
             }
             Rectangle { horizontal-stretch: 1; }
             Pildora {
-                texto: "Cancelar";
+                texto: @tr("Cancel");
                 clic => { root.cancelar(); }
             }
             Pildora {
-                texto: nuevo ? "Crear" : "Guardar";
+                texto: nuevo ? @tr("Create") : @tr("Save");
                 icono: "\u{e5ca}";
                 prendido: true;
                 clic => { root.guardar(); }
@@ -450,7 +450,7 @@ component EditorJira inherits Rectangle {
             color: TintaMini.texto;
         }
         Text {
-            text: conectada ? "Conectada. Las historias se actualizan solas cada media hora mientras Ferraria está abierta. En Jira no se cambia nada." : "1. Creá una clave en tu cuenta de Atlassian con el botón de abajo (elegí «Create API token», el común).\n2. Copiala y pegala acá. Queda guardada solo en esta PC, cifrada.";
+            text: conectada ? @tr("Connected. Stories update by themselves every half hour while Ferraria is open. Nothing changes in Jira.") : @tr("1. Create a token in your Atlassian account with the button below (pick the regular Create API token).\n2. Copy it and paste it here. It is stored only on this PC, encrypted.");
             font-size: 13px;
             color: TintaMini.texto-suave;
             wrap: word-wrap;
@@ -458,15 +458,15 @@ component EditorJira inherits Rectangle {
         if !conectada: HorizontalLayout {
             alignment: start;
             Pildora {
-                texto: "Abrir la página para crearla";
+                texto: @tr("Open the page to create it");
                 icono: "\u{e89e}";
                 clic => { root.pagina(); }
             }
         }
         if !conectada: Campo {
             texto <=> root.correo;
-            pista: "Tu correo de Atlassian";
-            nombre: "Correo de Atlassian";
+            pista: @tr("Your Atlassian email");
+            nombre: @tr("Atlassian email");
             aceptar => { root.conectar(); }
             escapar => { root.cancelar(); }
             teclado => { root.teclado(); }
@@ -474,8 +474,8 @@ component EditorJira inherits Rectangle {
         if !conectada: Campo {
             texto <=> root.clave;
             oculto: true;
-            pista: "La clave";
-            nombre: "Clave de Atlassian";
+            pista: @tr("The token");
+            nombre: @tr("Atlassian token");
             aceptar => { root.conectar(); }
             escapar => { root.cancelar(); }
             teclado => { root.teclado(); }
@@ -489,16 +489,16 @@ component EditorJira inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             if conectada: Pildora {
-                texto: "Desconectar";
+                texto: @tr("Disconnect");
                 clic => { root.olvidar(); }
             }
             Rectangle { horizontal-stretch: 1; }
             Pildora {
-                texto: "Cerrar";
+                texto: @tr("Close");
                 clic => { root.cancelar(); }
             }
             Pildora {
-                texto: ocupada ? "Un momento…" : conectada ? "Actualizar ahora" : "Conectar";
+                texto: ocupada ? @tr("One moment…") : conectada ? @tr("Update now") : @tr("Connect");
                 icono: conectada ? "\u{e5d5}" : "\u{e5ca}";
                 prendido: true;
                 clic => {
@@ -521,6 +521,7 @@ export component PanelAgendaCompleta inherits Window {
     in property <string> dia;
     in property <string> debajo;
     in property <[bool]> entreno: [false, false, false];
+    in property <bool> con-entreno: true;
     in property <int> entreno-hoy: -1;
     in property <[ChipAgenda]> chips;
     in property <string> vacio;
@@ -654,7 +655,7 @@ export component PanelAgendaCompleta inherits Window {
                 spacing: 6px;
                 alignment: start;
                 Text {
-                    text: "Agenda";
+                    text: @tr("Agenda");
                     font-family: "Rubik";
                     font-size: 26px;
                     font-weight: 700;
@@ -662,10 +663,10 @@ export component PanelAgendaCompleta inherits Window {
                 }
                 Rectangle { height: 14px; }
                 for s[i] in [
-                    { icono: "\u{e871}", nombre: "Tablero", cuenta: 0 },
-                    { icono: "\u{ebcc}", nombre: "Calendario", cuenta: 0 },
-                    { icono: "\u{e863}", nombre: "Recordatorios", cuenta: root.recordatorios.length },
-                    { icono: "\u{e876}", nombre: "Terminadas", cuenta: root.cuantas-terminadas },
+                    { icono: "\u{e871}", nombre: @tr("Board"), cuenta: 0 },
+                    { icono: "\u{ebcc}", nombre: @tr("Calendar"), cuenta: 0 },
+                    { icono: "\u{e863}", nombre: @tr("Reminders"), cuenta: root.recordatorios.length },
+                    { icono: "\u{e876}", nombre: @tr("Finished tasks"), cuenta: root.cuantas-terminadas },
                 ]: Seccion {
                     icono: s.icono;
                     nombre: s.nombre;
@@ -686,7 +687,7 @@ export component PanelAgendaCompleta inherits Window {
                 height: 40px;
                 Redondo {
                     icono: "\u{e5cd}";
-                    nombre: "Cerrar (Esc)";
+                    nombre: @tr("Close (Esc)");
                     clic => { root.cerrar(); }
                 }
             }
@@ -717,19 +718,19 @@ export component PanelAgendaCompleta inherits Window {
                         }
                     }
                     Rectangle { horizontal-stretch: 1; }
-                    VerticalLayout {
+                    if root.con-entreno: VerticalLayout {
                         alignment: center;
                         HorizontalLayout {
                             spacing: 6px;
                             Text {
-                                text: "ENTRENO";
+                                text: @tr("WORKOUT");
                                 font-size: 11.5px;
                                 font-weight: 600;
                                 letter-spacing: 1px;
                                 color: TintaMini.texto-suave;
                                 vertical-alignment: center;
                             }
-                            for n[i] in ["Lun", "Mié", "Vie"]: Pildora {
+                            for n[i] in [@tr("Mon"), @tr("Wed"), @tr("Fri")]: Pildora {
                                 texto: n;
                                 icono: root.entreno[i] ? "\u{e5ca}" : "";
                                 prendido: root.entreno[i];
@@ -753,8 +754,8 @@ export component PanelAgendaCompleta inherits Window {
                         HorizontalLayout {
                             spacing: 8px;
                             nueva := Campo {
-                                pista: "Anotar algo para hacer… (Enter guarda)";
-                                nombre: "Tarea nueva";
+                                pista: @tr("Add something to do… (Enter saves)");
+                                nombre: @tr("New task");
                                 aceptar => { root.mandar(); }
                                 escapar => { root.cerrar(); }
                                 teclado => { root.teclado(); }
@@ -762,15 +763,15 @@ export component PanelAgendaCompleta inherits Window {
                             Campo {
                                 width: 210px;
                                 texto <=> root.nueva-fecha;
-                                pista: "Fecha: mañana, vie, 28/12";
-                                nombre: "Fecha de la tarea nueva";
+                                pista: @tr("Date: tomorrow, fri, 28/12");
+                                nombre: @tr("Date of the new task");
                                 aceptar => { root.mandar(); }
                                 escapar => { root.cerrar(); }
                                 teclado => { root.teclado(); }
                             }
                             Redondo {
                                 icono: "\u{e145}";
-                                nombre: "Anotar";
+                                nombre: @tr("Add to the agenda");
                                 prendido: nueva.texto != "";
                                 clic => { root.mandar(); }
                             }
@@ -778,7 +779,7 @@ export component PanelAgendaCompleta inherits Window {
                         HorizontalLayout {
                             spacing: 6px;
                             alignment: start;
-                            for n[i] in ["Una vez", "Diario", "Semanal", "Quincenal", "Mensual"]: Pildora {
+                            for n[i] in [@tr("Once"), @tr("Daily"), @tr("Weekly"), @tr("Biweekly"), @tr("Monthly")]: Pildora {
                                 texto: n;
                                 icono: i == 0 ? "" : "\u{e040}";
                                 prendido: root.nueva-repetir == i;
@@ -786,7 +787,7 @@ export component PanelAgendaCompleta inherits Window {
                             }
                             Rectangle { width: 10px; }
                             Pildora {
-                                texto: "Espera a alguien";
+                                texto: @tr("Waiting on someone");
                                 icono: root.nueva-esperando ? "\u{e5ca}" : "\u{e88b}";
                                 prendido: root.nueva-esperando;
                                 clic => { root.nueva-esperando = !root.nueva-esperando; }
@@ -817,8 +818,8 @@ export component PanelAgendaCompleta inherits Window {
                             y: 0px;
                             width: 340px;
                             height: parent.height * 0.6 - 8px;
-                            titulo: "Lo que viene";
-                            detalle: "hoy y los próximos 14 días";
+                            titulo: @tr("What's next");
+                            detalle: @tr("today and the next 14 days");
                             Lista {
                                 x: 8px;
                                 y: 50px;
@@ -850,8 +851,8 @@ export component PanelAgendaCompleta inherits Window {
                             y: parent.height * 0.6 + 8px;
                             width: 340px;
                             height: parent.height * 0.4 - 8px;
-                            titulo: "Cómo vengo";
-                            detalle: "días con avance, de 14";
+                            titulo: @tr("How it's going");
+                            detalle: @tr("active days of 14");
                             Flickable {
                                 x: 20px;
                                 y: 52px;
@@ -908,7 +909,7 @@ export component PanelAgendaCompleta inherits Window {
                                 HorizontalLayout {
                                     height: 32px;
                                     Text {
-                                        text: "Proyectos";
+                                        text: @tr("Your projects");
                                         font-family: "Rubik";
                                         font-size: 18px;
                                         font-weight: 600;
@@ -917,7 +918,7 @@ export component PanelAgendaCompleta inherits Window {
                                         horizontal-stretch: 1;
                                     }
                                     Pildora {
-                                        texto: "Proyecto nuevo";
+                                        texto: @tr("New project");
                                         icono: "\u{e145}";
                                         clic => { root.editar-proyecto("nuevo"); }
                                     }
@@ -947,7 +948,7 @@ export component PanelAgendaCompleta inherits Window {
                                     }
                                 }
                                 if root.aparte.length > 0: Text {
-                                    text: "EN PAUSA Y TERMINADOS";
+                                    text: @tr("ON HOLD AND FINISHED");
                                     font-size: 12px;
                                     font-weight: 700;
                                     letter-spacing: 1.5px;
@@ -977,7 +978,7 @@ export component PanelAgendaCompleta inherits Window {
                                             vertical-alignment: center;
                                         }
                                         Text {
-                                            text: p.estado == 2 ? "en pausa" : "terminado";
+                                            text: p.estado == 2 ? @tr("on hold") : @tr("finished");
                                             font-size: 12px;
                                             color: TintaMini.texto-suave;
                                             vertical-alignment: center;
@@ -986,7 +987,7 @@ export component PanelAgendaCompleta inherits Window {
                                         VerticalLayout {
                                             alignment: center;
                                             Pildora {
-                                                texto: "Volver al tablero";
+                                                texto: @tr("Back to the board");
                                                 clic => { root.reabrir(p.id); }
                                             }
                                         }
@@ -1003,26 +1004,26 @@ export component PanelAgendaCompleta inherits Window {
                             width: parent.width - 376px;
                             titulo: root.mes;
                             Boton {
-                                x: parent.width - 120px;
+                                x: al-hoy.x - 34px;
                                 y: 14px;
                                 icono: "\u{e5cb}";
-                                nombre: "Mes anterior";
+                                nombre: @tr("Previous month");
                                 clic => { root.mover-mes(-1); }
                             }
-                            Pildora {
-                                x: parent.width - 86px;
+                            al-hoy := Pildora {
+                                x: parent.width - 42px - self.width;
                                 y: 14px;
-                                texto: "Hoy";
+                                texto: @tr("Today");
                                 clic => { root.mover-mes(0); }
                             }
                             Boton {
                                 x: parent.width - 34px - 8px;
                                 y: 14px;
                                 icono: "\u{e5cc}";
-                                nombre: "Mes siguiente";
+                                nombre: @tr("Next month");
                                 clic => { root.mover-mes(1); }
                             }
-                            for n[i] in ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]: Text {
+                            for n[i] in [@tr("Mon"), @tr("Tue"), @tr("Wed"), @tr("Thu"), @tr("Fri"), @tr("Sat"), @tr("Sun")]: Text {
                                 x: 14px + i * (parent.width - 28px) / 7;
                                 y: 54px;
                                 width: (parent.width - 28px) / 7;
@@ -1075,7 +1076,7 @@ export component PanelAgendaCompleta inherits Window {
                                         }
                                     }
                                     if d.mas > 0: Text {
-                                        text: "+" + d.mas + " más";
+                                        text: @tr("+{} more", d.mas);
                                         font-size: 10.5px;
                                         color: TintaMini.texto-suave;
                                     }
@@ -1111,7 +1112,7 @@ export component PanelAgendaCompleta inherits Window {
                                 y: 50px;
                                 width: parent.width;
                                 height: 60px;
-                                text: "Nada anotado para este día.";
+                                text: @tr("Nothing on this day.");
                                 font-size: 13px;
                                 color: TintaMini.texto-suave;
                                 horizontal-alignment: center;
@@ -1121,7 +1122,7 @@ export component PanelAgendaCompleta inherits Window {
                                 y: parent.height - 62px;
                                 width: parent.width - 40px;
                                 height: 50px;
-                                text: "Para anotar algo en este día, escribilo arriba: la fecha ya quedó puesta. Los recuadros con borde son las próximas vueltas de lo que se repite.";
+                                text: @tr("To add something on this day, type it above: the date is already set. Outlined boxes are the next rounds of what repeats.");
                                 font-size: 11.5px;
                                 color: TintaMini.contorno;
                                 wrap: word-wrap;
@@ -1131,8 +1132,8 @@ export component PanelAgendaCompleta inherits Window {
 
                     // Recordatorios: lo que vuelve solo
                     if root.seccion == 2: Caja {
-                        titulo: "Recordatorios";
-                        detalle: "Tareas que vuelven solas: al marcarlas hechas aparece la próxima. Para crear una, elegí cada cuánto arriba.";
+                        titulo: @tr("Reminders");
+                        detalle: @tr("Tasks that come back: marking one as done brings the next. To create one, pick how often above.");
                         Lista {
                             x: 8px;
                             y: 50px;
@@ -1152,8 +1153,8 @@ export component PanelAgendaCompleta inherits Window {
 
                     // Terminadas: los ultimos 30 dias; el circulo la vuelve a abrir
                     if root.seccion == 3: Caja {
-                        titulo: "Terminadas";
-                        detalle: "los últimos 30 días. Tocá el círculo para volver a abrir una.";
+                        titulo: @tr("Finished tasks");
+                        detalle: @tr("the last 30 days. Click the circle to reopen one.");
                         Lista {
                             x: 8px;
                             y: 50px;

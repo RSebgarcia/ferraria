@@ -4,11 +4,13 @@
 //! libre (para los videos). Son dos ventanas, asi lo de en medio no ataja clics. En ese monitor no va el reloj de
 //! escritorio: la hora ya esta aca.
 //!
-//! Solo existe donde existe la agenda (ver ui_agenda). Mira cada 2 s si el archivo cambio (lo cambian el panel
+//! Solo existe donde existe la agenda (ver ui_agenda) y si se lo prendio en los ajustes. Mira cada 2 s si el archivo cambio (lo cambian el panel
 //! express y Claude) y cada minuto si cambio el dia.
 
 use crate::agenda::{self, Agenda};
+use crate::ajustes;
 use crate::config::Medidas;
+use crate::idioma::{frase, mayuscula, tr, DIAS, MESES};
 use crate::monitores::{self, Monitor};
 use crate::ui_agenda::{self, arriba, fila, hoy};
 use crate::ui_avisos::{avisar, Tipo};
@@ -30,30 +32,6 @@ pub const ARRIBA: &str = "ferraria-inicio-arriba";
 const ANCHO: f32 = 440.0;
 const CABECERA: (f32, f32) = (640.0, 462.0);
 const MARGEN: f32 = 36.0;
-const MESES: [&str; 12] = [
-    "Enero",
-    "Febrero",
-    "Marzo",
-    "Abril",
-    "Mayo",
-    "Junio",
-    "Julio",
-    "Agosto",
-    "Septiembre",
-    "Octubre",
-    "Noviembre",
-    "Diciembre",
-];
-const DIAS: [&str; 7] = [
-    "LUNES",
-    "MARTES",
-    "MIÉRCOLES",
-    "JUEVES",
-    "VIERNES",
-    "SÁBADO",
-    "DOMINGO",
-];
-
 struct Inicio {
     panel: PanelInicio,
     cabecera: CabeceraInicio,
@@ -72,6 +50,18 @@ struct Inicio {
 
 thread_local! {
     static EL_INICIO: RefCell<Option<Rc<Inicio>>> = const { RefCell::new(None) };
+}
+
+/// Si esta puesto en el escritorio.
+pub fn puesto() -> bool {
+    EL_INICIO.with_borrow(|i| i.is_some())
+}
+
+/// Vuelve a pintarlo si esta puesto (cambio algo en los ajustes).
+pub fn repasar() {
+    if let Some(i) = EL_INICIO.with_borrow(|i| i.clone()) {
+        i.repasar(true);
+    }
 }
 
 /// El segundo monitor: el que no es el principal (el que no empieza en 0, 0). Con uno solo, ese.
@@ -142,6 +132,13 @@ pub(crate) fn primero_del_mes(f: &str) -> String {
     format!("{}-01", f.get(..7).unwrap_or("2026-01"))
 }
 
+/// "December 2026".
+pub(crate) fn mes_y_anio(mes: &str) -> String {
+    let n: usize = mes.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(1);
+    let nombre = mayuscula(tr(MESES[(n.max(1) - 1).min(11)]));
+    format!("{nombre} {}", mes.get(..4).unwrap_or(""))
+}
+
 /// Corre el mes: "2026-12-01", 1 -> "2027-01-01".
 pub(crate) fn otro_mes(mes: &str, n: i64) -> String {
     let a: i64 = mes.get(..4).and_then(|s| s.parse().ok()).unwrap_or(2026);
@@ -209,8 +206,8 @@ impl Inicio {
         p.set_hoy_detalle(
             match (de_hoy.len(), vencidas) {
                 (0, _) => String::new(),
-                (n, 0) => format!("{n} para hoy"),
-                (n, v) => format!("{n}, {v} de días anteriores"),
+                (n, 0) => frase("{} for today", &[&n]),
+                (n, v) => frase("{}, {} from earlier days", &[&n, &v]),
             }
             .into(),
         );
@@ -222,21 +219,31 @@ impl Inicio {
         c.set_debajo(debajo.into());
         c.set_entreno(ModelRc::new(VecModel::from(entreno.to_vec())));
         c.set_entreno_hoy(toca);
-        c.set_entreno_detalle(format!("{hechos} de 3 esta semana").into());
+        c.set_con_entreno(ajustes::agenda().entreno);
+        c.set_entreno_detalle(frase("{} of 3 this week", &[&hechos]).into());
         // El mes y el dia elegido
         let mes = self.mes.borrow().clone();
-        let n: usize = mes.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(1);
-        p.set_mes(format!("{} {}", MESES[(n - 1).min(11)], mes.get(..4).unwrap_or("")).into());
+        p.set_mes(mes_y_anio(&mes).into());
+        let letra = |d: &str| {
+            tr(d)
+                .chars()
+                .next()
+                .unwrap_or(' ')
+                .to_uppercase()
+                .to_string()
+        };
+        let letras: Vec<slint::SharedString> = DIAS.iter().map(|d| letra(d).into()).collect();
+        p.set_iniciales(ModelRc::new(VecModel::from(letras)));
         p.set_dias(ModelRc::new(VecModel::from(casillas(&a, &mes, &hoy))));
         let elegido = p.get_dia_elegido().to_string();
-        let semana = DIAS[agenda::de_la_semana(&elegido).clamp(0, 6) as usize];
+        let semana = tr(DIAS[agenda::de_la_semana(&elegido).clamp(0, 6) as usize]).to_uppercase();
         let numero = elegido
             .get(8..)
             .and_then(|s| s.parse::<u32>().ok())
             .unwrap_or(0);
         p.set_dia_titulo(
             if elegido == hoy {
-                format!("HOY, {semana} {numero}")
+                format!("{}, {semana} {numero}", tr("TODAY"))
             } else {
                 format!("{semana} {numero}")
             }
@@ -248,7 +255,7 @@ impl Inicio {
                 // Lo hecho en gris; lo que vuelve ese dia, con su hora si tiene
                 f.tono = if t.hecha { 2 } else { 0 };
                 f.fecha = if *prevista {
-                    "vuelve".into()
+                    tr("comes back").into()
                 } else {
                     t.hora.as_deref().unwrap_or("").into()
                 };
@@ -304,7 +311,8 @@ pub fn armar(
     med: &Medidas,
 ) -> Result<(slint::Weak<PanelInicio>, slint::Weak<CabeceraInicio>), slint::PlatformError> {
     let ruta = agenda::carpeta_personal().map(|c| agenda::ruta(&c));
-    let (Some(ruta), true) = (ruta, ui_agenda::prendida()) else {
+    let va = ui_agenda::prendida() && ajustes::agenda().inicio;
+    let (Some(ruta), true) = (ruta, va) else {
         return Ok((slint::Weak::default(), slint::Weak::default()));
     };
     let i = segundo(mons);
