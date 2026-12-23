@@ -9,9 +9,9 @@
 
 use crate::agenda::{self, Agenda, Cambios, Nueva, Tarea};
 use crate::config::{Config, Medidas};
-use crate::lugares::Sitio;
 use crate::monitores::{self, Monitor};
 use crate::ui_avisos::{avisar, Tipo};
+use crate::{ajustes, lugares};
 use crate::{ChipAgenda, FilaAgenda, PanelAgenda};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -26,7 +26,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegr
 
 pub const TITULO: &str = "ferraria-agenda";
 /// El ancho del panel en px logicos; el alto sale del monitor.
-const ANCHO: f32 = 460.0;
+pub const ANCHO: f32 = 460.0;
 const ALTO_MAXIMO: f32 = 900.0;
 /// Lo que se ve de "Para hacer" antes de pedir mas.
 const PARA_HACER: usize = 12;
@@ -108,6 +108,17 @@ pub(crate) fn cambios_de(
         repetir: REPETIR.get(repetir as usize).copied(),
         en_curso: None,
     })
+}
+
+/// La abre en ese monitor, con el teclado (desde los ajustes, para ver de donde sale).
+pub fn mostrar_en(i: usize) {
+    let Some(a) = LA_AGENDA.with_borrow(|a| a.clone()) else {
+        return;
+    };
+    if a.panel.get_abierto() {
+        a.cerrar();
+    }
+    a.abrir(a.mons.get(i).copied().unwrap_or(a.mons[0]), false);
 }
 
 /// La abre en ese monitor, con el teclado, para cambiar esa tarea (desde el Inicio).
@@ -405,11 +416,16 @@ impl Panel {
     }
 
     fn abrir(self: &Rc<Self>, m: Monitor, con_mouse: bool) {
-        let (p, med, s) = (&self.panel, &self.med, Sitio::ArribaDerecha);
+        // Sale de donde se eligio en los ajustes (Positions), como los demas paneles
+        let (p, med, s) = (
+            &self.panel,
+            &self.med,
+            ajustes::sitio(lugares::Panel::Agenda),
+        );
         p.set_lado(s.lado() as i32);
         p.set_esquina(s.esquina());
         let hueco = m.alto as f32 / m.escala - med.arriba() - med.pie();
-        let alto = (hueco - med.cajones - 40.0).min(ALTO_MAXIMO);
+        let alto = (hueco - 2.0 * med.cajones - 40.0).min(ALTO_MAXIMO);
         let t = s.con_curvas((ANCHO, alto), med.cajones);
         crate::tamano::medir(p.window(), t.0, t.1);
         p.window().set_position(s.donde(&m, med, t));

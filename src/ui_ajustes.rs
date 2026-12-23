@@ -8,7 +8,7 @@ mod mails;
 
 use crate::ajustes::{self, si, Ciudad, Opcion};
 use crate::config::{self, Config, Lado, Medidas, Tamano};
-use crate::lugares::{Lugares, Panel, Sitio, PANELES};
+use crate::lugares::{paneles, Lugares, Panel, Sitio};
 use crate::monitores::{self, Monitor};
 use crate::sistema::{self, Orden};
 use crate::tamano;
@@ -18,8 +18,9 @@ use crate::ui_notas::Pareja;
 use crate::widgets::{self, Forma, Widget, DEL_TABLERO, UTILES};
 use crate::{
     actualizar, avisos, campanita, clima, estado, extras, fondos, inactividad, inicio, lanzador,
-    tema, ui_bandeja, ui_inactividad, ui_mails, ui_notas, ui_osd, ui_reloj, ui_sesion, ui_tablero,
-    ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
+    tema, ui_agenda, ui_bandeja, ui_inactividad, ui_mails, ui_notas, ui_osd, ui_reloj, ui_sesion,
+    ui_tablero, ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes,
+    SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -340,15 +341,16 @@ fn de_panel(p: Panel) -> (&'static str, &'static str, &'static str) {
         Panel::Lanzador => ("Launcher", "\u{e8b6}", "Press Win or click the logo"),
         Panel::Sesion => ("Power menu", "\u{f8c7}", "Click the power button"),
         Panel::Avisos => ("Notices", "\u{e7f4}", "They show up by themselves"),
+        Panel::Agenda => ("Agenda", "\u{e878}", "Press Win + Alt + H"),
     }
 }
 
 fn panel(id: &str) -> Option<Panel> {
-    PANELES.iter().find(|p| p.1 == id).map(|p| p.0)
+    paneles().find(|p| p.1 == id).map(|p| p.0)
 }
 
 fn id_de(p: Option<Panel>) -> &'static str {
-    PANELES.iter().find(|o| Some(o.0) == p).map_or("", |o| o.1)
+    paneles().find(|o| Some(o.0) == p).map_or("", |o| o.1)
 }
 
 /// Lleva a Positions, con ese panel ya elegido (None = la barra).
@@ -755,7 +757,7 @@ impl Ventana {
                         7 if mails::es_cuenta(&f.clave) => {}
                         // Del mapa, uno por panel, que lleva ahi
                         16 => {
-                            let salen = PANELES.iter().map(|o| sale(Some(o.0)));
+                            let salen = paneles().map(|o| sale(Some(o.0)));
                             filas.extend(
                                 salen.filter(|f| esta(&format!("{} {}", p.nombre, f.titulo))),
                             );
@@ -1100,8 +1102,8 @@ impl Ventana {
     fn mapa(&self) -> FilaAjuste {
         let lugares = ajustes::otros().lugares;
         let elegido = self.elegido.get();
-        let juntos = |s: Sitio| PANELES.iter().filter(move |p| lugares.de(p.0) == s);
-        let fichas = PANELES.iter().map(|&(p, id)| {
+        let juntos = |s: Sitio| paneles().filter(move |p| lugares.de(p.0) == s);
+        let fichas = paneles().map(|&(p, id)| {
             let s = lugares.de(p);
             let (x, y) = s.celda();
             let antes = juntos(s).position(|o| o.0 == p).unwrap_or(0);
@@ -1127,7 +1129,8 @@ impl Ventana {
                 let clave = id_de(Some(p));
                 FilaAjuste {
                     puntas: p.con_mouse(),
-                    prendido: ajustes::por_nombre(clave).is_some_and(si),
+                    // La agenda no tiene llave: si esta en la lista, esta prendida
+                    prendido: p == Panel::Agenda || ajustes::por_nombre(clave).is_some_and(si),
                     primero: s.celda().0,
                     ultimo: s.celda().1,
                     boton_icono: "\u{e037}".into(),
@@ -1199,6 +1202,7 @@ impl Ventana {
             Some(Panel::Avisos) => {
                 avisar("\u{e7f4}", "Notices", "They come from here", Tipo::Comun)
             }
+            Some(Panel::Agenda) => ui_agenda::mostrar_en(i),
         }
     }
 

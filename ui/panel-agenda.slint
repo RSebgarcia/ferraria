@@ -107,6 +107,8 @@ export component Campo inherits Rectangle {
     in-out property <string> texto;
     in property <string> pista;
     in property <string> nombre;
+    // Una clave: se escribe sin que se vea
+    in property <bool> oculto;
     callback aceptar();
     callback escapar();
     callback teclado();
@@ -136,6 +138,7 @@ export component Campo inherits Rectangle {
             width: max(parent.width, self.preferred-width + 4px);
             height: parent.height;
             text <=> root.texto;
+            input-type: root.oculto ? InputType.password : InputType.text;
             single-line: true;
             vertical-alignment: center;
             font-size: 13.5px;

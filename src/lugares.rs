@@ -151,22 +151,36 @@ pub enum Panel {
     Lanzador,
     Sesion,
     Avisos,
+    /// El panel express de la agenda personal (CAE-90). Solo existe en la PC que tiene agenda.
+    Agenda,
 }
 
-/// Todos, con el nombre con que los llama la ventana de ajustes.
-pub const PANELES: [(Panel, &str); 6] = [
+/// Todos, con el nombre con que los llama la ventana de ajustes. Mejor `paneles()`, que saca los que no hay.
+pub const PANELES: [(Panel, &str); 7] = [
     (Panel::Tablero, "tablero"),
     (Panel::Utilidades, "utilidades"),
     (Panel::Volumen, "volumen"),
     (Panel::Lanzador, "lanzador"),
     (Panel::Sesion, "sesion"),
     (Panel::Avisos, "avisos"),
+    (Panel::Agenda, "agenda"),
 ];
+
+/// Los que hay en esta PC: la agenda, solo donde esta prendida. Asi en las otras no ocupa lugar ni se ve.
+pub fn paneles() -> impl Iterator<Item = &'static (Panel, &'static str)> {
+    let agenda = crate::ui_agenda::prendida();
+    PANELES
+        .iter()
+        .filter(move |p| agenda || p.0 != Panel::Agenda)
+}
 
 impl Panel {
     /// Se abre con el mouse en el borde: no puede compartir el lugar con otro asi.
     pub fn con_mouse(self) -> bool {
-        matches!(self, Panel::Tablero | Panel::Utilidades | Panel::Volumen)
+        matches!(
+            self,
+            Panel::Tablero | Panel::Utilidades | Panel::Volumen | Panel::Agenda
+        )
     }
 
     pub fn puede(self, s: Sitio, barra: Lado) -> bool {
@@ -183,6 +197,7 @@ pub struct Lugares {
     lanzador: Sitio,
     sesion: Sitio,
     avisos: Sitio,
+    agenda: Sitio,
 }
 
 impl Lugares {
@@ -193,6 +208,7 @@ impl Lugares {
         lanzador: Abajo,
         sesion: Derecha,
         avisos: AbajoDerecha,
+        agenda: ArribaDerecha,
     };
 
     pub fn de(&self, p: Panel) -> Sitio {
@@ -203,6 +219,7 @@ impl Lugares {
             Panel::Lanzador => self.lanzador,
             Panel::Sesion => self.sesion,
             Panel::Avisos => self.avisos,
+            Panel::Agenda => self.agenda,
         }
     }
 
@@ -214,12 +231,13 @@ impl Lugares {
             Panel::Lanzador => &mut self.lanzador,
             Panel::Sesion => &mut self.sesion,
             Panel::Avisos => &mut self.avisos,
+            Panel::Agenda => &mut self.agenda,
         } = s;
     }
 
     /// El otro que se abre con el mouse y ya esta ahi.
     fn ocupa(&self, p: Panel, s: Sitio) -> Option<Panel> {
-        let otros = PANELES.iter().map(|o| o.0).filter(|&o| o != p);
+        let otros = paneles().map(|o| o.0).filter(|&o| o != p);
         let mut otros = otros.filter(|o| o.con_mouse() && p.con_mouse());
         otros.find(|&o| self.de(o) == s)
     }
@@ -249,7 +267,7 @@ impl Lugares {
     /// La barra se fue a ese borde: el que estaba en el medio pasa enfrente o, si hay otro, adonde estaba la barra.
     pub fn con_barra(&mut self, barra: Lado, era: Lado) -> Option<Panel> {
         let malo = |p: &Panel| !p.puede(self.de(*p), barra);
-        let p = PANELES.iter().map(|p| p.0).find(malo)?;
+        let p = paneles().map(|p| p.0).find(malo)?;
         let medio = |l: Lado| Sitio::LIBRES.into_iter().find(|s| s.en_la_barra(l));
         let prefiere = [medio(barra.enfrente()), medio(era)];
         let sirve = |s: &Sitio| p.puede(*s, barra) && self.ocupa(p, *s).is_none();
@@ -295,6 +313,13 @@ mod tests {
         // El lanzador va a cualquier lado
         l.mover(Panel::Lanzador, Izquierda, Lado::Izquierda);
         assert_eq!(l.lanzador, Izquierda);
+        // Sin agenda en esta PC (CAE-90), su lugar no cuenta: otro se puede poner ahi sin moverla
+        assert!(paneles().all(|p| p.0 != Panel::Agenda));
+        assert_eq!(
+            l.mover(Panel::Tablero, ArribaDerecha, Lado::Izquierda),
+            None
+        );
+        assert_eq!(l.agenda, ArribaDerecha);
     }
 
     #[test]

@@ -177,14 +177,22 @@ Inicio del segundo monitor y la agenda entera.
   (alcance de usuario) con `claude mcp add --scope user ferraria-agenda -- C:\Ferraria\target\release\ferraria-agenda.exe`
   (sin `--carpeta` usa Documentos\Ferraria).
   `actualizar.ps1` lo pone al día junto con Ferraria.
-- **El panel express** sale arriba a la derecha con **Win+Alt+H** o llevando el mouse a ese rincón (si ningún
-  otro panel está puesto ahí): hoy, los próximos 7 días, lo que hay para hacer y lo que
+- **El panel express** sale con **Win+Alt+H** o llevando el mouse a su lugar: la punta de arriba a la
+  derecha o el que se elija en los ajustes, en Positions. Muestra hoy, los próximos 7 días, lo que hay para hacer y lo que
   espera a alguien. Ahí se anota (con proyecto y fecha), se tilda, se cambia (clic en la tarea) y se borra (la X
   y otro clic para confirmar). Si Claude la cambia con el panel abierto, se ve enseguida. Abierto con el mouse,
   se cierra solo al irse; con el atajo, con Esc.
 - **El Inicio** queda siempre sobre el escritorio del segundo monitor, a la derecha: hoy, el mes, las notas
   rápidas y el entreno con el bloque de foco (el pomodoro de Ferraria). **Abrir agenda** abre la agenda entera en
   ese monitor: Tablero (lo que viene, cómo vengo y los proyectos), Calendario, Recordatorios y Terminadas.
+- **Los avisos.** A la hora de cada recordatorio suena una campanita y sale un cartel con Hecho, En una hora y Cerrar. Desde
+  las 20, si quedó algo de hoy, otro ofrece pasarlo a mañana. Lo ya atendido queda en `ferraria-agenda-avisos.json`.
+- **En el Inicio** también están el ojo, que muestra u oculta los iconos del escritorio, y los botones de YouTube (en una
+  ventana de Edge) y Spotify.
+- **Jira.** Aparece solo si al lado de la agenda está `ferraria-agenda-jira.json`, con `sitio` ("algo.atlassian.net"), `jql`
+  (qué historias traer) y `proyecto` (el id del proyecto de la agenda donde van las nuevas). La clave de Atlassian la pega
+  ella en la agenda, nunca el agente, y queda cifrada en `ferraria-agenda-jira.dat`. Trae cada media hora y en Jira no
+  cambia nada. Ninguno de los dos archivos va al repo.
 - **Solo en esta PC:** Ferraria arma todo esto y toma Win+Alt+H solo si existe ese archivo. En la PC
   de Rodrigo no hay archivo, así que no aparece nada.
 - **Pasar la Mesa de nuevo:** Claude exporta las colecciones de la Mesa (projects, tasks, notes, training) y

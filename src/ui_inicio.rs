@@ -12,6 +12,7 @@ use crate::config::Medidas;
 use crate::monitores::{self, Monitor};
 use crate::ui_agenda::{self, arriba, fila, hoy};
 use crate::ui_avisos::{avisar, Tipo};
+use crate::videos::{self, Lugar, Sitio};
 use crate::{CabeceraInicio, DiaInicio, NotaInicio, PanelInicio};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -19,13 +20,15 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, FindWindowW, IsWindowVisible, SendMessageW, SetForegroundWindow, WM_COMMAND,
+};
 
 pub const TITULO: &str = "ferraria-inicio";
 pub const ARRIBA: &str = "ferraria-inicio-arriba";
 /// El ancho de la columna, el tamano de la cabecera y lo que queda libre contra los bordes (px logicos).
 const ANCHO: f32 = 440.0;
-const CABECERA: (f32, f32) = (640.0, 470.0);
+const CABECERA: (f32, f32) = (640.0, 462.0);
 const MARGEN: f32 = 36.0;
 const MESES: [&str; 12] = [
     "Enero",
@@ -57,6 +60,8 @@ struct Inicio {
     ruta: PathBuf,
     /// En que monitor esta (el indice, para abrir ahi el panel express)
     monitor: usize,
+    /// Donde van YouTube y Spotify
+    lugar: Lugar,
     agenda: RefCell<Agenda>,
     visto: Cell<Option<SystemTime>>,
     dia: RefCell<String>,
@@ -74,6 +79,62 @@ fn segundo(mons: &[Monitor]) -> usize {
     (mons.iter())
         .position(|m| (m.x, m.y) != (0, 0))
         .unwrap_or(0)
+}
+
+/// Para las funciones de Windows: el texto con su 0 al final.
+fn ancho(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
+/// La ventana del escritorio que tiene los iconos (SHELLDLL_DefView). Cuelga de Progman o, si Windows armo el fondo
+/// aparte, de alguna WorkerW.
+fn vista_del_escritorio() -> HWND {
+    let (vista, worker) = (ancho("SHELLDLL_DefView"), ancho("WorkerW"));
+    let nada = std::ptr::null_mut();
+    // SAFETY: solo se buscan ventanas por clase, con textos que terminan en 0.
+    unsafe {
+        let progman = FindWindowW(ancho("Progman").as_ptr(), std::ptr::null());
+        let v = FindWindowExW(progman, nada, vista.as_ptr(), std::ptr::null());
+        if !v.is_null() {
+            return v;
+        }
+        let mut w = nada;
+        loop {
+            w = FindWindowExW(nada, w, worker.as_ptr(), std::ptr::null());
+            if w.is_null() {
+                return nada;
+            }
+            let v = FindWindowExW(w, nada, vista.as_ptr(), std::ptr::null());
+            if !v.is_null() {
+                return v;
+            }
+        }
+    }
+}
+
+/// Si se ven los iconos del escritorio (como en la Mesa: el boton del ojo).
+fn hay_iconos() -> bool {
+    let v = vista_del_escritorio();
+    // SAFETY: busca la lista de iconos adentro de esa ventana y pregunta si se ve.
+    !v.is_null()
+        && unsafe {
+            let lista = FindWindowExW(
+                v,
+                std::ptr::null_mut(),
+                ancho("SysListView32").as_ptr(),
+                std::ptr::null(),
+            );
+            !lista.is_null() && IsWindowVisible(lista) != 0
+        }
+}
+
+/// Los muestra o los oculta, igual que Ver > Mostrar iconos del escritorio en el menu del escritorio.
+fn alternar_iconos() {
+    let v = vista_del_escritorio();
+    if !v.is_null() {
+        // SAFETY: 0x7402 es el comando de ese menu; lo entiende la vista del escritorio.
+        unsafe { SendMessageW(v, WM_COMMAND, 0x7402, 0) };
+    }
 }
 
 /// "2026-12-21" -> "2026-12-01".
@@ -218,6 +279,14 @@ impl Inicio {
         p.set_foco_anda(anda);
         p.set_foco_pausa(pausa);
         p.set_foco_reloj(reloj.into());
+        self.panel.set_iconos(hay_iconos());
+    }
+
+    /// Cual de los dos se ve abajo a la izquierda.
+    fn mirar_videos(&self) {
+        let v = videos::mirar(self.lugar);
+        self.cabecera.set_youtube(v == Some(Sitio::YouTube));
+        self.cabecera.set_spotify(v == Some(Sitio::Spotify));
     }
 
     fn cambiar<T>(&self, f: impl FnOnce(&mut Agenda, &str) -> Result<T, String>) {
@@ -257,6 +326,14 @@ pub fn armar(
         m.x + px(med.izquierda() + MARGEN + 8.0),
         m.y + px(med.arriba() + MARGEN - 24.0),
     ));
+    // Lo que queda libre abajo de la cabecera, hasta la columna: ahi van los videos
+    let lugar = videos::lugar(
+        &m,
+        med.izquierda() + MARGEN + 8.0,
+        med.arriba() + MARGEN - 24.0 + CABECERA.1 + 12.0,
+        ANCHO + med.derecha() + 2.0 * MARGEN,
+        med.pie() + MARGEN,
+    );
     let hoy = hoy();
     panel.set_dia_elegido(hoy.as_str().into());
     panel.show()?;
@@ -268,6 +345,7 @@ pub fn armar(
         cabecera,
         ruta,
         monitor: i,
+        lugar,
         agenda: RefCell::new(Agenda::default()),
         visto: Cell::new(None),
         dia: RefCell::new(hoy.clone()),
@@ -297,6 +375,15 @@ pub fn armar(
         yo.pintar_hora();
     });
     let yo = s.clone();
+    c.on_video(move |spotify| {
+        let sitio = if spotify {
+            Sitio::Spotify
+        } else {
+            Sitio::YouTube
+        };
+        videos::tocar(sitio, yo.lugar);
+    });
+    let yo = s.clone();
     p.on_mover_mes(move |n| {
         let mes = otro_mes(&yo.mes.borrow(), n.into());
         *yo.mes.borrow_mut() = mes;
@@ -318,6 +405,15 @@ pub fn armar(
     p.on_borrar_nota(move |id| yo.cambiar(|a, _| a.borrar_nota(&id).map(|_| ())));
     let yo = s.clone();
     p.on_abrir_agenda(move || crate::ui_agenda_completa::abrir(yo.monitor));
+    let yo = s.clone();
+    p.on_alternar_iconos(move || {
+        alternar_iconos();
+        // Windows tarda un instante en cambiarlos
+        let yo = yo.clone();
+        slint::Timer::single_shot(Duration::from_millis(250), move || {
+            yo.panel.set_iconos(hay_iconos())
+        });
+    });
     p.on_teclado(|| unsafe {
         SetForegroundWindow(monitores::ventana(TITULO) as HWND);
     });
@@ -330,6 +426,7 @@ pub fn armar(
         move || {
             yo.repasar(false);
             yo.pintar_hora();
+            yo.mirar_videos();
         },
     );
     s.panel.set_prendido(true);
@@ -371,6 +468,14 @@ mod tests {
         assert_eq!(segundo(&[m(0, 0)]), 0);
     }
 
+    /// Encuentra los iconos del escritorio de esta PC, sin tocarlos: `cargo test mira_los_iconos -- --ignored`
+    #[test]
+    #[ignore]
+    fn mira_los_iconos() {
+        assert!(!vista_del_escritorio().is_null());
+        println!("se ven los iconos: {}", hay_iconos());
+    }
+
     /// Dibuja el Inicio con la agenda de verdad (sin cambiarla):
     /// `FERRARIA_VOLCAR=carpeta cargo test dibuja_el_inicio -- --ignored`
     #[test]
@@ -389,6 +494,7 @@ mod tests {
             cabecera: CabeceraInicio::new().unwrap(),
             ruta,
             monitor: 0,
+            lugar: Lugar::entre(0, 0, 1, 1),
             agenda: RefCell::new(Agenda::default()),
             visto: Cell::new(None),
             dia: RefCell::new(hoy.clone()),
