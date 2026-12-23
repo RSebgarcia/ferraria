@@ -263,6 +263,8 @@ enum Paso {
     /// Va arriba de todo en el lanzador, o deja de ir (CAE-95)
     Anclar(String),
     Carpeta(String),
+    /// Un mail nuevo con ese archivo (CAE-159)
+    Mail(String),
 }
 
 /// Lo que se averigua de una app para mostrarlo al costado.
@@ -1073,6 +1075,7 @@ impl Lanzador {
                 donde.to_string()
             };
             let mut f = simbolo(icono, &h.nombre, &donde);
+            f.se_lleva = true;
             if i.size().width > 0 {
                 f.tipo = 1;
                 f.imagen = i.clone();
@@ -1678,6 +1681,11 @@ impl Lanzador {
         self.posado.stop();
         let Some(id) = self.app(i) else {
             self.soltar_ficha();
+            // La de un archivo se pide: al pasar el mouse por la lista molestaria (CAE-159)
+            if let Some(ruta) = self.archivo(i).filter(|_| quien != Pedido::Solo) {
+                self.mostrar_archivo(i, quien, ruta);
+                return true;
+            }
             return false;
         };
         let numero = self.ficha.get().wrapping_add(1);
@@ -1708,6 +1716,57 @@ impl Lanzador {
             });
         });
         true
+    }
+
+    /// Lo que se puede hacer con un archivo o una carpeta (CAE-159).
+    fn mostrar_archivo(&self, i: i32, quien: Pedido, ruta: String) {
+        // Uno de la red puede tardar en contestar: el tamano, solo de los de aca
+        let mide = (!ruta.starts_with(r"\\"))
+            .then(|| std::fs::metadata(&ruta).ok())
+            .flatten()
+            .filter(|m| m.is_file())
+            .map(|m| crate::red::cantidad(m.len() as f64));
+        let nombre = ruta.trim_end_matches('\\').rsplit('\\').next();
+        let nombre = nombre.unwrap_or(&ruta).to_string();
+        let accion = |icono: &str, titulo: &str, detalle: &str| FilaFicha {
+            titulo: titulo.into(),
+            detalle: detalle.into(),
+            icono: icono.into(),
+            ..Default::default()
+        };
+        let mut acciones = vec![
+            accion("\u{e89e}", "Open", "Open it"),
+            accion("\u{e2c8}", "Folder", "Show it in its folder"),
+        ];
+        let mut pasos = vec![Paso::Abrir(ruta.clone()), Paso::Carpeta(ruta.clone())];
+        if mide.is_some() && !crate::ui_mails::cuentas().is_empty() {
+            acciones.push(accion("\u{e158}", "Mail", "Send it by mail"));
+            pasos.push(Paso::Mail(ruta.clone()));
+        }
+        let p = &self.panel;
+        p.set_ficha_nombre(nombre.into());
+        p.set_ficha_tamano(mide.unwrap_or_default().into());
+        let donde = std::path::Path::new(&ruta).parent();
+        p.set_ficha_ruta(donde.map_or("".into(), |d| d.to_string_lossy().as_ref().into()));
+        p.set_ficha_recientes(ModelRc::default());
+        p.set_ficha_acciones(ModelRc::new(VecModel::from(acciones)));
+        *self.pasos.borrow_mut() = pasos;
+        p.invoke_abrir_ficha(i, quien == Pedido::Teclado);
+    }
+
+    /// Se lo empezo a arrastrar: el lanzador se corre, que taparia a donde va.
+    fn llevar(self: &Rc<Self>, ruta: String) {
+        if !self.panel.get_abierto() {
+            return;
+        }
+        crate::llevar::llevar(ruta.into());
+        // Afuera del aviso del mouse, que todavia esta en curso
+        let yo = self.clone();
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            // El boton se suelta en otro lado: que no lo siga esperando
+            (yo.panel.window()).dispatch_event(slint::platform::WindowEvent::PointerExited);
+            yo.cerrar(true);
+        });
     }
 
     fn mostrar_ficha(&self, i: i32, quien: Pedido, v: DeLaApp) {
@@ -1760,6 +1819,7 @@ impl Lanzador {
             accion("\u{e872}", "Uninstall", detalle, Paso::Abrir(p));
         }
         let p = &self.panel;
+        p.set_ficha_nombre("".into());
         p.set_ficha_recientes(ModelRc::new(VecModel::from(recientes)));
         p.set_ficha_acciones(ModelRc::new(VecModel::from(acciones)));
         *self.pasos.borrow_mut() = pasos;
@@ -1778,6 +1838,10 @@ impl Lanzador {
                 self.cerrar(false);
             }
             Some(Paso::Anclar(id)) => self.anclar(id),
+            Some(Paso::Mail(ruta)) => {
+                self.cerrar(true);
+                crate::ui_mails::mandar_archivo(ruta.into());
+            }
             Some(Paso::Carpeta(ruta)) => {
                 sistema::mostrar_en_su_carpeta(&ruta);
                 self.cerrar(false);
@@ -1884,6 +1948,14 @@ impl Lanzador {
     fn app(&self, i: i32) -> Option<String> {
         match self.acciones.borrow().get(usize::try_from(i).ok()?) {
             Some(Accion::App(id)) => Some(id.clone()),
+            _ => None,
+        }
+    }
+
+    /// El archivo o la carpeta de esa fila.
+    fn archivo(&self, i: i32) -> Option<String> {
+        match self.acciones.borrow().get(usize::try_from(i).ok()?) {
+            Some(Accion::Archivo(ruta)) => Some(ruta.clone()),
             _ => None,
         }
     }
@@ -2128,6 +2200,19 @@ pub fn armar(
     let yo = l.clone();
     p.on_ficha_clic(move |i| yo.dar_paso(i));
     let yo = l.clone();
+    p.on_llevar(move |i| {
+        if let Some(ruta) = yo.archivo(i) {
+            yo.llevar(ruta);
+        }
+    });
+    let yo = l.clone();
+    p.on_ficha_llevar(move |i| {
+        let p = yo.pasos.borrow().get(i.max(0) as usize).cloned();
+        if let Some(Paso::Abrir(ruta)) = p {
+            yo.llevar(ruta);
+        }
+    });
+    let yo = l.clone();
     p.on_fondo_elegido(move || yo.pedir_miniaturas());
     let yo = l.clone();
     p.on_favorita(move |i| {
@@ -2196,6 +2281,69 @@ mod tests {
                 }
             });
         }
+        slint::run_event_loop_until_quit().unwrap();
+    }
+
+    /// Lo que sale con el clic derecho en un archivo inventado (CAE-159)
+    #[test]
+    #[ignore]
+    fn dibuja_lo_de_un_archivo() {
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let m = Monitor {
+            x: 0,
+            y: 0,
+            ancho: 1920,
+            alto: 1080,
+            escala: 1.0,
+        };
+        armar(&[m], &crate::config::interna(), Arc::new(|_| {})).unwrap();
+        let l = el_lanzador().unwrap();
+        let w = l.panel.window();
+        w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+        crate::tamano::medir(w, ANCHO + 2.0 * l.med.cajones + FICHA, ALTO);
+        l.panel.set_animar(false);
+        l.panel.set_abierto(true);
+        l.panel.show().unwrap();
+        let t = "presupuesto 2027";
+        let uno = |n: &str, carpeta| {
+            let ruta = format!("D:\\Taller\\Clientes\\Obra nueva\\{n}");
+            let nombre = n.to_string();
+            (
+                Hallado {
+                    ruta,
+                    nombre,
+                    carpeta,
+                },
+                Image::default(),
+            )
+        };
+        *l.archivos.borrow_mut() = (
+            normal(t),
+            vec![
+                uno("Presupuesto 2027 con materiales y mano de obra.xlsx", false),
+                uno("Presupuesto 2027", true),
+            ],
+        );
+        l.escribir(t);
+        let de = |i: &i32| l.archivo(*i).is_some_and(|r| r.ends_with(".xlsx"));
+        let i = (0..20).find(de).expect("no esta el archivo");
+        assert!(!l.ver_ficha(99, Pedido::Clic));
+        assert!(l.ver_ficha(i, Pedido::Clic) && l.panel.get_ficha());
+        assert_eq!(
+            l.pasos.borrow().len(),
+            2,
+            "sin mails y sin medir: abrir y la carpeta"
+        );
+        l.panel.set_ficha_tamano("184 KB".into());
+        let b = l.clone();
+        slint::Timer::single_shot(Duration::from_millis(1500), move || {
+            let f = b.panel.window().take_snapshot().unwrap();
+            let color = image::ColorType::Rgba8;
+            let ruta = format!("{carpeta}/lanzador-archivo.png");
+            image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+            slint::quit_event_loop().unwrap();
+        });
         slint::run_event_loop_until_quit().unwrap();
     }
 

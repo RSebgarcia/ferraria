@@ -37,6 +37,7 @@ mod inicio;
 mod juegos;
 mod lanzador;
 mod letras;
+mod llevar;
 mod lugares;
 mod medios;
 mod menu_nativo;

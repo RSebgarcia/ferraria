@@ -476,6 +476,15 @@ pub fn archivar(id: i32) {
     }
 }
 
+/// Empieza un mail con ese archivo, o lo suma al que se esta escribiendo (CAE-159).
+pub fn mandar_archivo(ruta: PathBuf) {
+    if let Some(b) = la_bandeja() {
+        b.mostrar(None);
+        b.teclado();
+        b.sumar_archivos(&[ruta]);
+    }
+}
+
 /// Todo lo de todas las cuentas.
 pub fn todo_leido() {
     if let Some(b) = la_bandeja() {
