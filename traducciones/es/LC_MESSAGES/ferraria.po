@@ -1042,6 +1042,9 @@ msgstr "Buscar un emoji"
 msgid "Find and paste an emoji (Win+Alt+.)"
 msgstr "Buscar y pegar un emoji (Win+Alt+.)"
 
+msgid "Finish in Jira what I tick off here"
+msgstr "Terminar en Jira lo que tildo acá"
+
 msgid "Finish in the browser"
 msgstr "Terminá en el navegador"
 
@@ -1467,6 +1470,9 @@ msgstr "Ya está archivado"
 
 msgid "It starts the next time Ferraria opens, or restart now from Settings, About"
 msgstr "Arranca la próxima vez que se abra Ferraria, o reiniciá ahora desde Ajustes, Acerca de"
+
+msgid "It stayed the same in Jira"
+msgstr "En Jira quedó igual"
 
 msgid "It stays in your Documents. Ferraria restarts, it takes two seconds"
 msgstr "Queda en tus Documentos. Ferraria se reinicia, tarda dos segundos"
@@ -2791,8 +2797,11 @@ msgstr "Discos"
 msgid "Store"
 msgstr "Tienda"
 
-msgid "Stories update by themselves every half hour while Ferraria is open. Nothing changes in Jira."
-msgstr "Las historias se actualizan solas cada media hora mientras Ferraria está abierta. En Jira no cambia nada."
+msgid "Stories update by themselves every 5 minutes while Ferraria is open."
+msgstr "Las historias se actualizan solas cada 5 minutos mientras Ferraria está abierta."
+
+msgid "Stories update by themselves every 5 minutes while Ferraria is open. Nothing changes in Jira."
+msgstr "Las historias se actualizan solas cada 5 minutos mientras Ferraria está abierta. En Jira no cambia nada."
 
 msgid "Subject"
 msgstr "Asunto"
@@ -3906,6 +3915,12 @@ msgstr "{0} {2} de {1}"
 
 msgid "{}, {} {}, {}"
 msgstr "{0} {2} de {1} de {3}"
+
+msgid "{}: it has no direct step for that"
+msgstr "{}: no tiene un paso directo para eso"
+
+msgid "{}: Jira didn't accept it"
+msgstr "{}: Jira no lo aceptó"
 
 msgid "{}: muted"
 msgstr "{}: silenciado"

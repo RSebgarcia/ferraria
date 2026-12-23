@@ -27,7 +27,9 @@ pub const TITULO: &str = "ferraria-agenda-completa";
 /// Las tareas que se ven en la tarjeta de un proyecto antes de pedir mas.
 const POR_PROYECTO: usize = 8;
 /// Cada cuanto se mira Jira, y cuanto se espera al abrir Ferraria.
-const JIRA: Duration = Duration::from_secs(30 * 60);
+const JIRA: Duration = Duration::from_secs(5 * 60);
+/// Cuanto se espera despues de tildar algo para decirselo a Jira, por si fue sin querer.
+const JIRA_ARREPENTIDA: Duration = Duration::from_secs(8);
 const JIRA_AL_ABRIR: Duration = Duration::from_secs(8);
 struct Completa {
     panel: PanelAgendaCompleta,
@@ -43,6 +45,9 @@ struct Completa {
     cierre: slint::Timer,
     /// Trae lo que cambio en Jira, este abierta o no la agenda
     de_jira: slint::Timer,
+    /// Mira si se tildo algo para decirle, y hasta donde miro
+    a_jira: slint::Timer,
+    dicho: Cell<Option<SystemTime>>,
 }
 
 /// Como viene Jira, en su ventanita.
@@ -50,6 +55,7 @@ fn pintar_jira(p: &PanelAgendaCompleta) {
     let e = jira::estado();
     let v = jira::conexiones();
     p.set_jira_conectada(v.iter().any(|c| c.conectada));
+    p.set_jira_escribe(v.iter().any(|c| c.terminar));
     let v: Vec<_> = (v.into_iter())
         .map(|c| SitioJira {
             sitio: c.sitio.into(),
@@ -64,10 +70,14 @@ fn pintar_jira(p: &PanelAgendaCompleta) {
     p.set_jira_mensaje(e.mensaje.into());
 }
 
-/// `sola`: la de cada media hora. Esa avisa solo si algo cambio; un error queda dicho en la ventanita.
+/// `sola`: la de cada 5 minutos. Esa avisa solo si algo cambio; un error queda dicho en la ventanita.
 fn traer_jira(sola: bool) {
     let (h, m) = ui_reloj::horas_y_minutos();
-    jira::actualizar(hoy(), format!("{h}:{m}"), move |r| {
+    jira::actualizar(hoy(), format!("{h}:{m}"), move |r, negadas| {
+        if !negadas.is_empty() {
+            let titulo = tr("It stayed the same in Jira");
+            avisar("\u{e629}", titulo, &negadas.join("\n"), Tipo::Alerta);
+        }
         if let (true, Ok(Some(que))) = (sola, &r) {
             avisar("\u{e627}", "Jira", que, Tipo::Comun);
         }
@@ -79,6 +89,21 @@ fn traer_jira(sola: bool) {
     });
     if let Some(c) = LA_COMPLETA.with_borrow(|c| c.clone()) {
         pintar_jira(&c.panel);
+    }
+}
+
+/// Se tildo algo, en Ferraria o con Claude: unos segundos despues se le dice a Jira, si asi se eligio (CAE-174).
+fn decirle_a_jira(c: &Completa) {
+    let Ok(cuando) = std::fs::metadata(&c.ruta).and_then(|m| m.modified()) else {
+        return;
+    };
+    let hace = cuando.elapsed().unwrap_or(JIRA_ARREPENTIDA);
+    if c.dicho.get() == Some(cuando) || hace < JIRA_ARREPENTIDA || jira::estado().ocupada {
+        return;
+    }
+    c.dicho.set(Some(cuando));
+    if jira::hay_por_decir(&c.ruta) {
+        traer_jira(true);
     }
 }
 
@@ -123,6 +148,7 @@ fn poner_opciones(p: &PanelAgendaCompleta, o: jira::Opciones) {
         .collect();
     p.set_jira_proyectos(ModelRc::new(VecModel::from(v)));
     p.set_jira_solo_mias(o.solo_mias);
+    p.set_jira_terminar(o.terminar);
     p.set_jira_vista(2);
 }
 
@@ -133,7 +159,7 @@ fn guardar_jira(p: &PanelAgendaCompleta) {
         .collect();
     let r = match v.is_empty() {
         true => Err(tr("Pick at least one project.").to_string()),
-        false => jira::guardar(&v, p.get_jira_solo_mias(), &hoy()),
+        false => jira::guardar(&v, p.get_jira_solo_mias(), p.get_jira_terminar(), &hoy()),
     };
     if let Err(m) = r {
         p.set_jira_error(true);
@@ -663,6 +689,8 @@ pub fn armar(
         vigia: slint::Timer::default(),
         cierre: slint::Timer::default(),
         de_jira: slint::Timer::default(),
+        a_jira: slint::Timer::default(),
+        dicho: Cell::new(None),
     });
     let p = &c.panel;
     pintar_jira(p);
@@ -709,6 +737,10 @@ pub fn armar(
     slint::Timer::single_shot(JIRA_AL_ABRIR, || traer_jira(true));
     c.de_jira
         .start(slint::TimerMode::Repeated, JIRA, || traer_jira(true));
+    let yo = c.clone();
+    let ms = Duration::from_secs(3);
+    c.a_jira
+        .start(slint::TimerMode::Repeated, ms, move || decirle_a_jira(&yo));
     let yo = c.clone();
     p.on_cerrar(move || yo.cerrar());
     let yo = c.clone();
@@ -865,6 +897,8 @@ mod tests {
                     vigia: slint::Timer::default(),
                     cierre: slint::Timer::default(),
                     de_jira: slint::Timer::default(),
+                    a_jira: slint::Timer::default(),
+                    dicho: Cell::new(None),
                 };
                 c.repasar(true);
                 // Las ultimas, con la ventanita de Jira: los sitios, conectar, y que proyectos
@@ -897,6 +931,7 @@ mod tests {
                                 sitio: String::new(),
                                 proyectos: proyectos.collect(),
                                 solo_mias: true,
+                                terminar: false,
                             },
                         );
                         c.panel.set_jira_mensaje("Mensaje de prueba".into());

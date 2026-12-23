@@ -197,7 +197,8 @@ Inicio del segundo monitor y la agenda entera.
   eligen los proyectos. Cada uno va a un proyecto de la agenda con su nombre. Puede haber varios sitios. Queda en
   `ferraria-agenda-jira.json`, al lado de la agenda; el que se escribió a mano antes (con `sitio`, `jql` y `proyecto`)
   sigue andando igual. El token lo pega la persona, nunca el agente, y queda cifrado en `ferraria-agenda-jira.dat`. Trae
-  cada media hora y en Jira no cambia nada. Ninguno de los dos archivos va al repo.
+  cada 5 minutos. En Jira no cambia nada, salvo que en ese sitio se elija terminar allá lo que se tilda acá (CAE-174); con
+  la búsqueda escrita a mano esa opción no existe. Ninguno de los dos archivos va al repo.
 - **Dónde está la agenda, para el conector (CAE-165).** Ferraria lo deja anotado en `ferraria-agenda.ruta`, al lado del
   programa, y el conector lo mira primero: la app de Claude puede ver otra carpeta Documentos.
 - **Solo en esta PC:** Ferraria arma todo esto y toma Win+Alt+H solo si existe ese archivo. En la PC

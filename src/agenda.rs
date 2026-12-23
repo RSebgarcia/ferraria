@@ -161,6 +161,9 @@ pub struct Jira {
     pub url: String,
     /// La categoria del estado en Jira: "new", "indeterminate" o "done"
     pub categoria: String,
+    /// Se tildo o destildo aca y a Jira no se le dijo (CAE-174). Se manda solo si asi se eligio
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub por_decir: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -719,6 +722,9 @@ impl Agenda {
         }
         t.hecha = hecha;
         t.hecha_el = hecha.then(|| hoy.to_string());
+        if let Some(j) = &mut t.jira {
+            j.por_decir = true;
+        }
         if !hecha {
             return Ok(None);
         }

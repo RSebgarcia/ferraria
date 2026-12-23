@@ -1,6 +1,6 @@
 //! Las historias de Jira en la agenda (CAE-90), como en la "Mesa de trabajo": trae las nuevas y marca "en curso" y
-//! "hecha" cuando cambian alla. Solo lee: en Jira no cambia nada, y los titulos de la agenda no se tocan (se pueden
-//! reescribir a mano).
+//! "hecha" cuando cambian alla. Los titulos de la agenda no se tocan (se pueden reescribir a mano). En Jira no cambia
+//! nada, salvo que en ese sitio se elija terminar alla lo que se tilda aca (CAE-174).
 //!
 //! - Que sitios y que proyectos, en ferraria-agenda-jira.json, al lado de la agenda. Se eligen en la agenda (CAE-164);
 //!   el archivo escrito a mano de antes, con un solo sitio y su busqueda, sigue valiendo.
@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Donde se crea la clave.
 pub const PAGINA: &str = "https://id.atlassian.com/manage-profile/security/api-tokens";
@@ -40,6 +41,8 @@ struct Pedido {
     proyectos: Vec<DeJira>,
     /// Solo las asignadas a la persona
     solo_mias: bool,
+    /// Lo que se tilda en la agenda se termina en Jira
+    terminar: bool,
 }
 
 /// Un proyecto de Jira, y el de la agenda donde van sus historias.
@@ -75,6 +78,15 @@ impl Pedido {
         };
         let claves = claves.join(", ");
         format!("project in ({claves}) AND updated >= -{DIAS}d{mias} ORDER BY updated DESC")
+    }
+
+    fn direccion(&self, clave: &str) -> String {
+        format!("https://{}/browse/{clave}", self.sitio)
+    }
+
+    /// Dos sitios pueden tener la misma clave. Las que se pasaron de la Mesa no traen la direccion.
+    fn es_suya(&self, j: &agenda::Jira) -> bool {
+        j.url.is_empty() || j.url.starts_with(&format!("https://{}/", self.sitio))
     }
 
     /// El proyecto de la agenda donde va esa historia.
@@ -164,6 +176,8 @@ pub struct Conexion {
     pub conectada: bool,
     /// Con la busqueda escrita a mano: no se eligen proyectos
     pub a_mano: bool,
+    /// Lo que se tilda en la agenda se termina alla
+    pub terminar: bool,
 }
 
 /// Un proyecto de Jira para elegir.
@@ -180,7 +194,13 @@ pub struct Opciones {
     pub sitio: String,
     pub proyectos: Vec<Elegible>,
     pub solo_mias: bool,
+    pub terminar: bool,
 }
+
+/// La busqueda de Jira tarda en enterarse de lo que se le acaba de decir: ese rato no se le cree.
+const SE_ENTERA: Duration = Duration::from_secs(120);
+/// Lo recien dicho: la direccion de la historia, y cuando.
+static RECIEN: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
 
 static ESTADO: Mutex<Option<Estado>> = Mutex::new(None);
 /// La que se acaba de escribir y anda: se guarda recien al elegir los proyectos.
@@ -300,6 +320,7 @@ pub fn conexiones() -> Vec<Conexion> {
                 },
                 conectada: cuenta_de(&v, p).is_some(),
                 a_mano: p.a_mano(),
+                terminar: p.terminar,
             }
         })
         .collect()
@@ -368,6 +389,33 @@ impl Sitio {
         Ok(s)
     }
 
+    /// Pasa una historia a terminada, o la reabre (`en_curso`: si estaba en marcha). La categoria en que quedo.
+    fn mover(&self, clave: &str, hecha: bool, en_curso: bool) -> Result<String, Negada> {
+        let ruta = format!("/rest/api/3/issue/{}/transitions", escapar(clave));
+        let v = self.hablar(&ruta, None)?;
+        let v: Value = serde_json::from_slice(&v).map_err(|_| Negada::Luego)?;
+        let (paso, queda) = que_paso(&v, hecha, en_curso).ok_or(Negada::SinPaso)?;
+        let cuerpo = serde_json::json!({ "transition": { "id": paso } }).to_string();
+        self.hablar(&ruta, Some(&cuerpo))?;
+        Ok(queda)
+    }
+
+    /// Para una historia: un no de Jira es para esa, no para la cuenta.
+    fn hablar(&self, ruta: &str, cuerpo: Option<&str>) -> Result<Vec<u8>, Negada> {
+        let tipo = match cuerpo {
+            Some(_) => "Content-Type: application/json\r\n",
+            None => "",
+        };
+        let encabezados = format!("{}{tipo}", self.encabezados);
+        let r = (self.servidor).pedir(ruta, &encabezados, cuerpo, 1024 * 1024);
+        match r {
+            Some((200 | 204, b)) => Ok(b),
+            // Sin red, muchos pedidos juntos o Jira caido: se prueba en la proxima
+            None | Some((429 | 500.., _)) => Err(Negada::Luego),
+            Some(_) => Err(Negada::No),
+        }
+    }
+
     fn pedir(&self, ruta: &str) -> Result<Value, Fallo> {
         let tope = 8 * 1024 * 1024;
         let r = (self.servidor)
@@ -421,6 +469,45 @@ impl Sitio {
     }
 }
 
+/// Por que no se pudo mover una historia.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Negada {
+    Luego,
+    No,
+    /// Desde donde esta no se llega de una vez
+    SinPaso,
+}
+
+/// El paso para terminar o reabrir una historia, y la categoria en que queda. Si hay varios finales, uno que no sea
+/// descartarla.
+fn que_paso(v: &Value, hecha: bool, en_curso: bool) -> Option<(String, String)> {
+    let pasos: Vec<(&str, String, &str)> = (v["transitions"].as_array()?.iter())
+        .filter_map(|t| {
+            let a = &t["to"];
+            let nombre = a["name"].as_str().unwrap_or_default().to_lowercase();
+            let categoria = a["statusCategory"]["key"].as_str()?;
+            Some((t["id"].as_str()?, nombre, categoria))
+        })
+        .collect();
+    let descartar = |n: &str| {
+        let feos = [
+            "cancel", "descart", "rechaz", "reject", "won", "duplic", "abandon", "declin", "no se",
+        ];
+        feos.iter().any(|f| n.contains(f))
+    };
+    let orden = match (hecha, en_curso) {
+        (true, _) => ["done", "done"],
+        (_, true) => ["indeterminate", "new"],
+        _ => ["new", "indeterminate"],
+    };
+    let paso = orden.iter().find_map(|c| {
+        pasos
+            .iter()
+            .find(|p| p.2 == *c && !(hecha && descartar(&p.1)))
+    })?;
+    Some((paso.0.into(), paso.2.into()))
+}
+
 /// La clave de un proyecto va en la busqueda: solo letras, numeros y guion bajo, como las hace Jira.
 fn entender_proyectos(v: &Value) -> Vec<(String, String)> {
     (v["values"].as_array().into_iter().flatten())
@@ -442,11 +529,7 @@ fn reflejar(a: &mut Agenda, v: &[Historia], p: &Pedido, hoy: &str) -> (usize, us
     let (mut cambios, mut a_la_vista) = (0, 0);
     for h in v {
         let (hecha, en_curso) = (h.categoria == "done", h.categoria == "indeterminate");
-        // Dos sitios pueden tener la misma clave. Las que se pasaron de la Mesa no traen la direccion
-        let sitio = format!("https://{}/", p.sitio);
-        let es = |j: &agenda::Jira| {
-            j.clave == h.clave && (j.url.is_empty() || j.url.starts_with(&sitio))
-        };
+        let es = |j: &agenda::Jira| j.clave == h.clave && p.es_suya(j);
         let esta = (a.tareas.iter_mut()).find(|t| t.jira.as_ref().is_some_and(es));
         if let Some(t) = esta {
             let j = t.jira.get_or_insert_default();
@@ -485,8 +568,9 @@ fn reflejar(a: &mut Agenda, v: &[Historia], p: &Pedido, hoy: &str) -> (usize, us
                 en_curso,
                 jira: Some(agenda::Jira {
                     clave: h.clave.clone(),
-                    url: format!("https://{}/browse/{}", p.sitio, h.clave),
+                    url: p.direccion(&h.clave),
                     categoria: h.categoria.clone(),
+                    por_decir: false,
                 }),
                 ..Tarea::default()
             });
@@ -497,10 +581,111 @@ fn reflejar(a: &mut Agenda, v: &[Historia], p: &Pedido, hoy: &str) -> (usize, us
     (cambios, a_la_vista)
 }
 
-/// Trae y anota. Devuelve en cuantas se nota.
-fn poner_al_dia(p: &Pedido, c: &Cuenta, ruta: &Path, hoy: &str) -> Result<usize, String> {
-    let v = (Sitio::nuevo(&p.sitio, c).and_then(|s| s.historias(&p.busqueda())))
-        .map_err(Fallo::decir)?;
+/// Lo que se tildo o destildo aca y a ese sitio todavia no se le dijo.
+struct PorDecir {
+    id: String,
+    clave: String,
+    hecha: bool,
+    en_curso: bool,
+    /// En Jira ya esta asi: no hay nada que mandar
+    igual: bool,
+}
+
+fn por_decir(a: &Agenda, p: &Pedido) -> Vec<PorDecir> {
+    if !p.terminar {
+        return Vec::new();
+    }
+    (a.tareas.iter())
+        .filter_map(|t| {
+            let j = (t.jira.as_ref()).filter(|j| j.por_decir && p.es_suya(j))?;
+            Some(PorDecir {
+                id: t.id.clone(),
+                clave: j.clave.clone(),
+                hecha: t.hecha,
+                en_curso: t.en_curso,
+                igual: t.hecha == (j.categoria == "done"),
+            })
+        })
+        .collect()
+}
+
+/// Si en la agenda hay algo para decirle a Jira.
+pub fn hay_por_decir(ruta: &Path) -> bool {
+    let v = pedidos();
+    v.iter().any(|p| p.terminar)
+        && agenda::leer(ruta).is_ok_and(|a| v.iter().any(|p| !por_decir(&a, p).is_empty()))
+}
+
+/// Le dice a Jira lo que se tildo aca. Devuelve lo que no acepto: eso queda tildado en la agenda y no se insiste.
+fn decirle(s: &Sitio, p: &Pedido, ruta: &Path) -> Result<Vec<String>, String> {
+    let (mut mandadas, mut negadas) = (Vec::new(), Vec::new());
+    for t in por_decir(&agenda::leer(ruta)?, p) {
+        let queda = match t.igual {
+            true => Ok(None),
+            false => s.mover(&t.clave, t.hecha, t.en_curso).map(Some),
+        };
+        match queda {
+            Err(Negada::Luego) => continue,
+            Err(n) => {
+                negadas.push(match n {
+                    Negada::SinPaso => frase("{}: it has no direct step for that", &[&t.clave]),
+                    _ => frase("{}: Jira didn't accept it", &[&t.clave]),
+                });
+                mandadas.push((t, None));
+            }
+            Ok(q) => {
+                if q.is_some() {
+                    let mut r = RECIEN.lock().unwrap_or_else(PoisonError::into_inner);
+                    r.push((p.direccion(&t.clave), Instant::now()));
+                }
+                mandadas.push((t, q));
+            }
+        }
+    }
+    if !mandadas.is_empty() {
+        agenda::cambiar(ruta, |a| {
+            for (t, queda) in &mandadas {
+                dicha(a, t, queda.as_deref());
+            }
+            Ok(())
+        })?;
+    }
+    Ok(negadas)
+}
+
+/// Anota que ya se dijo, y como quedo alla. Si mientras tanto se volvio a tocar, falta decir eso.
+fn dicha(a: &mut Agenda, dicho: &PorDecir, queda: Option<&str>) {
+    let Some(t) = a.tareas.iter_mut().find(|t| t.id == dicho.id) else {
+        return;
+    };
+    let hecha = t.hecha;
+    if let Some(j) = &mut t.jira {
+        j.por_decir = hecha != dicho.hecha;
+        if let Some(q) = queda {
+            j.categoria = q.into();
+        }
+    }
+}
+
+/// Dice, trae y anota. Devuelve en cuantas se nota; lo que Jira no acepto va a `negadas`.
+fn poner_al_dia(
+    p: &Pedido,
+    c: &Cuenta,
+    ruta: &Path,
+    hoy: &str,
+    negadas: &mut Vec<String>,
+) -> Result<usize, String> {
+    let s = Sitio::nuevo(&p.sitio, c).map_err(Fallo::decir)?;
+    negadas.extend(decirle(&s, p, ruta)?);
+    let mut v = s.historias(&p.busqueda()).map_err(Fallo::decir)?;
+    {
+        let mut r = RECIEN.lock().unwrap_or_else(PoisonError::into_inner);
+        r.retain(|x| x.1.elapsed() < SE_ENTERA);
+        v.retain(|h| {
+            let d = p.direccion(&h.clave);
+            !r.iter().any(|x| x.0 == d)
+        });
+    }
     // Primero en una copia: si no cambio nada, el archivo no se toca
     if reflejar(&mut agenda::leer(ruta)?, &v, p, hoy).0 == 0 {
         return Ok(0);
@@ -545,6 +730,7 @@ fn probar(c: Cuenta) -> Result<Option<Opciones>, String> {
         sitio: c.sitio.clone(),
         proyectos,
         solo_mias: antes.solo_mias,
+        terminar: antes.terminar,
     };
     *POR_GUARDAR.lock().unwrap_or_else(PoisonError::into_inner) = Some(c);
     Ok(Some(o))
@@ -583,26 +769,36 @@ pub fn elegir(
 
 /// Guarda lo elegido en el sitio que se acaba de probar. Cada proyecto de Jira va a uno de la agenda con su nombre, que
 /// se crea si no esta.
-pub fn guardar(elegidos: &[(String, String)], solo_mias: bool, hoy: &str) -> Result<(), String> {
+pub fn guardar(
+    elegidos: &[(String, String)],
+    solo_mias: bool,
+    terminar: bool,
+    hoy: &str,
+) -> Result<(), String> {
     let c = (POR_GUARDAR.lock().unwrap_or_else(PoisonError::into_inner)).clone();
     let (Some(c), Some(carpeta)) = (c, agenda::carpeta_personal()) else {
         return Err(tr("Couldn't read the saved token: paste it again.").into());
     };
     let antes = pedidos().into_iter().find(|p| p.sitio == c.sitio);
-    let antes = antes.unwrap_or_default().proyectos;
+    let antes = antes.unwrap_or_default();
+    let nuevo = Pedido {
+        sitio: c.sitio.clone(),
+        solo_mias,
+        terminar,
+        ..Pedido::default()
+    };
     let proyectos = agenda::cambiar(&agenda::ruta(&carpeta), |a| {
-        en_la_agenda(a, elegidos, &antes, hoy)
+        // Lo tildado antes de elegirlo no se manda
+        if !antes.terminar {
+            olvidar_lo_tildado(a, &nuevo);
+        }
+        en_la_agenda(a, elegidos, &antes.proyectos, hoy)
     })?;
     if !guardar_cuenta(&c) {
         return Err(tr("Jira answered, but the token could not be saved.").into());
     }
     cambiar_pedidos(|v| {
-        let nuevo = Pedido {
-            sitio: c.sitio.clone(),
-            proyectos,
-            solo_mias,
-            ..Pedido::default()
-        };
+        let nuevo = Pedido { proyectos, ..nuevo };
         match v.iter_mut().find(|p| p.sitio == c.sitio) {
             Some(p) => *p = nuevo,
             None => v.push(nuevo),
@@ -610,6 +806,14 @@ pub fn guardar(elegidos: &[(String, String)], solo_mias: bool, hoy: &str) -> Res
     })?;
     soltar();
     Ok(())
+}
+
+fn olvidar_lo_tildado(a: &mut Agenda, p: &Pedido) {
+    for j in a.tareas.iter_mut().filter_map(|t| t.jira.as_mut()) {
+        if p.es_suya(j) {
+            j.por_decir = false;
+        }
+    }
 }
 
 /// Se cerro sin elegir: la clave escrita no queda en la memoria.
@@ -655,18 +859,19 @@ fn empezar() {
     });
 }
 
-/// En un hilo aparte: trae lo que cambio en todos los sitios. Al terminar llama a `listo` con lo que hay para decir (si
-/// algo cambio) o el error. Uno que falla no frena a los demas.
+/// En un hilo aparte: dice lo que se tildo y trae lo que cambio en todos los sitios. Al terminar llama a `listo` con lo
+/// que hay para decir (si algo cambio) o el error, y lo que Jira no acepto. Un sitio que falla no frena a los demas.
 pub fn actualizar(
     hoy: String,
     hora: String,
-    listo: impl FnOnce(Result<Option<String>, String>) + Send + 'static,
+    listo: impl FnOnce(Result<Option<String>, String>, Vec<String>) + Send + 'static,
 ) {
     if estado().ocupada || !conexiones().iter().any(|c| c.conectada) {
         return;
     }
     empezar();
     std::thread::spawn(move || {
+        let mut negadas = Vec::new();
         let r = (|| {
             let ruta = agenda::carpeta_personal().ok_or(tr("The agenda was not found."))?;
             let (cuentas, pedidos) = (cuentas(), pedidos());
@@ -675,7 +880,7 @@ pub fn actualizar(
                 let Some(c) = cuenta_de(&cuentas, p) else {
                     continue;
                 };
-                match poner_al_dia(p, c, &agenda::ruta(&ruta), &hoy) {
+                match poner_al_dia(p, c, &agenda::ruta(&ruta), &hoy, &mut negadas) {
                     Ok(x) => n += x,
                     // Con uno solo no hace falta decir cual
                     Err(e) if pedidos.len() == 1 => fallas.push(e),
@@ -695,7 +900,7 @@ pub fn actualizar(
                 Err(m) => m.clone(),
             };
         });
-        listo(r.map(|n| (n > 0).then(|| cuantas(n))));
+        listo(r.map(|n| (n > 0).then(|| cuantas(n))), negadas);
     });
 }
 
@@ -841,6 +1046,67 @@ mod tests {
         assert!(a.tareas[0].id != a.tareas[1].id && a.tareas[0].proyecto == v[1].proyecto);
         reflejar(&mut a, &[una("OB-1", "done")], &p("dos.atlassian.net"), HOY);
         assert!(!a.tareas[0].hecha && a.tareas[1].hecha);
+    }
+
+    #[test]
+    fn elige_el_paso() {
+        let paso = |id: &str, a: &str, categoria: &str| {
+            serde_json::json!({ "id": id, "name": "x",
+                "to": { "name": a, "statusCategory": { "key": categoria } } })
+        };
+        let v = serde_json::json!({ "transitions": [
+            paso("1", "To Do", "new"),
+            paso("2", "In Progress", "indeterminate"),
+            paso("3", "Cancelada", "done"),
+            paso("4", "Listo", "done"),
+        ] });
+        let es = |id: &str, c: &str| Some((id.to_string(), c.to_string()));
+        assert_eq!(que_paso(&v, true, false), es("4", "done"));
+        assert_eq!(que_paso(&v, false, false), es("1", "new"));
+        assert_eq!(que_paso(&v, false, true), es("2", "indeterminate"));
+        // Descartarla no es terminarla; y para reabrir vale el que haya
+        let v = serde_json::json!({ "transitions": [
+            paso("2", "In Progress", "indeterminate"), paso("3", "Won't do", "done") ] });
+        assert_eq!(que_paso(&v, true, false), None);
+        assert_eq!(que_paso(&v, false, false), es("2", "indeterminate"));
+        assert_eq!(que_paso(&serde_json::json!({}), true, false), None);
+    }
+
+    #[test]
+    fn dice_solo_lo_que_se_tildo_despues() {
+        let (mut a, mut p) = (Agenda::default(), pedido_de_prueba());
+        reflejar(&mut a, &[una("ABC-1", "new"), una("ABC-2", "new")], &p, HOY);
+        a.tildar("jira-ABC-1", true, HOY).unwrap();
+        // Apagado no se manda nada, y al prenderlo no van las de antes
+        assert!(por_decir(&a, &p).is_empty());
+        p.terminar = true;
+        olvidar_lo_tildado(&mut a, &p);
+        assert!(por_decir(&a, &p).is_empty());
+        a.tildar("jira-ABC-2", true, HOY).unwrap();
+        let v = por_decir(&a, &p);
+        assert_eq!(
+            (v.len(), v[0].clave.as_str(), v[0].igual),
+            (1, "ABC-2", false)
+        );
+        // De otro sitio no es
+        let otro = Pedido {
+            sitio: "otro.atlassian.net".into(),
+            ..p.clone()
+        };
+        assert!(por_decir(&a, &otro).is_empty());
+        // Se arrepintio antes de que saliera: Jira ya esta asi
+        a.tildar("jira-ABC-2", false, HOY).unwrap();
+        assert!(por_decir(&a, &p)[0].igual);
+        a.tildar("jira-ABC-2", true, HOY).unwrap();
+        dicha(&mut a, &v[0], Some("done"));
+        assert!(por_decir(&a, &p).is_empty());
+        // Lo que Jira dice despues no cambia nada
+        assert_eq!(reflejar(&mut a, &[una("ABC-2", "done")], &p, HOY), (0, 0));
+        // Se destildo mientras se mandaba: falta decir eso
+        a.tildar("jira-ABC-2", false, HOY).unwrap();
+        dicha(&mut a, &v[0], Some("done"));
+        let v = por_decir(&a, &p);
+        assert!(v.len() == 1 && !v[0].hecha && !v[0].igual);
     }
 
     #[test]

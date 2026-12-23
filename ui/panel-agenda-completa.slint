@@ -485,6 +485,9 @@ component EditorJira inherits Rectangle {
     in property <[SitioJira]> sitios;
     in property <[ProyectoJira]> proyectos;
     in-out property <bool> solo-mias;
+    in-out property <bool> terminar;
+    // En algun sitio se termina lo que se tilda aca
+    in property <bool> escribe;
     in property <bool> ocupada;
     in-out property <string> mensaje;
     in-out property <bool> error;
@@ -526,7 +529,7 @@ component EditorJira inherits Rectangle {
             color: TintaMini.texto;
         }
         Text {
-            text: root.vista == 2 ? @tr("The stories of each project go to an agenda project with the same name.") : root.vista == 1 ? @tr("Create a token in your Atlassian account (pick the regular Create API token) and paste it here. It is stored only on this PC, encrypted.") : @tr("Stories update by themselves every half hour while Ferraria is open. Nothing changes in Jira.");
+            text: root.vista == 2 ? @tr("The stories of each project go to an agenda project with the same name.") : root.vista == 1 ? @tr("Create a token in your Atlassian account (pick the regular Create API token) and paste it here. It is stored only on this PC, encrypted.") : root.escribe ? @tr("Stories update by themselves every 5 minutes while Ferraria is open.") : @tr("Stories update by themselves every 5 minutes while Ferraria is open. Nothing changes in Jira.");
             font-size: 13px;
             color: TintaMini.texto-suave;
             wrap: word-wrap;
@@ -655,6 +658,11 @@ component EditorJira inherits Rectangle {
                 puesto: root.solo-mias;
                 clic => { root.solo-mias = !root.solo-mias; }
             }
+            Tilde {
+                texto: @tr("Finish in Jira what I tick off here");
+                puesto: root.terminar;
+                clic => { root.terminar = !root.terminar; }
+            }
         }
 
         if root.mensaje != "": Text {
@@ -752,6 +760,8 @@ export component PanelAgendaCompleta inherits Window {
     in-out property <bool> jira-abierta;
     in-out property <int> jira-vista;
     in-out property <bool> jira-solo-mias;
+    in-out property <bool> jira-terminar;
+    in property <bool> jira-escribe;
     in property <bool> jira-conectada;
     in property <bool> jira-ocupada;
     in-out property <string> jira-mensaje;
@@ -1410,6 +1420,8 @@ export component PanelAgendaCompleta inherits Window {
                 sitios: root.jira-sitios;
                 proyectos: root.jira-proyectos;
                 solo-mias <=> root.jira-solo-mias;
+                terminar <=> root.jira-terminar;
+                escribe: root.jira-escribe;
                 ocupada: root.jira-ocupada;
                 mensaje <=> root.jira-mensaje;
                 error <=> root.jira-error;
