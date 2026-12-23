@@ -2160,6 +2160,24 @@ fn de_google() -> SeccionAjuste {
             ("\u{e5cd}", "Disconnect"),
         ));
     }
+    // Las de los mails, sin tener que elegirlas de nuevo. El permiso es otro: Google lo pide igual
+    if !calendario::entrando() {
+        let ya = calendario::cuentas();
+        let faltan = ui_mails::cuentas().into_iter();
+        filas.extend(
+            faltan
+                .filter(|m| !ya.iter().any(|c| c.correo.eq_ignore_ascii_case(&m.id)))
+                .map(|m| {
+                    boton(
+                        &format!("calendario_entrar:{}", m.id),
+                        "\u{e878}",
+                        &m.id,
+                        "You already use it for mail. Google asks you once for the calendar",
+                        ("\u{e145}", "Connect"),
+                    )
+                }),
+        );
+    }
     let t = if filas.is_empty() {
         "Connect Google Calendar"
     } else {

@@ -3700,6 +3700,9 @@ msgstr "Ayer {}"
 msgid "You"
 msgstr "Vos"
 
+msgid "You already use it for mail. Google asks you once for the calendar"
+msgstr "Ya la usás para los mails. Google te pide una vez el permiso del calendario"
+
 msgid "You are free to talk. Click to be in a meeting"
 msgstr "Podés hablar. Hacé clic para quedar en reunión"
 

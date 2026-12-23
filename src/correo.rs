@@ -270,7 +270,11 @@ impl Correo {
             escapar(&vuelta),
             escapar(self.permiso),
             base64(&huella(secreto.as_bytes()).ok_or(Fallo::Otro(0))?),
-            escapar("consent select_account"),
+            escapar(match self.permiso {
+                // Con una de los mails ya se sabe cual es: va directo a pedir el permiso
+                CALENDARIO if !sugerida.is_empty() => "consent",
+                _ => "consent select_account",
+            }),
         );
         if !sugerida.is_empty() {
             pagina += &format!("&login_hint={}", escapar(sugerida));
