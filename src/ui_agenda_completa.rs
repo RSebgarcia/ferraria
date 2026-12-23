@@ -11,7 +11,7 @@ use crate::monitores::{self, Monitor};
 use crate::ui_agenda::{self, arriba, cambios_de, color, fila, hoy, para_escribir, REPETIR};
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_inicio::{mes_y_anio, otro_mes, primero_del_mes};
-use crate::{jira, sistema, ui_reloj};
+use crate::{calendario, jira, sistema, ui_reloj};
 use crate::{ChipAgenda, CosaDia, DiaAgenda, FilaAgenda, PanelAgendaCompleta, ProyectoAgenda};
 use crate::{ProyectoJira, SitioJira};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -180,6 +180,13 @@ pub fn abrir(i: usize) {
         return;
     };
     c.abrir(c.mons.get(i).copied().unwrap_or(c.mons[0]));
+}
+
+/// Cambio lo de Google (CAE-140).
+pub fn repintar() {
+    if let Some(c) = LA_COMPLETA.with_borrow(|c| c.clone()) {
+        c.pintar();
+    }
 }
 
 /// La abre en el monitor del mouse.
@@ -384,7 +391,10 @@ impl Completa {
             p.set_nueva_proyecto("".into());
         }
         p.set_chips(ModelRc::new(VecModel::from(chips)));
-        p.set_viene(ModelRc::new(VecModel::from(lo_que_viene(&a, &hoy))));
+        p.set_viene(ModelRc::new(VecModel::from(lo_que_viene(
+            &calendario::con_eventos(&a, &hoy),
+            &hoy,
+        ))));
         let abiertos = self.abiertos.borrow();
         let proyectos: Vec<_> = (tablero.iter())
             .map(|x| tarjeta(&a, x, &hoy, abiertos.contains(&x.id)))
@@ -397,9 +407,10 @@ impl Completa {
         let aparte: Vec<_> = aparte.iter().map(|x| tarjeta(&a, x, &hoy, false)).collect();
         p.set_aparte(ModelRc::new(VecModel::from(aparte)));
         // El calendario
+        let con = calendario::con_eventos(&a, "");
         let mes = self.mes.borrow().clone();
         p.set_mes(mes_y_anio(&mes).into());
-        p.set_dias(ModelRc::new(VecModel::from(mes_grande(&a, &mes, &hoy))));
+        p.set_dias(ModelRc::new(VecModel::from(mes_grande(&con, &mes, &hoy))));
         let elegido = p.get_dia_elegido().to_string();
         p.set_dia_titulo(
             if elegido == hoy {
@@ -409,9 +420,9 @@ impl Completa {
             }
             .into(),
         );
-        let del_dia: Vec<_> = (a.calendario(&elegido, &elegido).iter())
+        let del_dia: Vec<_> = (con.calendario(&elegido, &elegido).iter())
             .map(|(_, t, vuelve)| {
-                let mut f = fila(&a, t, 1, &hoy);
+                let mut f = fila(&con, t, 1, &hoy);
                 if *vuelve {
                     f.fecha = tr("comes back that day").into();
                     f.tono = 0;
@@ -474,6 +485,9 @@ impl Completa {
     }
 
     fn editar(&self, id: &str) {
+        if calendario::abrir(id) {
+            return;
+        }
         let a = self.agenda.borrow();
         let Ok(t) = a.tarea(id) else { return };
         let p = &self.panel;
@@ -612,6 +626,7 @@ impl Completa {
     }
 
     fn abrir(self: &Rc<Self>, m: Monitor) {
+        calendario::mirar();
         let (p, med, k) = (&self.panel, &self.med, m.escala);
         let ancho = m.ancho as f32 / k - med.izquierda() - med.derecha();
         let alto = m.alto as f32 / k - med.arriba() - med.pie();
@@ -873,6 +888,7 @@ mod tests {
     #[ignore]
     fn dibuja_la_agenda_completa() {
         crate::pruebas::motor_de_dibujo();
+        calendario::de_prueba(&hoy());
         let ruta = agenda::carpeta_personal()
             .map(|c| agenda::ruta(&c))
             .filter(|r| r.is_file())

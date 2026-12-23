@@ -20,10 +20,10 @@ use crate::ui_notas::Pareja;
 use crate::videos::Musica;
 use crate::widgets::{self, Forma, Widget, DEL_TABLERO, UTILES};
 use crate::{
-    actualizar, avisos, campanita, clima, estado, extras, fondos, inactividad, inicio, lanzador,
-    tema, ui_agenda, ui_agenda_completa, ui_bandeja, ui_inactividad, ui_inicio, ui_mails, ui_notas,
-    ui_osd, ui_pendientes, ui_reloj, ui_sesion, ui_tablero, ui_utilidades, ventanas, Barra,
-    FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
+    actualizar, avisos, calendario, campanita, clima, estado, extras, fondos, inactividad, inicio,
+    lanzador, tema, ui_agenda, ui_agenda_completa, ui_bandeja, ui_inactividad, ui_inicio, ui_mails,
+    ui_notas, ui_osd, ui_pendientes, ui_reloj, ui_sesion, ui_tablero, ui_utilidades, ventanas,
+    Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -1896,6 +1896,13 @@ impl Ventana {
                 self.cerrar();
                 ui_agenda_completa::abrir_aca();
             }
+            "calendario_cancelar" => calendario::cancelar(),
+            q if q.starts_with("calendario_entrar:") => {
+                calendario::entrar(q.split_once(':').map_or("", |p| p.1));
+            }
+            q if q.starts_with("calendario_soltar:") => {
+                calendario::soltar(q.split_once(':').map_or("", |p| p.1));
+            }
             "agenda_carpeta" => {
                 if let Some(c) = agenda::carpeta_personal() {
                     sistema::abrir(&c.to_string_lossy());
@@ -2130,6 +2137,48 @@ fn falta_la_agenda() -> bool {
     va != ui_agenda::prendida() || (va && a.inicio != ui_inicio::puesto())
 }
 
+/// Las cuentas de Google Calendar (CAE-140).
+fn de_google() -> SeccionAjuste {
+    let mut filas = Vec::new();
+    for c in calendario::cuentas() {
+        if c.afuera {
+            filas.push(boton(
+                &format!("calendario_entrar:{}", c.correo),
+                "\u{e000}",
+                &c.correo,
+                "Google asks you to sign in again",
+                ("\u{e898}", "Sign in"),
+            ));
+        }
+        filas.push(boton(
+            &format!("calendario_soltar:{}", c.correo),
+            "\u{e878}",
+            &c.correo,
+            "The calendars you have ticked in Google",
+            ("\u{e5cd}", "Disconnect"),
+        ));
+    }
+    let t = if filas.is_empty() {
+        "Connect Google Calendar"
+    } else {
+        "Add account"
+    };
+    filas.push(if calendario::entrando() {
+        let b = ("\u{e5cd}", "Cancel");
+        boton(
+            "calendario_cancelar",
+            "\u{e145}",
+            t,
+            "Finish in the browser",
+            b,
+        )
+    } else {
+        let d = "Your events in the agenda, only to look at. You sign in on Google's page";
+        boton("calendario_entrar:", "\u{e145}", t, d, ("\u{e145}", "Add"))
+    });
+    seccion("Google Calendar", filas)
+}
+
 /// La pagina de la agenda (CAE-162).
 fn agenda() -> Vec<SeccionAjuste> {
     if !ui_agenda::hay_archivo() {
@@ -2249,6 +2298,9 @@ fn agenda() -> Vec<SeccionAjuste> {
         );
     }
     v.push(seccion("What it shows", muestra));
+    if ui_agenda::prendida() && calendario::hay() {
+        v.push(de_google());
+    }
     if ui_agenda::prendida() {
         v.push(seccion(
             "How it opens",
@@ -2656,6 +2708,7 @@ mod tests {
         const RUEDITA: f32 = -3000.0;
         let mut dibujos = Vec::new();
         ui_agenda::de_prueba();
+        calendario::de_prueba("2026-12-21");
         let cuentas = ui_mails::de_prueba();
         ajustes::cambiar_mails(|o| {
             let c = o.de(&cuentas[0]);

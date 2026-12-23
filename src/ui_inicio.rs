@@ -8,13 +8,13 @@
 //! express y Claude) y cada minuto si cambio el dia.
 
 use crate::agenda::{self, Agenda};
-use crate::ajustes;
 use crate::config::Medidas;
 use crate::idioma::{frase, mayuscula, tr, DIAS, MESES};
 use crate::monitores::{self, Monitor};
 use crate::ui_agenda::{self, arriba, fila, hoy};
 use crate::ui_avisos::{avisar, Tipo};
 use crate::videos::{self, Lugar, Sitio};
+use crate::{ajustes, calendario};
 use crate::{CabeceraInicio, DiaInicio, NotaInicio, PanelInicio};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -199,8 +199,9 @@ impl Inicio {
 
     fn pintar(&self) {
         let (p, a, hoy) = (&self.panel, self.agenda.borrow(), hoy());
-        let de_hoy: Vec<_> = (a.de_hoy(&hoy).iter())
-            .map(|t| fila(&a, t, 0, &hoy))
+        let con = calendario::con_eventos(&a, &hoy);
+        let de_hoy: Vec<_> = (con.de_hoy(&hoy).iter())
+            .map(|t| fila(&con, t, 0, &hoy))
             .collect();
         let vencidas = de_hoy.iter().filter(|f| f.tono == 2).count();
         p.set_hoy_detalle(
@@ -222,6 +223,7 @@ impl Inicio {
         c.set_con_entreno(ajustes::agenda().entreno);
         c.set_entreno_detalle(frase("{} of 3 this week", &[&hechos]).into());
         // El mes y el dia elegido
+        let con = calendario::con_eventos(&a, "");
         let mes = self.mes.borrow().clone();
         p.set_mes(mes_y_anio(&mes).into());
         let letra = |d: &str| {
@@ -234,7 +236,7 @@ impl Inicio {
         };
         let letras: Vec<slint::SharedString> = DIAS.iter().map(|d| letra(d).into()).collect();
         p.set_iniciales(ModelRc::new(VecModel::from(letras)));
-        p.set_dias(ModelRc::new(VecModel::from(casillas(&a, &mes, &hoy))));
+        p.set_dias(ModelRc::new(VecModel::from(casillas(&con, &mes, &hoy))));
         let elegido = p.get_dia_elegido().to_string();
         let semana = tr(DIAS[agenda::de_la_semana(&elegido).clamp(0, 6) as usize]).to_uppercase();
         let numero = elegido
@@ -249,9 +251,9 @@ impl Inicio {
             }
             .into(),
         );
-        let del_dia: Vec<_> = (a.calendario(&elegido, &elegido).iter())
+        let del_dia: Vec<_> = (con.calendario(&elegido, &elegido).iter())
             .map(|(_, t, prevista)| {
-                let mut f = fila(&a, t, 0, &hoy);
+                let mut f = fila(&con, t, 0, &hoy);
                 // Lo hecho en gris; lo que vuelve ese dia, con su hora si tiene
                 f.tono = if t.hecha { 2 } else { 0 };
                 f.fecha = if *prevista {
@@ -368,7 +370,11 @@ pub fn armar(
     let yo = s.clone();
     p.on_borrar(move |id| yo.cambiar(|a, _| a.borrar_tarea(&id).map(|_| ())));
     let yo = s.clone();
-    p.on_editar(move |id| ui_agenda::editar_en(yo.monitor, &id));
+    p.on_editar(move |id| {
+        if !calendario::abrir(&id) {
+            ui_agenda::editar_en(yo.monitor, &id);
+        }
+    });
     let c = &s.cabecera;
     let yo = s.clone();
     c.on_entrenar(move |i| {

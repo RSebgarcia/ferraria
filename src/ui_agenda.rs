@@ -12,7 +12,7 @@ use crate::config::{Config, Medidas};
 use crate::idioma::{frase, mayuscula, tr, DIAS, MESES};
 use crate::monitores::{self, Monitor};
 use crate::ui_avisos::{avisar, Tipo};
-use crate::{ajustes, dicho, lugares};
+use crate::{ajustes, calendario, dicho, lugares};
 use crate::{ChipAgenda, FilaAgenda, PanelAgenda};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -198,6 +198,13 @@ thread_local! {
     static LA_AGENDA: RefCell<Option<Rc<Panel>>> = const { RefCell::new(None) };
 }
 
+/// Cambio lo de Google (CAE-140).
+pub fn repintar() {
+    if let Some(a) = LA_AGENDA.with_borrow(|a| a.clone()) {
+        a.pintar();
+    }
+}
+
 /// La abre en el monitor del mouse, o la cierra si estaba abierta.
 pub fn alternar() {
     let Some(a) = LA_AGENDA.with_borrow(|a| a.clone()) else {
@@ -356,6 +363,7 @@ pub(crate) fn fila(a: &Agenda, t: &Tarea, seccion: i32, hoy: &str) -> FilaAgenda
         tono,
         detalle: detalle.join(" · ").into(),
         en_curso: t.en_curso,
+        mira: calendario::es(&t.id),
     }
 }
 
@@ -450,6 +458,7 @@ impl Panel {
             p.set_proyecto_elegido("".into());
         }
         p.set_proyectos(ModelRc::new(VecModel::from(chips)));
+        let a = calendario::con_eventos(&a, &hoy);
         p.set_filas(ModelRc::new(VecModel::from(filas(
             &a,
             &hoy,
@@ -486,6 +495,9 @@ impl Panel {
     }
 
     fn editar(&self, id: &str) {
+        if calendario::abrir(id) {
+            return;
+        }
         let a = self.agenda.borrow();
         let Ok(t) = a.tarea(id) else { return };
         let p = &self.panel;
@@ -533,6 +545,7 @@ impl Panel {
     }
 
     fn abrir(self: &Rc<Self>, m: Monitor, con_mouse: bool) {
+        calendario::mirar();
         // Sale de donde se eligio en los ajustes (Positions), como los demas paneles
         let (p, med, s) = (
             &self.panel,

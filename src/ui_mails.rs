@@ -2439,7 +2439,7 @@ fn casilla(correo: String, maneja: bool) -> Casilla {
 }
 
 /// De ms desde 1970 a la fecha y la hora de aca.
-fn en_hora_de_aca(ms: i64) -> SYSTEMTIME {
+pub(crate) fn en_hora_de_aca(ms: i64) -> SYSTEMTIME {
     let t = (ms * 10_000 + 116_444_736_000_000_000).max(0) as u64;
     let f = FILETIME {
         dwLowDateTime: t as u32,

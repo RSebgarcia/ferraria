@@ -24,6 +24,8 @@ use std::time::{Duration, Instant};
 use windows_sys::core::w;
 
 const PERMISO: &str = "https://www.googleapis.com/auth/gmail.modify";
+/// Lo que se le pide a quien conecta el calendario (CAE-140): verlo y nada mas.
+const CALENDARIO: &str = "https://www.googleapis.com/auth/calendar.readonly";
 /// La bandeja sin las promociones ni lo social (CAE-155).
 const PRINCIPAL: &str = "&q=-category%3Apromotions%20-category%3Asocial";
 /// De cuantos sin leer se trae quien los manda.
@@ -170,7 +172,10 @@ pub struct Carta {
     pub archivos: Vec<Archivo>,
 }
 
+/// Las cuentas de Google de esta PC para una cosa: los mails, o el calendario.
 pub struct Correo {
+    /// Lo que se le pide a Google
+    permiso: &'static str,
     registro: Registro,
     ruta: PathBuf,
     cuentas: Mutex<Vec<Guardada>>,
@@ -187,19 +192,31 @@ fn cerrojo<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 impl Correo {
     /// None = esta PC no tiene el registro de Google.
     pub fn abrir(carpeta: &Path) -> Option<Self> {
+        let gmail = Servidor::nuevo(w!("gmail.googleapis.com"))?;
+        Self::con(carpeta, PERMISO, "ferraria-correo.dat", gmail)
+    }
+
+    /// Las del calendario van aparte: entrar o salir de unas no toca a las otras.
+    pub fn del_calendario(carpeta: &Path) -> Option<Self> {
+        let google = Servidor::nuevo(w!("www.googleapis.com"))?;
+        Self::con(carpeta, CALENDARIO, "ferraria-calendario.dat", google)
+    }
+
+    fn con(carpeta: &Path, permiso: &'static str, donde: &str, gmail: Servidor) -> Option<Self> {
         let archivo = std::fs::read(carpeta.join("ferraria-google.json")).ok();
         let registro = Registro::elegir(archivo.as_deref(), DE_FABRICA)?;
-        let ruta = carpeta.join("ferraria-correo.dat");
+        let ruta = carpeta.join(donde);
         let cuentas = std::fs::read(&ruta)
             .ok()
             .and_then(|b| serde_json::from_slice(&destapar(&b)?).ok())
             .unwrap_or_default();
         Some(Self {
+            permiso,
             registro,
             ruta,
             cuentas: Mutex::new(cuentas),
             pases: Mutex::default(),
-            gmail: Servidor::nuevo(w!("gmail.googleapis.com"))?,
+            gmail,
             cancelar: AtomicBool::new(false),
         })
     }
@@ -251,7 +268,7 @@ impl Correo {
             "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={estado}&access_type=offline&prompt={}",
             escapar(&self.registro.id),
             escapar(&vuelta),
-            escapar(PERMISO),
+            escapar(self.permiso),
             base64(&huella(secreto.as_bytes()).ok_or(Fallo::Otro(0))?),
             escapar("consent select_account"),
         );
@@ -266,15 +283,24 @@ impl Correo {
             escapar(&vuelta),
         ))?;
         // En la pagina de Google se puede destildar el permiso y seguir igual
-        if !v["scope"].as_str().unwrap_or_default().contains(PERMISO) {
+        if !v["scope"]
+            .as_str()
+            .unwrap_or_default()
+            .contains(self.permiso)
+        {
             return Err(Fallo::SinPermiso);
         }
         let (Some(pase), Some(permiso)) = (v["access_token"].as_str(), v["refresh_token"].as_str())
         else {
             return Err(Fallo::Otro(0));
         };
-        let quien = self.con_pase(pase, "/gmail/v1/users/me/profile", None)?;
-        let correo = quien["emailAddress"].as_str().ok_or(Fallo::Otro(0))?;
+        let (donde, dato) = match self.permiso {
+            // El calendario principal lleva la direccion de la cuenta
+            CALENDARIO => ("/calendar/v3/users/me/calendarList/primary", "id"),
+            _ => ("/gmail/v1/users/me/profile", "emailAddress"),
+        };
+        let quien = self.con_pase(pase, donde, None)?;
+        let correo = quien[dato].as_str().ok_or(Fallo::Otro(0))?;
         {
             let mut c = cerrojo(&self.cuentas);
             let nueva = Guardada {
@@ -386,6 +412,11 @@ impl Correo {
             429 => Err(Fallo::Apurado),
             c => Err(Fallo::Otro(c)),
         }
+    }
+
+    /// Con la ruta entera, para lo que no es Gmail.
+    pub fn del_servidor(&self, correo: &str, ruta: &str) -> Result<Value, Fallo> {
+        self.insistir(correo, |pase| self.con_pase(pase, ruta, None))
     }
 
     fn pedir(&self, correo: &str, ruta: &str) -> Result<Value, Fallo> {

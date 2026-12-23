@@ -406,6 +406,9 @@ msgstr "Web"
 msgid "Built with"
 msgstr "Hecha con"
 
+msgid "Busy"
+msgstr "Ocupado"
+
 msgid "By hand"
 msgstr "A mano"
 
@@ -669,6 +672,9 @@ msgstr "Conectar"
 
 msgid "Connect Gmail"
 msgstr "Conectar Gmail"
+
+msgid "Connect Google Calendar"
+msgstr "Conectar Google Calendar"
 
 msgid "Connect Jira"
 msgstr "Conectar Jira"
@@ -1233,6 +1239,12 @@ msgstr "Buenas noches"
 
 msgid "Google asks you to sign in again"
 msgstr "Google pide que entres de nuevo"
+
+msgid "Google Calendar was not connected"
+msgstr "No se conectó Google Calendar"
+
+msgid "Google did not give permission to see the calendar"
+msgstr "Google no dio permiso para ver el calendario"
 
 msgid "Google did not give permission. Try again and tick the Gmail box"
 msgstr "Google no dio permiso. Probá otra vez y tildá la casilla de Gmail"
@@ -2131,6 +2143,12 @@ msgstr "Abrir carpeta"
 msgid "Open GlazeWM with Ferraria"
 msgstr "Abrir GlazeWM con Ferraria"
 
+msgid "Open in Google Calendar"
+msgstr "Abrir en Google Calendar"
+
+msgid "Open in Google Calendar: {}"
+msgstr "Abrir en Google Calendar: {}"
+
 msgid "Open it"
 msgstr "Abrirlo"
 
@@ -2944,6 +2962,9 @@ msgstr "La barra a la izquierda y los paneles donde estaban al principio"
 msgid "The bar, the clock, the notifications and this window"
 msgstr "La barra, el reloj, las notificaciones y esta ventana"
 
+msgid "The calendars you have ticked in Google"
+msgstr "Los calendarios que tenés tildados en Google"
+
 msgid "The cards go up to the top"
 msgstr "Las tarjetas llegan hasta arriba"
 
@@ -3729,6 +3750,9 @@ msgstr "Tu agenda, o anotar algo: /agenda llamar al banco mañana 15:00"
 
 msgid "Your Atlassian email"
 msgstr "Tu correo de Atlassian"
+
+msgid "Your events in the agenda, only to look at. You sign in on Google's page"
+msgstr "Tus eventos en la agenda, sólo para mirar. Entrás en la página de Google"
 
 msgid "Your Gmail, right here"
 msgstr "Tu Gmail, acá mismo"

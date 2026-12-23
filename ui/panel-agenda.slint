@@ -20,6 +20,8 @@ export struct FilaAgenda {
     tono: int,
     detalle: string,
     en-curso: bool,
+    // De Google Calendar (CAE-140): se mira, no se tilda ni se cambia
+    mira: bool,
 }
 
 // Un proyecto para elegir; id vacio = sin proyecto
@@ -251,14 +253,24 @@ export component TareaAgenda inherits Rectangle {
     fila := TouchArea {
         mouse-cursor: pointer;
         accessible-role: button;
-        accessible-label: @tr("Edit: {}", f.titulo);
+        accessible-label: f.mira ? @tr("Open in Google Calendar: {}", f.titulo) : @tr("Edit: {}", f.titulo);
         clicked => { root.editar(); }
+    }
+    if f.mira: Simbolo {
+        x: 10px;
+        y: 11px;
+        width: 22px;
+        height: 22px;
+        text: "\u{e878}";
+        font-size: 19px;
+        color: TintaMini.texto-suave;
     }
     Rectangle {
         x: 10px;
         y: 11px;
         width: 22px;
         height: 22px;
+        visible: !f.mira;
         border-radius: 11px;
         border-width: 2px;
         border-color: tick.has-hover || hecha ? TintaMini.primario : TintaMini.contorno;
@@ -269,6 +281,7 @@ export component TareaAgenda inherits Rectangle {
             color: hecha ? TintaMini.sobre-primario : TintaMini.primario;
         }
         tick := Toque {
+            enabled: !f.mira;
             ayuda: hecha ? @tr("Reopen") : @tr("Mark as done");
             mouse-cursor: pointer;
             accessible-role: checkbox;
@@ -355,7 +368,7 @@ export component TareaAgenda inherits Rectangle {
         y: 7px;
         width: 30px;
         height: 30px;
-        visible: encima && !confirmando;
+        visible: encima && !confirmando && !f.mira;
         text: "\u{e3c9}";
         font-size: 17px;
         color: lapiz.has-hover ? TintaMini.primario : TintaMini.texto-suave;
@@ -366,7 +379,7 @@ export component TareaAgenda inherits Rectangle {
         y: 7px;
         width: 30px;
         height: 30px;
-        enabled: !confirmando;
+        enabled: !confirmando && !f.mira;
         mouse-cursor: pointer;
         clicked => { root.editar(); }
     }
@@ -376,12 +389,13 @@ export component TareaAgenda inherits Rectangle {
         width: 30px;
         height: 30px;
         visible: encima && !confirmando;
-        text: "\u{e5cd}";
+        // Lo de Google se abre en su pagina
+        text: f.mira ? "\u{e89e}" : "\u{e5cd}";
         font-size: 17px;
-        color: quitar.has-hover ? TintaMini.error : TintaMini.texto-suave;
+        color: !quitar.has-hover ? TintaMini.texto-suave : f.mira ? TintaMini.primario : TintaMini.error;
     }
     quitar := Toque {
-        ayuda: @tr("Delete");
+        ayuda: f.mira ? @tr("Open in Google Calendar") : @tr("Delete");
         x: parent.width - 36px;
         y: 7px;
         width: 30px;
@@ -389,8 +403,14 @@ export component TareaAgenda inherits Rectangle {
         enabled: !confirmando;
         mouse-cursor: pointer;
         accessible-role: button;
-        accessible-label: @tr("Delete {}", f.titulo);
-        clicked => { root.quiere-borrar(); }
+        accessible-label: f.mira ? @tr("Open in Google Calendar") : @tr("Delete {}", f.titulo);
+        clicked => {
+            if (f.mira) {
+                root.editar();
+            } else {
+                root.quiere-borrar();
+            }
+        }
     }
 }
 

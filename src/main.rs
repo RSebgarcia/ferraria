@@ -18,6 +18,7 @@ mod barra_windows;
 mod bordes;
 mod brillo;
 mod buzon;
+mod calendario;
 mod campanita;
 mod carteles;
 mod clima;
@@ -774,6 +775,9 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     // Su Inicio en el segundo monitor y la agenda entera
     let (widgets, cabecera) = ui_inicio::armar(&mons, &cfg.medidas)?;
     let completa = ui_agenda_completa::armar(&mons, &cfg)?;
+    if ui_agenda::prendida() {
+        calendario::armar();
+    }
     let carteles_agenda = ui_agenda_avisos::armar(&mons, &cfg.medidas)?;
     // Los archivos de los discos, para el lanzador (CAE-81)
     archivos::arrancar();
