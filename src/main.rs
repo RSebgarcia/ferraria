@@ -53,6 +53,7 @@ mod notas_red;
 mod novedades;
 mod pase;
 mod pendientes;
+mod perfiles;
 mod pestanas;
 mod pomodoro;
 mod portapapeles;

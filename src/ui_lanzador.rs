@@ -18,6 +18,7 @@ use crate::lanzador::{self, entender, normal, puntaje, Modo};
 use crate::lugares::Panel;
 use crate::monitores::{self, Monitor};
 use crate::musica::{self, Cancion};
+use crate::perfiles::{self, Perfil};
 use crate::portapapeles::{self, Copiado};
 use crate::recientes;
 use crate::sharex;
@@ -282,12 +283,16 @@ enum Paso {
     Carpeta(String),
     /// Un mail nuevo con ese archivo (CAE-159)
     Mail(String),
+    /// Ese navegador, con ese perfil (CAE-163)
+    Perfil(String, String),
 }
 
 /// Lo que se averigua de una app para mostrarlo al costado.
 struct DeLaApp {
     id: String,
     recientes: Vec<(String, Option<Pixeles>)>,
+    /// De un navegador, en lugar de los recientes (CAE-163)
+    perfiles: Vec<(Perfil, Option<Pixeles>)>,
     programa: Option<String>,
     desinstalar: Option<String>,
 }
@@ -1732,7 +1737,17 @@ impl Lanzador {
         self.ficha.set(numero);
         let lado = (28.0 * self.escala.get()).round() as u32;
         aparte(move || {
-            let recientes = recientes::archivos(&id, RECIENTES)
+            let programa = inicio::programa(&id);
+            let perfiles: Vec<_> = (perfiles::de(&id, programa.as_deref().unwrap_or_default()))
+                .into_iter()
+                .take(RECIENTES)
+                .map(|p| {
+                    let i = p.icono.as_ref().and_then(|i| icono_de(i, lado));
+                    (p, i)
+                })
+                .collect();
+            let cuantos = if perfiles.is_empty() { RECIENTES } else { 0 };
+            let recientes = recientes::archivos(&id, cuantos)
                 .into_iter()
                 .map(|r| {
                     // El icono de uno de la red puede tardar
@@ -1742,11 +1757,11 @@ impl Lanzador {
                     (r, i)
                 })
                 .collect();
-            let programa = inicio::programa(&id);
             let v = DeLaApp {
                 desinstalar: inicio::desinstalar(&id, programa.as_deref()),
                 id,
                 recientes,
+                perfiles,
                 programa,
             };
             con_el_lanzador(move |l| {
@@ -1810,13 +1825,22 @@ impl Lanzador {
     }
 
     fn mostrar_ficha(&self, i: i32, quien: Pedido, v: DeLaApp) {
-        if v.recientes.is_empty() && quien == Pedido::Solo {
+        if v.recientes.is_empty() && v.perfiles.is_empty() && quien == Pedido::Solo {
             return self.soltar_ficha();
         }
-        let (recientes, mut pasos): (Vec<_>, Vec<_>) = v
-            .recientes
-            .into_iter()
-            .map(|(ruta, i)| {
+        let programa = v.programa.clone().unwrap_or_default();
+        self.panel.set_ficha_perfiles(!v.perfiles.is_empty());
+        let perfiles = v.perfiles.into_iter().map(|(p, i)| {
+            let f = FilaFicha {
+                titulo: p.nombre.into(),
+                detalle: p.cuenta.into(),
+                icono: "\u{e853}".into(),
+                imagen: i.map(Image::from_rgba8).unwrap_or_default(),
+            };
+            (f, Paso::Perfil(programa.clone(), p.carpeta))
+        });
+        let (recientes, mut pasos): (Vec<_>, Vec<_>) = perfiles
+            .chain(v.recientes.into_iter().map(|(ruta, i)| {
                 let p = std::path::Path::new(&ruta);
                 let parte = |p: Option<&std::ffi::OsStr>| {
                     p.map_or_else(|| ruta.clone(), |n| n.to_string_lossy().into_owned())
@@ -1832,14 +1856,14 @@ impl Lanzador {
                     imagen: i.map(Image::from_rgba8).unwrap_or_default(),
                 };
                 (f, Paso::Abrir(ruta))
-            })
+            }))
             .unzip();
         let anclada = self.recuerdo.borrow().favoritas.contains(&v.id);
         let mut acciones = Vec::new();
         let mut accion = |icono: &str, titulo: &str, detalle: &str, p: Paso| {
             acciones.push(FilaFicha {
-                titulo: titulo.into(),
-                detalle: detalle.into(),
+                titulo: tr(titulo).into(),
+                detalle: tr(detalle).into(),
                 icono: icono.into(),
                 ..Default::default()
             });
@@ -1878,6 +1902,12 @@ impl Lanzador {
                 self.cerrar(false);
             }
             Some(Paso::Anclar(id)) => self.anclar(id),
+            Some(Paso::Perfil(programa, carpeta)) => {
+                if let Err(e) = perfiles::abrir(&programa, &carpeta) {
+                    avisar("\u{e853}", "Launcher", &e.to_string(), Tipo::Pedido);
+                }
+                self.cerrar(false);
+            }
             Some(Paso::Mail(ruta)) => {
                 self.cerrar(true);
                 crate::ui_mails::mandar_archivo(ruta.into());
@@ -2465,6 +2495,70 @@ mod tests {
             let f = b.panel.window().take_snapshot().unwrap();
             let color = image::ColorType::Rgba8;
             let ruta = format!("{carpeta}/lanzador-archivo.png");
+            image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop_until_quit().unwrap();
+    }
+
+    /// Dibuja la ficha de un navegador, con perfiles inventados (CAE-163):
+    /// `cargo test dibuja_los_perfiles -- --ignored`.
+    #[test]
+    #[ignore]
+    fn dibuja_los_perfiles() {
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let m = Monitor {
+            x: 0,
+            y: 0,
+            ancho: 1920,
+            alto: 1080,
+            escala: 1.0,
+        };
+        armar(&[m], &crate::config::interna(), Arc::new(|_| {})).unwrap();
+        let l = el_lanzador().unwrap();
+        let w = l.panel.window();
+        w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+        crate::tamano::medir(w, ANCHO + 2.0 * l.med.cajones + FICHA, ALTO);
+        l.panel.set_animar(false);
+        l.panel.set_abierto(true);
+        l.panel.show().unwrap();
+        l.escribir(">");
+        let uno = |nombre: &str, cuenta: &str| {
+            let p = Perfil {
+                carpeta: nombre.into(),
+                nombre: nombre.into(),
+                cuenta: cuenta.into(),
+                icono: None,
+            };
+            (p, None)
+        };
+        let v = DeLaApp {
+            id: "MSEdge".into(),
+            recientes: Vec::new(),
+            perfiles: vec![
+                uno("Casa", "nadia@roldan.example"),
+                uno("Taller", "administracion.y.compras@quiroga.example"),
+                uno("Sin cuenta", ""),
+            ],
+            programa: Some(r"C:\x\msedge.exe".into()),
+            desinstalar: None,
+        };
+        // La lista se vuelve a pintar apenas se abre, y eso cierra la ficha
+        let c = l.clone();
+        slint::Timer::single_shot(Duration::from_millis(900), move || {
+            c.mostrar_ficha(1, Pedido::Clic, v);
+            assert_eq!(
+                c.pasos.borrow().len(),
+                5,
+                "tres perfiles, anclar y la carpeta"
+            );
+        });
+        let b = l.clone();
+        slint::Timer::single_shot(Duration::from_millis(1500), move || {
+            let f = b.panel.window().take_snapshot().unwrap();
+            let color = image::ColorType::Rgba8;
+            let ruta = format!("{carpeta}/lanzador-perfiles.png");
             image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
             slint::quit_event_loop().unwrap();
         });

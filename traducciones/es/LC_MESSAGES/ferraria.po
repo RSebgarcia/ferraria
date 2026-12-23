@@ -2143,6 +2143,9 @@ msgstr "Ventana abierta · {}"
 msgid "Open windows"
 msgstr "Ventanas abiertas"
 
+msgid "Open with a profile"
+msgstr "Abrir con un perfil"
+
 msgid "Open with the mouse"
 msgstr "Abrir con el mouse"
 
