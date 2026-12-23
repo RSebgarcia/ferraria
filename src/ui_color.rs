@@ -5,6 +5,7 @@
 //! abajo. Corre en su propio hilo y se saca solo al elegir, sin esperar a la ventana: si ella se trabara, el
 //! mouse sigue andando.
 
+use crate::idioma::tr;
 use crate::monitores::{self, Monitor};
 use crate::{estado, portapapeles, ui_arrastre, PanelColor};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
@@ -133,8 +134,14 @@ impl Selector {
         };
         let f = self.formato.get();
         let bien = portapapeles::copiar(&texto(f, c));
-        self.panel
-            .set_resultado(if bien { "Copied" } else { "Could not copy it" }.into());
+        self.panel.set_resultado(
+            if bien {
+                tr("Copied")
+            } else {
+                tr("Could not copy it")
+            }
+            .into(),
+        );
         estado::cambiar(|e| e.color = f);
         let ms = Duration::from_millis(1100);
         self.cierre.start(slint::TimerMode::SingleShot, ms, || {

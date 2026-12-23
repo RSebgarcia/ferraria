@@ -63,7 +63,11 @@ fn proyecto(carpeta: &Path) -> Option<Fondo> {
     j["type"].as_str().filter(|t| !t.is_empty())?;
     let vista = carpeta.join(j["preview"].as_str().filter(|p| !p.is_empty())?);
     vista.is_file().then(|| Fondo {
-        nombre: j["title"].as_str().unwrap_or("Untitled").trim().into(),
+        nombre: j["title"]
+            .as_str()
+            .unwrap_or(crate::idioma::tr("Untitled"))
+            .trim()
+            .into(),
         ruta,
         vista,
     })

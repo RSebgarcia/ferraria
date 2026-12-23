@@ -224,7 +224,10 @@ pub fn donde_guardar(encima: isize, nombre: &str) -> Option<PathBuf> {
 /// Los que se van a mandar.
 pub fn cuales(encima: isize) -> Vec<PathBuf> {
     let mut ruta = vec![0u16; 32 * 1024];
-    let (filtro, titulo) = (ancho("All files\0*.*\0"), ancho("Attach files"));
+    let (filtro, titulo) = (
+        ancho("All files\0*.*\0"),
+        ancho(crate::idioma::tr("Attach files")),
+    );
     let hay = unsafe {
         let mut o: OPENFILENAMEW = std::mem::zeroed();
         o.lStructSize = size_of::<OPENFILENAMEW>() as u32;

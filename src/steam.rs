@@ -2,6 +2,7 @@
 //! igual con los accesos que Steam publica (`steam://`) y los ultimos juegos de sus bibliotecas.
 
 use crate::apps;
+use crate::idioma::tr;
 use crate::juegos::Juego;
 use crate::menu_nativo::Opcion;
 use std::path::{Path, PathBuf};
@@ -34,14 +35,17 @@ pub fn menu(pid: u32) -> Option<Vec<Opcion>> {
         v.push(linea());
     }
     v.extend([
-        opcion("Store", "steam://store"),
-        opcion("Library", "steam://open/games"),
-        opcion("Community", "steam://openurl/https://steamcommunity.com/"),
-        opcion("Friends", "steam://open/friends"),
+        opcion(tr("Store"), "steam://store"),
+        opcion(tr("Library"), "steam://open/games"),
+        opcion(
+            tr("Community"),
+            "steam://openurl/https://steamcommunity.com/",
+        ),
+        opcion(tr("Friends"), "steam://open/friends"),
         opcion("Big Picture", "steam://open/bigpicture"),
-        opcion("Settings", "steam://open/settings"),
+        opcion(tr("Settings"), "steam://open/settings"),
         linea(),
-        opcion("Exit Steam", "steam://exit"),
+        opcion(tr("Exit Steam"), "steam://exit"),
     ]);
     Some(v)
 }

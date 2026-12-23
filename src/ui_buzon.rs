@@ -3,6 +3,7 @@
 
 use crate::ajustes;
 use crate::config::{Config, Medidas};
+use crate::idioma::frase;
 use crate::lugares::Panel;
 use crate::monitores::{self, Monitor};
 use crate::{avisos, portapapeles, ui_avisos, ui_mails, PanelCorreo};
@@ -74,8 +75,8 @@ fn quienes(v: &[Nuevo]) -> String {
     match &de[..] {
         [] => String::new(),
         [a] => a.to_string(),
-        [a, b] => format!("{a} and {b}"),
-        [a, b, resto @ ..] => format!("{a}, {b} and {} more", resto.len()),
+        [a, b] => frase("{} and {}", &[&a, &b]),
+        [a, b, resto @ ..] => frase("{}, {} and {} more", &[&a, &b, &resto.len()]),
     }
 }
 
@@ -116,7 +117,7 @@ impl Aviso {
                 .into(),
         );
         p.set_titulo(
-            uno.map_or_else(|| format!("{} new mails", v.len()), |n| n.de.clone())
+            uno.map_or_else(|| frase("{} new mails", &[&v.len()]), |n| n.de.clone())
                 .into(),
         );
         p.set_cuenta(uno.map_or("", |n| n.cuenta.as_str()).into());

@@ -244,7 +244,7 @@ component Heroe inherits Tarjeta {
     in property <string> icono;
     in property <string> nombre;
     in property <string> modelo;
-    in property <string> rotulo: "Usage";
+    in property <string> rotulo: @tr("Usage");
     in property <color> tinta;
     // De 0 a 1; menos que 0 = no se sabe
     in property <float> uso: -1;
@@ -355,7 +355,7 @@ component Heroe inherits Tarjeta {
 
 component AnilloGrande inherits Anillo {
     in property <string> icono;
-    in property <string> rotulo: "Used";
+    in property <string> rotulo: @tr("Used");
     width: 124px;
     grosor: 8px;
     desde: 135deg;
@@ -508,7 +508,7 @@ component UltimaNota inherits Rectangle {
             x: 13px;
             width: parent.width - 26px;
             height: parent.height - 8px;
-            text: ultima != "" ? ultima : "Say hi to " + otro;
+            text: ultima != "" ? ultima : @tr("Say hi to {}", otro);
             font-size: 12.5px;
             color: nuevas > 0 ? TintaMini.sobre-contenedor-primario : TintaMini.sobre-realce;
             wrap: word-wrap;
@@ -552,8 +552,8 @@ component UltimaNota inherits Rectangle {
         y: 66px;
         width: root.width - self.x - (conectada ? 82px : 49px);
         height: 20px;
-        text: yo.has-hover ? (yo-reunido ? "You: meeting" : yo-ausente ? "You: away" : "You: free")
-            : conectada ? otro + "  ·  " + (reunida ? "meeting" : ausente ? "away" : "free")
+        text: yo.has-hover ? (yo-reunido ? @tr("You: meeting") : yo-ausente ? @tr("You: away") : @tr("You: free"))
+            : conectada ? otro + "  ·  " + (reunida ? @tr("meeting") : ausente ? @tr("away") : @tr("free"))
             : hace != "" ? otro + "  ·  " + hace : otro;
         font-size: 12.5px;
         color: yo.has-hover ? TintaMini.texto : TintaMini.texto-suave;
@@ -585,7 +585,7 @@ component UltimaNota inherits Rectangle {
     toque := TouchArea {
         mouse-cursor: pointer;
         accessible-role: button;
-        accessible-label: "Notes with " + otro;
+        accessible-label: @tr("Notes with {}", otro);
         clicked => { root.clic(); }
     }
     // "Are you there?" (CAE-110)
@@ -603,7 +603,7 @@ component UltimaNota inherits Rectangle {
             color: llama.pressed ? TintaMini.sobre-primario : TintaMini.primario;
         }
         llama := Toque {
-            ayuda: "Ask " + otro + " if they are there";
+            ayuda: @tr("Ask {} if they are there", otro);
             mouse-cursor: pointer;
             accessible-role: button;
             accessible-label: self.ayuda;
@@ -624,7 +624,7 @@ component UltimaNota inherits Rectangle {
             color: yo-reunido ? TintaMini.sobre-alerta : TintaMini.terciario;
         }
         yo := Toque {
-            ayuda: yo-reunido ? "You are in a meeting. Click to be free" : "You are free to talk. Click to be in a meeting";
+            ayuda: yo-reunido ? @tr("You are in a meeting. Click to be free") : @tr("You are free to talk. Click to be in a meeting");
             mouse-cursor: pointer;
             accessible-role: button;
             accessible-label: self.ayuda;
@@ -661,7 +661,7 @@ component Charla inherits Rectangle {
     if notas.length == 0: Text {
         y: 0px;
         height: parent.height - 56px;
-        text: "Nothing yet. Write the first one.";
+        text: @tr("Nothing yet. Write the first one.");
         font-size: 13.5px;
         color: TintaMini.texto-suave;
         vertical-alignment: center;
@@ -715,7 +715,7 @@ component Charla inherits Rectangle {
                     y: burbuja.height + 1px;
                     width: self.preferred-width;
                     height: 15px;
-                    text: !n.mia || n.entregada ? n.hace : "Waits for " + otro + "'s PC";
+                    text: !n.mia || n.entregada ? n.hace : @tr("Waits for {}'s PC", otro);
                     font-size: 11px;
                     color: TintaMini.contorno;
                 }
@@ -737,7 +737,7 @@ component Charla inherits Rectangle {
             color: TintaMini.primario;
         }
         llama := Toque {
-            ayuda: "Ask " + otro + " if they are there";
+            ayuda: @tr("Ask {} if they are there", otro);
             mouse-cursor: pointer;
             accessible-role: button;
             accessible-label: self.ayuda;
@@ -762,7 +762,7 @@ component Charla inherits Rectangle {
             x: 18px;
             width: parent.width - 36px;
             visible: entrada.text == "";
-            text: conectada ? "Write to " + otro + (reunida ? ". In a meeting right now" : "") : "Write to " + otro + ". It arrives when that PC is on";
+            text: conectada ? (reunida ? @tr("Write to {}. In a meeting right now", otro) : @tr("Write to {}", otro)) : @tr("Write to {}. It arrives when that PC is on", otro);
             font-size: 13.5px;
             color: TintaMini.contorno;
         }
@@ -777,7 +777,7 @@ component Charla inherits Rectangle {
             selection-background-color: TintaMini.primario;
             selection-foreground-color: TintaMini.sobre-primario;
             accessible-role: text-input;
-            accessible-label: "Write a note";
+            accessible-label: @tr("Write a note");
             key-pressed(e) => {
                 if (e.text == Key.Escape) {
                     root.cerrar();
@@ -811,7 +811,7 @@ component Charla inherits Rectangle {
             color: entrada.text != "" ? TintaMini.sobre-primario : TintaMini.contorno;
         }
         Toque {
-            ayuda: "Send";
+            ayuda: @tr("Send");
             mouse-cursor: pointer;
             accessible-role: button;
             accessible-label: self.ayuda;
@@ -1017,7 +1017,7 @@ export component PanelTablero inherits Window {
                         height: 50px - root.achica;
                         baja: root.pestanas-bajas;
                         icono: "\u{e871}";
-                        nombre: "Dashboard";
+                        nombre: @tr("Dashboard");
                         actual: root.pestana == 0;
                         clic => { root.elegir-pestana(0); }
                     }
@@ -1027,7 +1027,7 @@ export component PanelTablero inherits Window {
                         height: 50px - root.achica;
                         baja: root.pestanas-bajas;
                         icono: "\u{e03d}";
-                        nombre: "Media";
+                        nombre: @tr("Media");
                         actual: root.pestana == 1;
                         clic => { root.elegir-pestana(1); }
                     }
@@ -1037,7 +1037,7 @@ export component PanelTablero inherits Window {
                         height: 50px - root.achica;
                         baja: root.pestanas-bajas;
                         icono: "\u{e9e4}";
-                        nombre: "Performance";
+                        nombre: @tr("Performance");
                         actual: root.pestana == 2;
                         clic => { root.elegir-pestana(2); }
                     }
@@ -1047,7 +1047,7 @@ export component PanelTablero inherits Window {
                         height: 50px - root.achica;
                         baja: root.pestanas-bajas;
                         icono: "\u{e2bd}";
-                        nombre: "Weather";
+                        nombre: @tr("Weather");
                         actual: root.pestana == 3;
                         clic => { root.elegir-pestana(3); }
                     }
@@ -1094,7 +1094,7 @@ export component PanelTablero inherits Window {
                         width: ancho-inicio;
                         height: alto-inicio;
                         if ancho-inicio > 0px && !sitios[0].ve && !sitios[1].ve && !sitios[2].ve && !sitios[3].ve && !sitios[4].ve && !sitios[5].ve && !sitios[6].ve: Linea {
-                            text: "Nothing to show. Choose the widgets in the settings, Panels";
+                            text: @tr("Nothing to show. Choose the widgets in the settings, Panels");
                             color: TintaMini.texto-suave;
                             horizontal-alignment: center;
                         }
@@ -1378,14 +1378,14 @@ export component PanelTablero inherits Window {
                                 x: 16px;
                                 y: 14px;
                                 icono: "\u{e5cb}";
-                                nombre: "Previous month";
+                                nombre: @tr("Previous month");
                                 clic => { root.cambiar-mes(-1); }
                             }
                             BotonMes {
                                 x: parent.width - 46px;
                                 y: 14px;
                                 icono: "\u{e5cc}";
-                                nombre: "Next month";
+                                nombre: @tr("Next month");
                                 clic => { root.cambiar-mes(1); }
                             }
                             Rectangle {
@@ -1402,13 +1402,13 @@ export component PanelTablero inherits Window {
                                     color: TintaMini.primario;
                                 }
                                 toque-mes := Toque {
-                                    ayuda: "Back to this month";
+                                    ayuda: @tr("Back to this month");
                                     enabled: otro-mes;
                                     mouse-cursor: otro-mes ? pointer : default;
                                     clicked => { root.cambiar-mes(0); }
                                 }
                             }
-                            for d[i] in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]: Text {
+                            for d[i] in [@tr("Mon"), @tr("Tue"), @tr("Wed"), @tr("Thu"), @tr("Fri"), @tr("Sat"), @tr("Sun")]: Text {
                                 x: 16px + i * columna;
                                 y: 49px;
                                 width: columna;
@@ -1449,8 +1449,8 @@ export component PanelTablero inherits Window {
                             property <bool> acostadas: self.width > 230px;
                             for r[i] in [
                                 { icono: "\u{e322}", tinta: TintaMini.primario, valor: cpu, nombre: "CPU" },
-                                { icono: "\u{f7a3}", tinta: TintaMini.terciario, valor: ram, nombre: "Memory" },
-                                { icono: "\u{f3da}", tinta: TintaMini.secundario, valor: disco-c, nombre: "Disk C:" },
+                                { icono: "\u{f7a3}", tinta: TintaMini.terciario, valor: ram, nombre: @tr("Memory") },
+                                { icono: "\u{f3da}", tinta: TintaMini.secundario, valor: disco-c, nombre: @tr("Disk C:") },
                             ]: Anillo {
                                 x: acostadas ? (parent.width + (i - 1) * (parent.width - 16px) * 2 / 3 - self.width) / 2 : (parent.width - self.width) / 2;
                                 y: acostadas ? (parent.height - self.height) / 2 : 16px + i * (parent.height - 93px) / 2;
@@ -1538,7 +1538,7 @@ export component PanelTablero inherits Window {
                                             color: l.elegido ? TintaMini.sobre-primario : TintaMini.texto-suave;
                                         }
                                         toque-i := Toque {
-                                            ayuda: l.app + (l.suena ? "" : " (paused)");
+                                            ayuda: l.suena ? l.app : @tr("{} (paused)", l.app);
                                             mouse-cursor: pointer;
                                             clicked => { root.elegir-lector(l.id); }
                                         }
@@ -1548,7 +1548,7 @@ export component PanelTablero inherits Window {
                                     x: 16px;
                                     y: 200px;
                                     width: 168px;
-                                    text: hay ? titulo : "No media";
+                                    text: hay ? titulo : @tr("No media");
                                     font-size: 15px;
                                     font-weight: 500;
                                     color: TintaMini.primario;
@@ -1558,7 +1558,7 @@ export component PanelTablero inherits Window {
                                     x: 16px;
                                     y: 227px;
                                     width: 168px;
-                                    text: !hay ? "No media" : album != "" ? album : "Unknown album";
+                                    text: !hay ? @tr("No media") : album != "" ? album : @tr("Unknown album");
                                     font-size: 12.5px;
                                     color: TintaMini.contorno;
                                     horizontal-alignment: center;
@@ -1567,7 +1567,7 @@ export component PanelTablero inherits Window {
                                     x: 16px;
                                     y: 250px;
                                     width: 168px;
-                                    text: !hay ? "No media" : artista != "" ? artista : "Unknown artist";
+                                    text: !hay ? @tr("No media") : artista != "" ? artista : @tr("Unknown artist");
                                     font-size: 13.5px;
                                     color: TintaMini.secundario;
                                     horizontal-alignment: center;
@@ -1578,7 +1578,7 @@ export component PanelTablero inherits Window {
                                     width: 40px;
                                     height: 40px;
                                     icono: "\u{e045}";
-                                    nombre: "Previous";
+                                    nombre: @tr("Previous");
                                     puede: hay;
                                     clic => { root.control("anterior"); }
                                 }
@@ -1588,7 +1588,7 @@ export component PanelTablero inherits Window {
                                     width: 76px;
                                     height: 40px;
                                     icono: suena ? "\u{e034}" : "\u{e037}";
-                                    nombre: suena ? "Pause" : "Play";
+                                    nombre: suena ? @tr("Pause") : @tr("Play");
                                     principal: true;
                                     marcado: suena;
                                     puede: hay;
@@ -1600,7 +1600,7 @@ export component PanelTablero inherits Window {
                                     width: 40px;
                                     height: 40px;
                                     icono: "\u{e044}";
-                                    nombre: "Next";
+                                    nombre: @tr("Next");
                                     puede: hay;
                                     clic => { root.control("siguiente"); }
                                 }
@@ -1679,13 +1679,13 @@ export component PanelTablero inherits Window {
                                 }
                             }
                             Text {
-                                text: "Nothing playing";
+                                text: @tr("Nothing playing");
                                 font-size: 28px;
                                 color: TintaMini.texto;
                                 horizontal-alignment: center;
                             }
                             Text {
-                                text: "Play something to see it here!";
+                                text: @tr("Play something to see it here!");
                                 font-size: 16px;
                                 color: TintaMini.texto-suave;
                                 horizontal-alignment: center;
@@ -1709,7 +1709,7 @@ export component PanelTablero inherits Window {
                                 x: 0px;
                                 y: 92px;
                                 width: 100%;
-                                text: artista != "" ? artista : "Unknown artist";
+                                text: artista != "" ? artista : @tr("Unknown artist");
                                 font-size: 16px;
                                 color: TintaMini.texto-suave;
                             }
@@ -1717,7 +1717,7 @@ export component PanelTablero inherits Window {
                                 x: 0px;
                                 y: 116px;
                                 width: 100%;
-                                text: album != "" ? album : "Unknown album";
+                                text: album != "" ? album : @tr("Unknown album");
                                 font-size: 16px;
                                 color: TintaMini.secundario;
                             }
@@ -1785,11 +1785,11 @@ export component PanelTablero inherits Window {
                                 }
                             }
                             for b[i] in [
-                                { que: "mezclar", nombre: mezcla ? "Shuffle: on" : "Shuffle: off", icono: "\u{e043}", x: 0px, ancho: 46px },
-                                { que: "anterior", nombre: "Previous", icono: "\u{e045}", x: 50px, ancho: 52px },
-                                { que: "pausa", nombre: suena ? "Pause" : "Play", icono: suena ? "\u{e034}" : "\u{e037}", x: 106px, ancho: 100px },
-                                { que: "siguiente", nombre: "Next", icono: "\u{e044}", x: 210px, ancho: 52px },
-                                { que: "repetir", nombre: repite == 2 ? "Repeat: this song" : repite == 1 ? "Repeat: all" : "Repeat: off", icono: repite == 2 ? "\u{e041}" : "\u{e040}", x: 266px, ancho: 46px },
+                                { que: "mezclar", nombre: mezcla ? @tr("Shuffle: on") : @tr("Shuffle: off"), icono: "\u{e043}", x: 0px, ancho: 46px },
+                                { que: "anterior", nombre: @tr("Previous"), icono: "\u{e045}", x: 50px, ancho: 52px },
+                                { que: "pausa", nombre: suena ? @tr("Pause") : @tr("Play"), icono: suena ? "\u{e034}" : "\u{e037}", x: 106px, ancho: 100px },
+                                { que: "siguiente", nombre: @tr("Next"), icono: "\u{e044}", x: 210px, ancho: 52px },
+                                { que: "repetir", nombre: repite == 2 ? @tr("Repeat: this song") : repite == 1 ? @tr("Repeat: all") : @tr("Repeat: off"), icono: repite == 2 ? "\u{e041}" : "\u{e040}", x: 266px, ancho: 46px },
                             ]: Control {
                                 x: b.x;
                                 y: 212px;
@@ -1814,7 +1814,7 @@ export component PanelTablero inherits Window {
                             Linea {
                                 x: 4px;
                                 y: 0px;
-                                text: "Players";
+                                text: @tr("Players");
                                 font-size: 13.5px;
                                 font-weight: 600;
                                 color: TintaMini.texto-suave;
@@ -1822,7 +1822,7 @@ export component PanelTablero inherits Window {
                             if lectores.length == 0: Linea {
                                 x: 4px;
                                 y: 26px;
-                                text: "No active players";
+                                text: @tr("No active players");
                                 font-size: 13.5px;
                                 opacity: 0.7;
                             }
@@ -1895,7 +1895,7 @@ export component PanelTablero inherits Window {
                                             color: l.suena ? TintaMini.primario : tinta;
                                         }
                                         toque-p := Toque {
-                                            ayuda: (l.suena ? "Pause " : "Play ") + l.app;
+                                            ayuda: l.suena ? @tr("Pause {}", l.app) : @tr("Play {}", l.app);
                                             mouse-cursor: pointer;
                                             clicked => { root.pausar-lector(l.id); }
                                         }
@@ -1908,7 +1908,7 @@ export component PanelTablero inherits Window {
                                 Linea {
                                     x: 4px;
                                     y: 0px;
-                                    text: "Lyrics";
+                                    text: @tr("Lyrics");
                                     font-size: 13.5px;
                                     font-weight: 600;
                                     color: TintaMini.texto-suave;
@@ -1973,7 +1973,7 @@ export component PanelTablero inherits Window {
                             y: 0px;
                             width: ancho-heroe;
                             icono: "\u{e322}";
-                            nombre: "Processor";
+                            nombre: @tr("Processor");
                             modelo: cpu-modelo;
                             tinta: TintaMini.primario;
                             uso: cpu;
@@ -1986,7 +1986,7 @@ export component PanelTablero inherits Window {
                             y: 0px;
                             width: ancho-heroe;
                             icono: "\u{e30c}";
-                            nombre: "Graphics card";
+                            nombre: @tr("Graphics card");
                             modelo: gpu-modelo;
                             tinta: TintaMini.secundario;
                             uso: gpu;
@@ -1999,8 +1999,8 @@ export component PanelTablero inherits Window {
                             y: 0px;
                             width: ancho-heroe;
                             icono: bateria-icono;
-                            nombre: "Battery";
-                            rotulo: "Charge";
+                            nombre: @tr("Battery");
+                            rotulo: @tr("Charge");
                             tinta: TintaMini.terciario;
                             uso: bateria;
                             detalle-icono: bateria-icono;
@@ -2024,7 +2024,7 @@ export component PanelTablero inherits Window {
                             Linea {
                                 x: 168px;
                                 y: 66px;
-                                text: "Storage";
+                                text: @tr("Storage");
                                 font-size: 17px;
                                 font-weight: 500;
                             }
@@ -2069,7 +2069,7 @@ export component PanelTablero inherits Window {
                                     }
                                 }
                                 toque-d := Toque {
-                                    ayuda: "Next drive";
+                                    ayuda: @tr("Next drive");
                                     enabled: varios-discos;
                                     mouse-cursor: varios-discos ? pointer : default;
                                     clicked => { root.otro-disco(); }
@@ -2096,7 +2096,7 @@ export component PanelTablero inherits Window {
                                 x: 48px;
                                 y: 16px;
                                 height: 24px;
-                                text: "Network";
+                                text: @tr("Network");
                                 font-size: 17px;
                                 font-weight: 500;
                             }
@@ -2107,7 +2107,7 @@ export component PanelTablero inherits Window {
                                 height: 78px;
                                 clip: true;
                                 if curva-baja == "": Text {
-                                    text: "Collecting data…";
+                                    text: @tr("Collecting data…");
                                     font-size: 12.5px;
                                     color: TintaMini.contorno;
                                 }
@@ -2142,7 +2142,7 @@ export component PanelTablero inherits Window {
                                 y: 136px;
                                 width: 303px;
                                 icono: "\u{f090}";
-                                nombre: "Download";
+                                nombre: @tr("Download");
                                 valor: baja;
                                 tinta: TintaMini.terciario;
                             }
@@ -2151,7 +2151,7 @@ export component PanelTablero inherits Window {
                                 y: 160px;
                                 width: 303px;
                                 icono: "\u{f09b}";
-                                nombre: "Upload";
+                                nombre: @tr("Upload");
                                 valor: sube;
                                 tinta: TintaMini.secundario;
                             }
@@ -2160,7 +2160,7 @@ export component PanelTablero inherits Window {
                                 y: 184px;
                                 width: 303px;
                                 icono: "\u{e8b3}";
-                                nombre: "Total";
+                                nombre: @tr("Total");
                                 valor: total;
                                 chico: true;
                             }
@@ -2186,7 +2186,7 @@ export component PanelTablero inherits Window {
                                 x: 60px;
                                 y: 16px;
                                 height: 24px;
-                                text: "Memory";
+                                text: @tr("Memory");
                                 font-size: 17px;
                                 font-weight: 500;
                             }
@@ -2237,7 +2237,7 @@ export component PanelTablero inherits Window {
                                 icono: "\u{e1c6}";
                                 letra: 36px;
                                 tinta: TintaMini.terciario;
-                                rotulo: "Sunrise";
+                                rotulo: @tr("Sunrise");
                                 valor: amanecer;
                             }
                             Dato {
@@ -2245,7 +2245,7 @@ export component PanelTablero inherits Window {
                                 icono: "\u{f159}";
                                 letra: 36px;
                                 tinta: TintaMini.terciario;
-                                rotulo: "Sunset";
+                                rotulo: @tr("Sunset");
                                 valor: atardecer;
                             }
                         }
@@ -2285,9 +2285,9 @@ export component PanelTablero inherits Window {
                             }
                         }
                         for d[i] in [
-                            { icono: "\u{e798}", tinta: TintaMini.secundario, rotulo: "Humidity", valor: humedad },
-                            { icono: "\u{f076}", tinta: TintaMini.primario, rotulo: "Feels like", valor: sensacion },
-                            { icono: "\u{efd8}", tinta: TintaMini.terciario, rotulo: "Wind", valor: viento },
+                            { icono: "\u{e798}", tinta: TintaMini.secundario, rotulo: @tr("Humidity"), valor: humedad },
+                            { icono: "\u{f076}", tinta: TintaMini.primario, rotulo: @tr("Feels like"), valor: sensacion },
+                            { icono: "\u{efd8}", tinta: TintaMini.terciario, rotulo: @tr("Wind"), valor: viento },
                         ]: Tarjeta {
                             x: i * 284px;
                             y: 204px;

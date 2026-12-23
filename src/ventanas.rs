@@ -8,6 +8,7 @@
 //! - Windows avisa cada cambio (ventanas que se abren, cierran, activan o cambian de titulo, y el
 //!   registro de los escritorios) y `vigilar` lo pasa como un aviso.
 
+use crate::idioma::{frase, tr};
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -127,7 +128,7 @@ pub fn escritorios() -> (Vec<String>, usize) {
     let lista = ids.as_chunks::<16>().0;
     if lista.is_empty() {
         // Nunca se uso mas de un escritorio: Windows todavia no escribio nada
-        return (vec!["Desktop 1".into()], 0);
+        return (vec![tr("Desktop 1").into()], 0);
     }
     let i = actual
         .and_then(|a| lista.iter().position(|id| id.as_slice() == a.as_slice()))
@@ -135,7 +136,7 @@ pub fn escritorios() -> (Vec<String>, usize) {
     let nombres = lista
         .iter()
         .enumerate()
-        .map(|(n, id)| nombre_puesto(id).unwrap_or_else(|| format!("Desktop {}", n + 1)))
+        .map(|(n, id)| nombre_puesto(id).unwrap_or_else(|| frase("Desktop {}", &[&(n + 1)])))
         .collect();
     (nombres, i)
 }

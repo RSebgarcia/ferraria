@@ -4,6 +4,7 @@
 //! Pedirle la lista a Windows cuesta (las manda todas), asi que se mira si cambio el archivo donde las
 //! guarda y recien ahi se la pide.
 
+use crate::idioma::{frase, tr};
 use crate::{apps, estado, silencio};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -175,7 +176,7 @@ fn nombre_de_identidad(id: &str) -> String {
     let base = id.split(['!', '_']).next().unwrap_or_default();
     let n = base.rsplit('.').next().unwrap_or_default();
     if n.is_empty() {
-        "Notification".into()
+        tr("Notification").into()
     } else {
         n.replace('-', " ")
     }
@@ -264,10 +265,10 @@ pub fn ahora() -> i64 {
 pub fn hace(hora: i64, ahora: i64) -> String {
     let min = (ahora - hora) / 600_000_000;
     match min {
-        ..1 => "just now".into(),
-        1..60 => format!("{min} min ago"),
-        60..1440 => format!("{} h ago", min / 60),
-        _ => format!("{} d ago", min / 1440),
+        ..1 => tr("just now").into(),
+        1..60 => frase("{} min ago", &[&min]),
+        60..1440 => frase("{} h ago", &[&(min / 60)]),
+        _ => frase("{} d ago", &[&(min / 1440)]),
     }
 }
 

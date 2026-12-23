@@ -195,7 +195,7 @@ component Minutos inherits Rectangle {
             selection-foreground-color: TintaMini.sobre-primario;
             vertical-alignment: center;
             accessible-role: spinbox;
-            accessible-label: nombre + " minutes";
+            accessible-label: @tr("{} minutes", nombre);
             accessible-value: root.valor;
             changed has-focus => {
                 if (!self.has-focus) {
@@ -216,7 +216,7 @@ component Minutos inherits Rectangle {
             }
         }
         Text {
-            text: "min";
+            text: @tr("min");
             font-size: 12.5px;
             color: TintaMini.texto-suave;
             vertical-alignment: center;
@@ -241,13 +241,13 @@ component Minutos inherits Rectangle {
     Paso {
         x: 3px;
         icono: "\u{e15b}";
-        nombre: "Less " + root.nombre;
+        nombre: @tr("Less {}", root.nombre);
         clic => { root.cambia(root.valor <= 5 ? max(1, root.valor - 1) : (ceil(root.valor / 5) - 1) * 5); }
     }
     Paso {
         x: parent.width - 33px;
         icono: "\u{e145}";
-        nombre: "More " + root.nombre;
+        nombre: @tr("More {}", root.nombre);
         clic => { root.cambia(root.valor < 5 ? root.valor + 1 : (floor(root.valor / 5) + 1) * 5); }
     }
 }
@@ -292,8 +292,8 @@ export component PanelUtilidades inherits Window {
     in-out property <bool> despierta;
 
     in property <bool> pomodoro-anda;
-    in property <string> pomodoro-titulo: "Timer";
-    in property <string> pomodoro-parte: "Focus";
+    in property <string> pomodoro-titulo: @tr("Timer");
+    in property <string> pomodoro-parte: @tr("Focus");
     in property <string> pomodoro-reloj: "25:00";
     in property <float> pomodoro-avance;
 
@@ -384,14 +384,14 @@ export component PanelUtilidades inherits Window {
                 height: root.lugares[0].alto;
                 if root.titulos: Encabezado {
                     icono: "\u{ea0b}";
-                    titulo: "Shortcuts";
+                    titulo: @tr("Shortcuts");
                 }
                 // Lo que la PC no tiene le deja el lugar a otra cosa
                 if !root.hay-wifi: Interruptor {
                     x: 16px;
                     y: 56px - root.sube;
                     icono: "\u{e3b8}";
-                    nombre: "Color picker";
+                    nombre: @tr("Color picker");
                     animar: root.animar;
                     clic => {
                         root.captura(3);
@@ -412,7 +412,7 @@ export component PanelUtilidades inherits Window {
                     x: 87px;
                     y: 56px - root.sube;
                     icono: "\u{e7f8}";
-                    nombre: "Do not disturb";
+                    nombre: @tr("Do not disturb");
                     prendido: root.no-molestar;
                     animar: root.animar;
                     clic => {
@@ -434,7 +434,7 @@ export component PanelUtilidades inherits Window {
                     x: 158px;
                     y: 56px - root.sube;
                     icono: root.mic || !root.hay-mic ? "\u{e029}" : "\u{e02b}";
-                    nombre: "Microphone";
+                    nombre: @tr("Microphone");
                     prendido: root.mic;
                     puede: root.hay-mic;
                     animar: root.animar;
@@ -446,7 +446,7 @@ export component PanelUtilidades inherits Window {
                     x: 229px;
                     y: 56px - root.sube;
                     icono: "\u{e6ec}";
-                    nombre: "Game mode";
+                    nombre: @tr("Game mode");
                     prendido: root.juego;
                     animar: root.animar;
                     clic => {
@@ -457,7 +457,7 @@ export component PanelUtilidades inherits Window {
                     x: 300px;
                     y: 56px - root.sube;
                     icono: "\u{e8b8}";
-                    nombre: "Windows Settings";
+                    nombre: @tr("Windows Settings");
                     animar: root.animar;
                     clic => {
                         root.ajustes-clic();
@@ -487,7 +487,7 @@ export component PanelUtilidades inherits Window {
                     y: 18px;
                     width: 212px;
                     height: 19px;
-                    text: "Keep awake";
+                    text: @tr("Keep awake");
                     font-size: 14px;
                     font-weight: 500;
                 }
@@ -496,7 +496,7 @@ export component PanelUtilidades inherits Window {
                     y: 39px;
                     width: 212px;
                     height: 16px;
-                    text: root.despierta ? "The screen and the PC stay on" : "The PC can go to sleep";
+                    text: root.despierta ? @tr("The screen and the PC stay on") : @tr("The PC can go to sleep");
                     font-size: 12px;
                     color: TintaMini.texto-suave;
                 }
@@ -525,7 +525,7 @@ export component PanelUtilidades inherits Window {
                 TouchArea {
                     mouse-cursor: pointer;
                     accessible-role: button;
-                    accessible-label: "Keep awake";
+                    accessible-label: @tr("Keep awake");
                     clicked => {
                         root.despierta-clic();
                     }
@@ -565,7 +565,7 @@ export component PanelUtilidades inherits Window {
                         background: TintaMini.primario;
                     }
                 }
-                for nombre[i] in ["Focus", "Break"]: Minutos {
+                for nombre[i] in [@tr("Focus"), @tr("Break")]: Minutos {
                     x: 16px + i * 172px;
                     y: 86px;
                     nombre: nombre;
@@ -580,7 +580,7 @@ export component PanelUtilidades inherits Window {
                     y: 134px;
                     width: 106px;
                     icono: root.pomodoro-anda ? "\u{e034}" : "\u{e037}";
-                    nombre: root.pomodoro-anda ? "Pause" : "Start";
+                    nombre: root.pomodoro-anda ? @tr("Pause") : @tr("Start");
                     animar: root.animar;
                     clic => {
                         teclas.focus();
@@ -592,7 +592,7 @@ export component PanelUtilidades inherits Window {
                     y: 134px;
                     width: 106px;
                     icono: root.pomodoro-pausa ? "\u{e425}" : "\u{efef}";
-                    nombre: root.pomodoro-pausa ? "Start focus" : "Start break";
+                    nombre: root.pomodoro-pausa ? @tr("Start focus") : @tr("Start break");
                     animar: root.animar;
                     clic => {
                         teclas.focus();
@@ -604,7 +604,7 @@ export component PanelUtilidades inherits Window {
                     y: 134px;
                     width: 106px;
                     icono: "\u{f053}";
-                    nombre: "Reset";
+                    nombre: @tr("Reset");
                     animar: root.animar;
                     clic => {
                         teclas.focus();
@@ -619,27 +619,27 @@ export component PanelUtilidades inherits Window {
                 height: root.lugares[3].alto;
                 if root.titulos: Encabezado {
                     icono: "\u{f7d2}";
-                    titulo: root.mas-capturas ? "More captures" : "Screen capture";
+                    titulo: root.mas-capturas ? @tr("More captures") : @tr("Screen capture");
                 }
                 if root.hay-sharex && root.titulos: Paso {
                     x: 322px;
                     y: 14px;
                     icono: root.mas-capturas ? "\u{e5c4}" : "\u{e5d3}";
-                    nombre: root.mas-capturas ? "Back" : "More captures";
+                    nombre: root.mas-capturas ? @tr("Back") : @tr("More captures");
                     clic => {
                         root.mas-capturas = !root.mas-capturas;
                     }
                 }
                 for c[i] in root.mas-capturas ? [
-                    { id: 5, icono: "\u{eb51}", nombre: "Scrolling", ayuda: "Capture a page longer than the screen" },
-                    { id: 6, icono: "\u{e069}", nombre: "Window", ayuda: "Capture one window" },
-                    { id: 7, icono: "\u{e30c}", nombre: "Full screen", ayuda: "Capture the whole screen" },
-                    { id: 8, icono: "\u{e7a3}", nombre: "GIF", ayuda: "Record an area as a GIF" },
+                    { id: 5, icono: "\u{eb51}", nombre: @tr("Scrolling"), ayuda: @tr("Capture a page longer than the screen") },
+                    { id: 6, icono: "\u{e069}", nombre: @tr("Window"), ayuda: @tr("Capture one window") },
+                    { id: 7, icono: "\u{e30c}", nombre: @tr("Full screen"), ayuda: @tr("Capture the whole screen") },
+                    { id: 8, icono: "\u{e7a3}", nombre: "GIF", ayuda: @tr("Record an area as a GIF") },
                 ] : [
-                    { id: 0, icono: "\u{f7d2}", nombre: "Area", ayuda: "Capture a part of the screen" },
-                    { id: 4, icono: "\u{e262}", nombre: "Text", ayuda: "Copy the text in a part of the screen" },
-                    { id: 1, icono: "\u{f679}", nombre: "Record", ayuda: "Record the screen as a video" },
-                    { id: 2, icono: "\u{e413}", nombre: "Captures", ayuda: "Open the folder with your captures" },
+                    { id: 0, icono: "\u{f7d2}", nombre: @tr("Area"), ayuda: @tr("Capture a part of the screen") },
+                    { id: 4, icono: "\u{e262}", nombre: @tr("Text"), ayuda: @tr("Copy the text in a part of the screen") },
+                    { id: 1, icono: "\u{f679}", nombre: @tr("Record"), ayuda: @tr("Record the screen as a video") },
+                    { id: 2, icono: "\u{e413}", nombre: @tr("Captures"), ayuda: @tr("Open the folder with your captures") },
                 ]: Accion {
                     property <length> cada: root.hay-sharex && !root.titulos ? 77px : 86px;
                     x: 16px + i * cada;
@@ -667,10 +667,10 @@ export component PanelUtilidades inherits Window {
                         color: TintaMini.primario;
                     }
                     tira := Toque {
-                        ayuda: root.mas-capturas ? "Back" : "More captures";
+                        ayuda: root.mas-capturas ? @tr("Back") : @tr("More captures");
                         mouse-cursor: pointer;
                         accessible-role: button;
-                        accessible-label: root.mas-capturas ? "Back" : "More captures";
+                        accessible-label: root.mas-capturas ? @tr("Back") : @tr("More captures");
                         clicked => {
                             root.mas-capturas = !root.mas-capturas;
                         }

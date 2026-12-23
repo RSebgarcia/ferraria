@@ -4,6 +4,7 @@
 //! Las horas son minutos del reloj de pared desde el 1/1/1970: "a las 18:30" es a las 18:30, pase lo que pase con el
 //! huso horario.
 
+use crate::idioma::{corto, frase, tr, DIAS, MESES};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -161,21 +162,17 @@ pub fn manana(ahora: i64) -> i64 {
 
 /// "Today 18:30", "Fri 10:00", "Dec 28, 9:00"
 pub fn decir(hora: i64, ahora: i64) -> String {
-    const SEMANA: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    const MESES: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
     let dia = hora.div_euclid(DIA);
     let min = hora.rem_euclid(DIA);
     let reloj = format!("{}:{:02}", min / 60, min % 60);
     match dia - ahora.div_euclid(DIA) {
-        0 => format!("Today {reloj}"),
-        1 => format!("Tomorrow {reloj}"),
-        -1 => format!("Yesterday {reloj}"),
-        2..=6 => format!("{} {reloj}", SEMANA[de_la_semana(dia) as usize]),
+        0 => frase("Today {}", &[&reloj]),
+        1 => frase("Tomorrow {}", &[&reloj]),
+        -1 => frase("Yesterday {}", &[&reloj]),
+        2..=6 => format!("{} {reloj}", corto(DIAS[de_la_semana(dia) as usize])),
         _ => {
             let (m, d) = fecha_de(dia);
-            format!("{} {d}, {reloj}", MESES[m as usize - 1])
+            frase("{} {}, {}", &[&corto(MESES[m as usize - 1]), &d, &reloj])
         }
     }
 }
@@ -272,7 +269,11 @@ pub fn entender(texto: &str, ahora: i64) -> (String, Option<i64>) {
     }
     let texto = palabras.join(" ");
     let texto = texto.trim_end_matches([',', '-', ' ']);
-    let texto = if texto.is_empty() { "Reminder" } else { texto };
+    let texto = if texto.is_empty() {
+        tr("Reminder")
+    } else {
+        texto
+    };
     (texto.into(), Some(hora))
 }
 

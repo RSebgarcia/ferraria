@@ -442,7 +442,7 @@ export component PanelMini inherits Window {
                         spacing: 10px;
                         Titulo {
                             icono: volumen-icono;
-                            texto: "Volume";
+                            texto: @tr("Volume");
                             valor: volumen-texto;
                         }
                         Deslizador {
@@ -459,7 +459,7 @@ export component PanelMini inherits Window {
                             spacing: 8px;
                             Boton {
                                 icono: "\u{e04f}";
-                                texto: mudo ? "Unmute" : "Mute";
+                                texto: mudo ? @tr("Unmute") : @tr("Mute");
                                 fondo: mudo ? TintaMini.primario : TintaMini.realce;
                                 tinta: mudo ? TintaMini.sobre-primario : TintaMini.sobre-realce;
                                 width: (root.ancho - 40px) / 2;
@@ -469,7 +469,7 @@ export component PanelMini inherits Window {
                             }
                             Boton {
                                 icono: "\u{e02b}";
-                                texto: mic-mudo ? "Unmute mic" : "Mute mic";
+                                texto: mic-mudo ? @tr("Unmute mic") : @tr("Mute mic");
                                 fondo: mic-mudo ? TintaMini.primario : TintaMini.realce;
                                 tinta: mic-mudo ? TintaMini.sobre-primario : TintaMini.sobre-realce;
                                 width: (root.ancho - 40px) / 2;
@@ -478,23 +478,23 @@ export component PanelMini inherits Window {
                                 }
                             }
                         }
-                        if salidas.length > 0: Seccion { text: "Output"; }
+                        if salidas.length > 0: Seccion { text: @tr("Output"); }
                         Opciones {
                             lista: salidas;
                             elegir(id) => {
                                 root.elegir-aparato(id);
                             }
                         }
-                        if entradas.length > 0: Seccion { text: "Input"; }
+                        if entradas.length > 0: Seccion { text: @tr("Input"); }
                         Opciones {
                             lista: entradas;
                             elegir(id) => {
                                 root.elegir-aparato(id);
                             }
                         }
-                        Seccion { text: "Applications"; }
+                        Seccion { text: @tr("Applications"); }
                         if apps.length == 0: Text {
-                            text: "No application is playing sound";
+                            text: @tr("No application is playing sound");
                             font-size: 13px;
                             color: TintaMini.texto-suave;
                         }
@@ -552,7 +552,7 @@ export component PanelMini inherits Window {
                                     color: tinta;
                                 }
                                 toque-a := Toque {
-                                    ayuda: (a.mudo ? "Unmute " : "Mute ") + a.nombre;
+                                    ayuda: a.mudo ? @tr("Unmute {}", a.nombre) : @tr("Mute {}", a.nombre);
                                     mouse-cursor: pointer;
                                     accessible-role: button;
                                     accessible-label: self.ayuda;
@@ -564,7 +564,7 @@ export component PanelMini inherits Window {
                         }
                         Boton {
                             icono: "\u{e8b8}";
-                            texto: "Sound settings";
+                            texto: @tr("Sound settings");
                             clic => {
                                 root.ajustes();
                             }
@@ -634,7 +634,7 @@ export component PanelMini inherits Window {
                         }
                         Boton {
                             icono: "\u{e8b8}";
-                            texto: "Network settings";
+                            texto: @tr("Network settings");
                             clic => {
                                 root.ajustes();
                             }
@@ -645,7 +645,7 @@ export component PanelMini inherits Window {
                         spacing: 10px;
                         Titulo {
                             icono: "\u{e312}";
-                            texto: "Keyboard layout";
+                            texto: @tr("Keyboard layout");
                         }
                         Opciones {
                             lista: teclados;
@@ -654,13 +654,13 @@ export component PanelMini inherits Window {
                             }
                         }
                         Text {
-                            text: "Win + Space also switches between layouts.";
+                            text: @tr("Win + Space also switches between layouts.");
                             font-size: 11.5px;
                             color: TintaMini.texto-suave;
                         }
                         Boton {
                             icono: "\u{e8b8}";
-                            texto: "Language and keyboard";
+                            texto: @tr("Language and keyboard");
                             clic => {
                                 root.ajustes();
                             }
@@ -671,8 +671,8 @@ export component PanelMini inherits Window {
                         spacing: 10px;
                         Titulo {
                             icono: "\u{e158}";
-                            texto: "Mail";
-                            valor: correos-sin-leer == 0 ? "All caught up" : correos-sin-leer + " unread";
+                            texto: @tr("Mail");
+                            valor: correos-sin-leer == 0 ? @tr("All caught up") : @tr("{} unread", correos-sin-leer);
                         }
                         if correo-afuera != "": Rectangle {
                             height: 48px;
@@ -688,7 +688,7 @@ export component PanelMini inherits Window {
                             Text {
                                 x: 46px;
                                 width: parent.width - 60px;
-                                text: correo-afuera + " asks you to sign in again";
+                                text: @tr("{} asks you to sign in again", correo-afuera);
                                 font-size: 13px;
                                 color: TintaMini.sobre-alerta;
                                 overflow: elide;
@@ -765,14 +765,14 @@ export component PanelMini inherits Window {
                             spacing: 8px;
                             Boton {
                                 icono: "\u{e151}";
-                                texto: "Open mail";
+                                texto: @tr("Open mail");
                                 fondo: TintaMini.primario;
                                 tinta: TintaMini.sobre-primario;
                                 clic => { root.correo-abrir(0); }
                             }
                             if correos-sin-leer > 0: Boton {
                                 icono: "\u{e877}";
-                                texto: correo-pregunta ? "Mark " + correos-sin-leer + " as read?" : "Mark all read";
+                                texto: correo-pregunta ? @tr("Mark {} as read?", correos-sin-leer) : @tr("Mark all read");
                                 fondo: correo-pregunta ? TintaMini.alerta : TintaMini.realce;
                                 tinta: correo-pregunta ? TintaMini.sobre-alerta : TintaMini.sobre-realce;
                                 clic => {
@@ -820,7 +820,7 @@ export component PanelMini inherits Window {
                             Text {
                                 x: 84px;
                                 y: 20px;
-                                text: "Notifications";
+                                text: @tr("Notifications");
                                 font-size: 18px;
                                 font-weight: 500;
                                 color: TintaMini.texto;
@@ -828,7 +828,7 @@ export component PanelMini inherits Window {
                             Text {
                                 x: 84px;
                                 y: 45px;
-                                text: avisos-cuantos == 0 ? "All quiet" : avisos-cuantos == 1 ? "1 notification" : avisos-cuantos + " notifications";
+                                text: avisos-cuantos == 0 ? @tr("All quiet") : avisos-cuantos == 1 ? @tr("1 notification") : @tr("{} notifications", avisos-cuantos);
                                 font-size: 12.5px;
                                 color: TintaMini.texto-suave;
                             }
@@ -846,7 +846,7 @@ export component PanelMini inherits Window {
                             }
                             Text {
                                 x: 48px;
-                                text: "No notifications for now";
+                                text: @tr("No notifications for now");
                                 font-size: 13px;
                                 color: TintaMini.texto-suave;
                             }
@@ -966,7 +966,7 @@ export component PanelMini inherits Window {
                                                     color: TintaMini.texto-suave;
                                                 }
                                                 toque-x := Toque {
-                                                    ayuda: "Dismiss";
+                                                    ayuda: @tr("Dismiss");
                                                     mouse-cursor: pointer;
                                                     accessible-role: button;
                                                     accessible-label: self.ayuda;
@@ -984,7 +984,7 @@ export component PanelMini inherits Window {
                             spacing: 8px;
                             Boton {
                                 icono: no-molestar ? "\u{e644}" : "\u{e643}";
-                                texto: "Do not disturb";
+                                texto: @tr("Do not disturb");
                                 fondo: no-molestar ? TintaMini.primario : TintaMini.realce;
                                 tinta: no-molestar ? TintaMini.sobre-primario : TintaMini.sobre-realce;
                                 clic => {
@@ -993,7 +993,7 @@ export component PanelMini inherits Window {
                             }
                             if avisos-cuantos > 0: Boton {
                                 icono: "\u{e0b8}";
-                                texto: "Clear all";
+                                texto: @tr("Clear all");
                                 clic => {
                                     root.aviso-descartar("");
                                 }
@@ -1044,11 +1044,11 @@ export component PanelMini inherits Window {
                         HorizontalLayout {
                             spacing: 8px;
                             for b in [
-                                { icono: "\u{f675}", que: "izq", nombre: "Snap left" },  // splitscreen_left
-                                { icono: "\u{f674}", que: "der", nombre: "Snap right" },  // splitscreen_right
-                                { icono: "\u{e931}", que: "min", nombre: "Minimize" },
-                                { icono: ventana-maximizada ? "\u{f1cf}" : "\u{f1ce}", que: "max", nombre: ventana-maximizada ? "Restore" : "Maximize" },
-                                { icono: "\u{e5cd}", que: "cerrar", nombre: "Close window" },
+                                { icono: "\u{f675}", que: "izq", nombre: @tr("Snap left") },  // splitscreen_left
+                                { icono: "\u{f674}", que: "der", nombre: @tr("Snap right") },  // splitscreen_right
+                                { icono: "\u{e931}", que: "min", nombre: @tr("Minimize") },
+                                { icono: ventana-maximizada ? "\u{f1cf}" : "\u{f1ce}", que: "max", nombre: ventana-maximizada ? @tr("Restore") : @tr("Maximize") },
+                                { icono: "\u{e5cd}", que: "cerrar", nombre: @tr("Close window") },
                             ]: Boton {
                                 icono: b.icono;
                                 ayuda: b.nombre;

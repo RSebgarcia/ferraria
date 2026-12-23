@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::buzon::{self, CADA, DESHACER};
+use crate::idioma::frase;
 use crate::ui_mails::{self, Vista};
 
 /// Lo que esta abierto en la pagina.
@@ -59,8 +60,8 @@ fn de_la_cuenta(v: &Vista, abierta: bool, lugar: Option<(usize, usize)>) -> Fila
     let detalle = match otras {
         _ if v.afuera => "Google asks you to sign in again".to_string(),
         0 => v.id.clone(),
-        1 => format!("{}, 1 alias", v.id),
-        n => format!("{}, {n} aliases", v.id),
+        1 => frase("{}, 1 alias", &[&v.id]),
+        n => frase("{}, {} aliases", &[&v.id, &n]),
     };
     let clave = format!("{CUENTA}{}", v.id);
     let mut f = FilaAjuste {
@@ -73,7 +74,7 @@ fn de_la_cuenta(v: &Vista, abierta: bool, lugar: Option<(usize, usize)>) -> Fila
         ..fila(7, &clave, v.icono, &v.nombre, &detalle)
     };
     if v.afuera {
-        f.boton = "Sign in".into();
+        f.boton = tr("Sign in").into();
         f.boton_icono = "\u{e898}".into();
         f.unidad = format!("mail_entrar:{}", v.id).into();
     }
@@ -280,7 +281,7 @@ pub fn pagina(v: &[Vista], entrando: bool, a: &Abierto) -> Vec<SeccionAjuste> {
         ));
     }
     if o.avisa || o.sobre {
-        let cada = CADA.map(|n| opcion(&n.to_string(), "", &format!("{n} min"), n == o.cada));
+        let cada = CADA.map(|n| opcion(&n.to_string(), "", &frase("{} min", &[&n]), n == o.cada));
         nuevo.push(pegadas(
             (
                 "mail_cada",

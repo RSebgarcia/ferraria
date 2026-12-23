@@ -30,7 +30,7 @@ export component TarjetaCopiado inherits Rectangle {
         y: 14px;
         width: 160px;
         height: 30px;
-        text: "Clipboard";
+        text: @tr("Clipboard");
         font-size: 14px;
         font-weight: 600;
     }
@@ -40,7 +40,7 @@ export component TarjetaCopiado inherits Rectangle {
         y: 52px;
         width: parent.width - 48px;
         height: estado == 1 ? 84px : 148px;
-        text: estado == 1 ? "Clipboard history is off in Windows" : estado == 2 ? "Click to see what you copied" : "Nothing copied yet";
+        text: estado == 1 ? @tr("Clipboard history is off in Windows") : estado == 2 ? @tr("Click to see what you copied") : @tr("Nothing copied yet");
         font-size: 12.5px;
         color: TintaMini.texto-suave;
         horizontal-alignment: center;
@@ -58,7 +58,7 @@ export component TarjetaCopiado inherits Rectangle {
             background: TintaMini.texto.transparentize(abre.pressed ? 0.86 : abre.has-hover ? 0.92 : 1);
         }
         pide := Text {
-            text: "Turn on in Settings";
+            text: @tr("Turn on in Settings");
             font-size: 12.5px;
             font-weight: 500;
             color: TintaMini.sobre-realce;
@@ -66,14 +66,14 @@ export component TarjetaCopiado inherits Rectangle {
         abre := TouchArea {
             mouse-cursor: pointer;
             accessible-role: button;
-            accessible-label: "Turn on in Settings";
+            accessible-label: @tr("Turn on in Settings");
             clicked => { root.prender(); }
         }
     }
     if estado == 2: TouchArea {
         mouse-cursor: pointer;
         accessible-role: button;
-        accessible-label: "Show what you copied";
+        accessible-label: @tr("Show what you copied");
         clicked => { root.leer(); }
     }
 
@@ -117,14 +117,14 @@ export component TarjetaCopiado inherits Rectangle {
             hace := Linea {
                 x: parent.width - self.width - 10px;
                 width: self.preferred-width;
-                text: f.puesto ? "Copied" : f.hace;
+                text: f.puesto ? @tr("Copied") : f.hace;
                 font-size: 11.5px;
                 color: f.puesto ? TintaMini.primario : TintaMini.texto-suave;
             }
             toque := TouchArea {
                 mouse-cursor: pointer;
                 accessible-role: button;
-                accessible-label: "Copy " + f.texto;
+                accessible-label: @tr("Copy {}", f.texto);
                 clicked => { root.poner(i); }
             }
         }

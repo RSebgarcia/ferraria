@@ -8,6 +8,7 @@ mod mails;
 
 use crate::ajustes::{self, si, Ciudad, Opcion};
 use crate::config::{self, Config, Lado, Medidas, Tamano};
+use crate::idioma::{self, frase, tr};
 use crate::lugares::{paneles, Lugares, Panel, Sitio};
 use crate::monitores::{self, Monitor};
 use crate::sistema::{self, Orden};
@@ -229,8 +230,8 @@ fn fila(tipo: i32, clave: &str, icono: &str, titulo: &str, detalle: &str) -> Fil
         tipo,
         clave: clave.into(),
         icono: icono.into(),
-        titulo: titulo.into(),
-        detalle: detalle.into(),
+        titulo: tr(titulo).into(),
+        detalle: tr(detalle).into(),
         ..Default::default()
     }
 }
@@ -287,7 +288,7 @@ fn de_la_bandeja() -> Vec<FilaAjuste> {
 fn boton(clave: &str, icono: &str, titulo: &str, detalle: &str, b: (&str, &str)) -> FilaAjuste {
     FilaAjuste {
         boton_icono: b.0.into(),
-        boton: b.1.into(),
+        boton: tr(b.1).into(),
         ..fila(2, clave, icono, titulo, detalle)
     }
 }
@@ -303,7 +304,7 @@ fn opcion(id: &str, icono: &str, nombre: &str, elegida: bool) -> OpcionAjuste {
     OpcionAjuste {
         id: id.into(),
         icono: icono.into(),
-        nombre: nombre.into(),
+        nombre: tr(nombre).into(),
         elegida,
         ..Default::default()
     }
@@ -311,14 +312,14 @@ fn opcion(id: &str, icono: &str, nombre: &str, elegida: bool) -> OpcionAjuste {
 
 fn atajo(teclas: &str, que: &str) -> OpcionAjuste {
     OpcionAjuste {
-        teclas: lista(teclas.split(" + ").map(Into::into).collect()),
+        teclas: lista(teclas.split(" + ").map(|t| tr(t).into()).collect()),
         ..opcion("", "", que, false)
     }
 }
 
 fn seccion(titulo: &str, filas: Vec<FilaAjuste>) -> SeccionAjuste {
     SeccionAjuste {
-        titulo: titulo.into(),
+        titulo: tr(titulo).into(),
         numero: 0,
         filas: lista(filas),
     }
@@ -356,12 +357,15 @@ fn id_de(p: Option<Panel>) -> &'static str {
 /// Lleva a Positions, con ese panel ya elegido (None = la barra).
 fn sale(p: Option<Panel>) -> FilaAjuste {
     let (titulo, ahora) = match p {
-        None => ("Where the bar goes".into(), "In Positions"),
+        None => (tr("Where the bar goes").into(), "In Positions"),
         Some(p) => {
-            let nombre = de_panel(p).0.to_lowercase();
+            let nombre = tr(de_panel(p).0).to_lowercase();
             let varios = matches!(p, Panel::Avisos | Panel::Utilidades);
-            let s = if varios { "" } else { "s" };
-            let titulo = format!("Where the {nombre} come{s} from");
+            let titulo = if varios {
+                frase("Where the {} come from", &[&nombre])
+            } else {
+                frase("Where the {} comes from", &[&nombre])
+            };
             (titulo, ajustes::sitio(p).nombre())
         }
     };
@@ -372,11 +376,11 @@ fn sale(p: Option<Panel>) -> FilaAjuste {
 /// Donde hay que llevar el mouse para abrirlo.
 fn con_el_mouse(p: Panel) -> String {
     let s = ajustes::sitio(p);
-    let nombre = s.nombre().to_lowercase();
+    let nombre = tr(s.nombre()).to_lowercase();
     if s.esquina() == 0 {
-        format!("In the middle of the {nombre} edge")
+        frase("In the middle of the {} edge", &[&nombre])
     } else {
-        format!("At the {nombre} corner")
+        frase("At the {} corner", &[&nombre])
     }
 }
 
@@ -406,6 +410,9 @@ const fn pagina(
         texto,
     }
 }
+
+/// Va con el numero de version en su lugar.
+const DE_LA_VERSION: &str = "Ferraria for Windows {}, GPL-3.0 license.";
 
 /// En el orden en que se ven, con el titulo del grupo en la primera de cada uno.
 const PAGINAS: [Pagina; 15] = [
@@ -507,17 +514,7 @@ const PAGINAS: [Pagina; 15] = [
         "Extras",
         "Free programs that Ferraria works with. Each one is optional and comes from its authors.",
     ),
-    pagina(
-        ACERCA,
-        "",
-        "\u{e88e}",
-        "About",
-        concat!(
-            "Ferraria for Windows ",
-            env!("CARGO_PKG_VERSION"),
-            ", GPL-3.0 license."
-        ),
-    ),
+    pagina(ACERCA, "", "\u{e88e}", "About", DE_LA_VERSION),
 ];
 
 /// Las que hay en esta PC: sin el registro de Google no hay mails.
@@ -631,28 +628,34 @@ impl Ventana {
                 .count();
             match cuantas {
                 0 => (
-                    "Nothing found".into(),
+                    tr("Nothing found").into(),
                     "Try another word, like volume, corner or color.",
                 ),
-                1 => ("1 result".into(), "You can change it right here."),
-                c => (format!("{c} results"), "You can change them right here."),
+                1 => (tr("1 result").into(), "You can change it right here."),
+                c => (
+                    frase("{} results", &[&c]),
+                    "You can change them right here.",
+                ),
             }
         } else {
             let p = PAGINAS.iter().find(|p| p.n == n);
             let p = p.map_or(
-                ("Welcome to Ferraria", "Five quick steps to make it yours."),
+                ("Welcome to Ferraria", "Six quick steps to make it yours."),
                 |p| (p.nombre, p.texto),
             );
-            (p.0.to_string(), p.1)
+            (tr(p.0).to_string(), p.1)
         };
         p.set_titulo(titulo.into());
-        p.set_texto(texto.into());
+        p.set_texto(match texto {
+            DE_LA_VERSION => frase(texto, &[&actualizar::VERSION]).into(),
+            t => tr(t).into(),
+        });
         if self.entradas.row_count() != paginas().count() {
             let v = vec![OpcionAjuste::default(); paginas().count()];
             self.entradas.set_vec(v);
         }
         let entradas = paginas().map(|p| OpcionAjuste {
-            detalle: p.grupo.into(),
+            detalle: tr(p.grupo).into(),
             ..opcion(
                 &p.n.to_string(),
                 p.icono,
@@ -668,7 +671,8 @@ impl Ventana {
         p.set_falta_reiniciar(
             self.medidas.0 != self.medidas.1.get()
                 || self.tamano.0 != self.tamano.1.get()
-                || self.glaze != si(Opcion::GlazeWm),
+                || self.glaze != si(Opcion::GlazeWm)
+                || ajustes::idioma() != idioma::actual(),
         );
         let igual = !desde_cero
             && self.secciones.row_count() == v.len()
@@ -744,7 +748,7 @@ impl Ventana {
                         f.opciones.iter().map(|o| o.nombre.to_string()).collect();
                     let todo = format!(
                         "{} {} {} {} {}",
-                        p.nombre,
+                        tr(p.nombre),
                         s.titulo,
                         f.titulo,
                         f.detalle,
@@ -759,14 +763,14 @@ impl Ventana {
                         16 => {
                             let salen = paneles().map(|o| sale(Some(o.0)));
                             filas.extend(
-                                salen.filter(|f| esta(&format!("{} {}", p.nombre, f.titulo))),
+                                salen.filter(|f| esta(&format!("{} {}", tr(p.nombre), f.titulo))),
                             );
                         }
                         // De los atajos, solo los que dicen eso
                         8 => {
                             let dice = |o: &OpcionAjuste| {
                                 let teclas: Vec<String> = o.teclas.iter().map(Into::into).collect();
-                                esta(&format!("shortcut {} {}", o.nombre, teclas.join(" ")))
+                                esta(&format!("shortcut atajo {} {}", o.nombre, teclas.join(" ")))
                             };
                             let van: Vec<_> = f.opciones.iter().filter(dice).collect();
                             if !van.is_empty() {
@@ -806,6 +810,7 @@ impl Ventana {
         ];
         let elegir = opcion("elegir_fondo", "\u{e413}", "Choose a wallpaper", false);
         let pasos = vec![
+            seccion("Language", vec![del_idioma()]),
             seccion(
                 "Wallpaper",
                 vec![
@@ -1119,7 +1124,7 @@ impl Ventana {
         let f = match elegido {
             None => FilaAjuste {
                 boton_icono: "\u{f7e5}".into(),
-                boton: "What it shows".into(),
+                boton: tr("What it shows").into(),
                 unidad: format!("ir:{BARRA}").into(),
                 ..fila(16, "", "", "Bar", "One edge, the same on every screen.")
             },
@@ -1134,14 +1139,14 @@ impl Ventana {
                     primero: s.celda().0,
                     ultimo: s.celda().1,
                     boton_icono: "\u{e037}".into(),
-                    boton: "See it".into(),
+                    boton: tr("See it").into(),
                     unidad: "mapa_ver".into(),
                     ..fila(
                         16,
                         clave,
                         icono,
                         nombre,
-                        &format!("{}. {como}.", s.nombre()),
+                        &format!("{}. {}.", tr(s.nombre()), tr(como)),
                     )
                 }
             }
@@ -1181,8 +1186,8 @@ impl Ventana {
     /// Dice cual se tuvo que mover.
     fn contar(&self, otro: Option<Panel>, l: &Lugares, por: &str) {
         *self.paso.borrow_mut() = otro.map_or(String::new(), |o| {
-            let va = l.de(o).nombre().to_lowercase();
-            format!("{} moved to the {va}{por}", de_panel(o).0)
+            let va = tr(l.de(o).nombre()).to_lowercase();
+            frase("{} moved to the {}{}", &[&tr(de_panel(o).0), &va, &tr(por)])
         });
     }
 
@@ -1500,7 +1505,7 @@ impl Ventana {
 
     fn acerca(&self) -> Vec<SeccionAjuste> {
         let tarjeta = |icono, nombre, detalle: &str| OpcionAjuste {
-            detalle: detalle.into(),
+            detalle: tr(detalle).into(),
             ..opcion("", icono, nombre, false)
         };
         let tarjetas = vec![
@@ -1526,14 +1531,15 @@ impl Ventana {
             _ if !actualizar::se_actualiza() => {
                 "This copy was built from its source folder and updates from there".into()
             }
-            Paso::Nada => format!("Version {}", actualizar::VERSION),
-            Paso::Mirando => "Checking…".into(),
-            Paso::Bajando(v) => format!("Downloading version {v}…"),
-            Paso::AlDia => format!("Version {} is the latest", actualizar::VERSION),
-            Paso::Lista(v) => {
-                format!("Version {v} is ready: it starts the next time Ferraria opens")
-            }
-            Paso::Fallo(e) => (*e).into(),
+            Paso::Nada => frase("Version {}", &[&actualizar::VERSION]),
+            Paso::Mirando => tr("Checking…").into(),
+            Paso::Bajando(v) => frase("Downloading version {}…", &[&v]),
+            Paso::AlDia => frase("Version {} is the latest", &[&actualizar::VERSION]),
+            Paso::Lista(v) => frase(
+                "Version {} is ready: it starts the next time Ferraria opens",
+                &[&v],
+            ),
+            Paso::Fallo(e) => tr(e).into(),
         };
         let icono = "\u{e923}";
         let mut versiones = vec![match paso {
@@ -1564,6 +1570,7 @@ impl Ventana {
         }
         let credito = |icono, titulo, detalle| fila(2, "", icono, titulo, detalle);
         vec![
+            seccion("Language", vec![del_idioma()]),
             seccion("Updates", versiones),
             seccion(
                 "More",
@@ -1721,6 +1728,7 @@ impl Ventana {
             return;
         }
         match clave {
+            "idioma" => ajustes::poner_idioma(id),
             "modo" => tema::elegir(|a| a.modo = id.into()),
             "esquema" => tema::elegir(|a| a.esquema = id.into()),
             "variante" => tema::elegir(|a| {
@@ -1824,7 +1832,7 @@ impl Ventana {
 
     fn en_ciudad(self: &Rc<Self>, c: Ciudad) {
         let donde = if c.lugar.is_empty() {
-            "Approximate location"
+            tr("Approximate location")
         } else {
             c.nombre.as_str()
         };
@@ -1847,7 +1855,7 @@ impl Ventana {
             "mapa_de_siempre" => {
                 self.mover_barra(Lado::Izquierda);
                 ajustes::poner_lugares(Lugares::DE_SIEMPRE);
-                *self.paso.borrow_mut() = "Everything is back in its place".into();
+                *self.paso.borrow_mut() = tr("Everything is back in its place").into();
                 self.pintar(false);
             }
             "elegir_fondo" => {
@@ -1912,7 +1920,7 @@ fn de_extras(estan: &[bool]) -> Vec<FilaAjuste> {
             let con = |detalle: &str, b| boton(&que, e.icono, e.nombre, detalle, b);
             match extras::paso(i) {
                 Some(Paso::Espera) => quieta("Waiting for the other one to finish"),
-                Some(Paso::Bajando(p)) => quieta(&format!("Downloading… {p} %")),
+                Some(Paso::Bajando(p)) => quieta(&frase("Downloading… {} %", &[&p])),
                 Some(Paso::Instalando) => quieta("Installing… Windows may ask for permission"),
                 // Es el unico que Ferraria abre al arrancar
                 Some(Paso::Listo) if e.nombre == "GlazeWM" => FilaAjuste {
@@ -1922,7 +1930,7 @@ fn de_extras(estan: &[bool]) -> Vec<FilaAjuste> {
                         ("\u{f053}", "Restart"),
                     )
                 },
-                _ if estan[i] => quieta(&format!("Installed · {}", e.que)),
+                _ if estan[i] => quieta(&frase("Installed · {}", &[&tr(e.que)])),
                 Some(Paso::Fallo(m)) => con(m, ("\u{e5d5}", "Try again")),
                 _ => con(
                     &format!("{} · {} MB", e.que, e.megas),
@@ -1986,7 +1994,7 @@ fn notitas() -> Vec<FilaAjuste> {
         Pareja::Con(otro, si) => {
             let mut v = soltar(
                 "\u{e0cb}",
-                &format!("Paired with {otro}"),
+                &frase("Paired with {}", &[&otro]),
                 if si {
                     "Connected. The notes are in the dashboard"
                 } else {
@@ -2058,6 +2066,22 @@ fn isla() -> FilaAjuste {
         "\u{f06a}",
         "Dynamic island",
         "New songs and notifications at the top of the screen",
+    )
+}
+
+/// Con el nombre en los dos idiomas: asi lo encuentra quien no entiende el que esta puesto (CAE-161).
+fn del_idioma() -> FilaAjuste {
+    let elegido = ajustes::idioma();
+    let v = idioma::IDIOMAS.map(|(id, nombre)| opcion(id, "", nombre, id == elegido));
+    con_opciones(
+        fila(
+            5,
+            "idioma",
+            "\u{e8e2}",
+            "Language / Idioma",
+            "It changes when Ferraria restarts",
+        ),
+        v.to_vec(),
     )
 }
 
@@ -2182,8 +2206,8 @@ fn partes(orden: &[String], abajo: bool) -> Vec<FilaAjuste> {
         ("Top", "Bottom")
     };
     let dibujo = FilaAjuste {
-        texto: desde.into(),
-        unidad: hasta.into(),
+        texto: tr(desde).into(),
+        unidad: tr(hasta).into(),
         ..en_chico(LARGO, 38.0, 1.0, chica.collect())
     };
     let ultimo = puestas.len().saturating_sub(1);

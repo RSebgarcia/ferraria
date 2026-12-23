@@ -2,6 +2,7 @@
 //! y los ajustes. Sin otra PC emparejada no corre nada.
 
 use crate::ajustes::{si, Opcion};
+use crate::idioma::tr;
 use crate::inactividad;
 use crate::notas::{Ahora, Cambio, Cuaderno};
 use crate::notas_red::{self as red, Enlace};
@@ -212,7 +213,7 @@ pub fn poner_foto(f: String) {
 pub fn elegir_foto() {
     std::thread::spawn(|| {
         let filtro = "Pictures\0*.jpg;*.jpeg;*.png;*.gif\0";
-        let Some(ruta) = preguntar_archivo(filtro, "Choose your picture") else {
+        let Some(ruta) = preguntar_archivo(filtro, tr("Choose your picture")) else {
             return;
         };
         match retrato::de_archivo(ruta.as_ref()) {
@@ -229,7 +230,7 @@ pub fn elegir_foto() {
 pub fn elegir_sonido() {
     std::thread::spawn(|| {
         let filtro = "Sounds\0*.mp3;*.wav;*.m4a;*.aac;*.wma;*.flac;*.ogg;*.opus\0";
-        let Some(ruta) = preguntar_archivo(filtro, "Choose the call sound") else {
+        let Some(ruta) = preguntar_archivo(filtro, tr("Choose the call sound")) else {
             return;
         };
         // Aparte: la ventana de abrir deja este hilo atado a ella
@@ -330,14 +331,14 @@ pub fn llamar() {
     despertar();
     ui_tablero::irse();
     SUENA.set(Llamada::Sale);
-    ui_avisos::llamada(false, &otro, PREGUNTA, |l| foto(false, l));
+    ui_avisos::llamada(false, &otro, tr(PREGUNTA), |l| foto(false, l));
     cortar_en(DURA, |a| &mut a.llamo);
 }
 
 fn llaman() {
     let Some(c) = CUADERNO.get() else { return };
-    let se_ve =
-        !avisos::no_molestar() && ui_avisos::llamada(true, &nombre(), PREGUNTA, |l| foto(false, l));
+    let se_ve = !avisos::no_molestar()
+        && ui_avisos::llamada(true, &nombre(), tr(PREGUNTA), |l| foto(false, l));
     if !se_ve {
         // Queda como una nota sin ver
         return c.poner_ahora(|a| a.me_llaman = None);
@@ -386,7 +387,7 @@ fn repasar_llamada() {
             ui_avisos::llamada_fin();
         }
         Llamada::Sale if a.llamo.is_none() => {
-            ui_avisos::llamada_dice("No answer", false);
+            ui_avisos::llamada_dice(tr("No answer"), false);
         }
         _ => return,
     }

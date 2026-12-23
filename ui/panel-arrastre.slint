@@ -59,7 +59,7 @@ export component PanelArrastre inherits Window {
             y: 185px;
             width: 196px;
             height: 16px;
-            text: destino != "" ? "Move to space " + destino : "Drop it on the other screen";
+            text: destino != "" ? @tr("Move to space {}", destino) : @tr("Drop it on the other screen");
             font-size: 11.5px;
             font-weight: destino != "" ? 600 : 400;
             color: destino != "" ? TintaMini.primario : TintaMini.texto-suave;

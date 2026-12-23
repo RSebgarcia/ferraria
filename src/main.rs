@@ -32,6 +32,7 @@ mod estado;
 mod extras;
 mod fondos;
 mod glazewm;
+mod idioma;
 mod inactividad;
 mod inicio;
 mod jira;
@@ -145,6 +146,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     let pagina = ui_ajustes::esperar_a_la_anterior();
     let (mut cfg, aviso) = config::cargar();
     ajustes::arrancar(&mut cfg);
+    idioma::arrancar(ajustes::idioma());
     // La barra y el marco van a un tamano y lo que se despliega, a otro (CAE-92)
     let (interfaz, popups) = tamano::grupos(&monitores::lista(), cfg.medidas, cfg.tamano);
     let (mons, mons_p) = (interfaz.mons, popups.mons);
@@ -165,6 +167,12 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     let mut marcos = Vec::new();
     for (i, m) in mons.iter().enumerate() {
         let f = Marco::new()?;
+        if i == 0 {
+            // Slint arranca con el idioma de Windows: hay que decirselo siempre, con la primera ya creada
+            if slint::select_bundled_translation(idioma::actual()).is_err() {
+                registro::anotar("idioma: no se pudo poner en las pantallas");
+            }
+        }
         f.set_nombre(format!("ferraria-marco-{i}").into());
         f.set_superficie(config::color(&cfg.colores.superficie));
         f.set_izquierda(cfg.medidas.izquierda());
@@ -1149,6 +1157,10 @@ mod pruebas {
             .with_winit_window_attributes_hook(|a| a.with_active(false))
             .select()
             .unwrap();
+        // Con FERRARIA_IDIOMA=es se dibuja en castellano (CAE-161)
+        crate::idioma::arrancar(&std::env::var("FERRARIA_IDIOMA").unwrap_or_default());
+        let _primera = crate::Marco::new().unwrap();
+        slint::select_bundled_translation(crate::idioma::actual()).unwrap();
     }
 
     /// Dibuja la barra en los cuatro bordes, afuera de la pantalla, y la guarda en la carpeta FERRARIA_VOLCAR

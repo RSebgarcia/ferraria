@@ -6,6 +6,7 @@
 use crate::ajustes::{self, si, Opcion};
 use crate::avisos::{self, Aviso};
 use crate::config::{Config, Medidas};
+use crate::idioma::tr;
 use crate::lugares::{Panel, Sitio};
 use crate::medios::{self, Cancion, Pedido};
 use crate::monitores::{self, Monitor};
@@ -49,7 +50,7 @@ pub fn avisar(icono: &'static str, titulo: &str, mensaje: &str, tipo: Tipo) {
     if calla && !matches!(tipo, Tipo::Urgente | Tipo::Pedido) {
         return;
     }
-    let (titulo, mensaje) = (titulo.to_string(), mensaje.to_string());
+    let (titulo, mensaje) = (tr(titulo).to_string(), tr(mensaje).to_string());
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(p) = PILA.with_borrow(|p| p.clone()) {
             p.mostrar(icono, titulo, mensaje, tipo, |_| Image::default());

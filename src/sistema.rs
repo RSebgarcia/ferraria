@@ -4,6 +4,7 @@
 
 use crate::ajustes::{si, Opcion};
 use crate::avisos;
+use crate::idioma::{frase, mayuscula, tr, DIAS, MESES};
 use crate::red::{self, Tipo as Conexion};
 use crate::sonido::{self, Nivel, Sonido};
 use crate::teclado;
@@ -124,7 +125,7 @@ pub fn arrancar(mut partes: Vec<String>, pintar: impl Fn(Vista) + Send + 'static
         let mut mirando: Option<(usize, Mirada)> = None;
         let mut medidor = red::Medidor::default();
         let (mut red, mut bateria, mut bluetooth) =
-            (item("red", "\u{e1da}", "Offline".into()), None, None);
+            (item("red", "\u{e1da}", tr("Offline").into()), None, None);
         // Al arrancar se acomoda todo de a poco: hasta los 5 segundos no se avisa nada
         let inicio = Instant::now();
         let mut antes = Vigilado::default();
@@ -196,7 +197,7 @@ pub fn arrancar(mut partes: Vec<String>, pintar: impl Fn(Vista) + Send + 'static
                                 "teclado" => item_teclado(&teclado::idioma(layout)),
                                 "mayus" => Item {
                                     visible: antes.mayus,
-                                    ..item("mayus", "\u{f7de}", "Caps Lock is on".into())
+                                    ..item("mayus", "\u{f7de}", tr("Caps Lock is on").into())
                                 },
                                 "microfono" => microfono(sonido.as_ref()?.leer(false)),
                                 "volumen" => volumen(sonido.as_ref()?.leer(true)),
@@ -295,36 +296,10 @@ fn ahora() -> SYSTEMTIME {
 }
 
 fn fecha(t: &SYSTEMTIME) -> String {
-    const DIAS: [&str; 7] = [
-        "Sunday",
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-    ];
-    const MESES: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
-    format!(
-        "{}, {} {}, {}",
-        DIAS[t.wDayOfWeek as usize % 7],
-        MESES[(t.wMonth as usize + 11) % 12],
-        t.wDay,
-        t.wYear
-    )
+    let dia = tr(DIAS[(t.wDayOfWeek as usize + 6) % 7]);
+    let mes = tr(MESES[(t.wMonth as usize + 11) % 12]);
+    let texto = frase("{}, {} {}, {}", &[&dia, &mes, &t.wDay, &t.wYear]);
+    mayuscula(&texto)
 }
 
 fn item_teclado(layout: &str) -> Item {
@@ -341,7 +316,7 @@ fn item_teclado(layout: &str) -> Item {
             corto.chars().take(2).collect()
         },
         tono: Tono::Suave,
-        ..item("teclado", "", format!("Keyboard layout: {layout}"))
+        ..item("teclado", "", frase("Keyboard layout: {}", &[&layout]))
     }
 }
 
@@ -349,7 +324,7 @@ fn item_teclado(layout: &str) -> Item {
 
 fn nivel(n: &Nivel) -> String {
     if n.2 {
-        format!("{}: muted", n.0)
+        frase("{}: muted", &[&n.0])
     } else {
         format!("{}: {} %", n.0, n.1)
     }
@@ -367,7 +342,7 @@ pub fn icono_volumen(volumen: i32, mudo: bool) -> &'static str {
 
 fn volumen(n: Option<Nivel>) -> Item {
     let Some(n) = n else {
-        return item("volumen", "\u{e04f}", "No audio output".into());
+        return item("volumen", "\u{e04f}", tr("No audio output").into());
     };
     let icono = icono_volumen(n.1, n.2);
     Item {
@@ -383,10 +358,10 @@ fn la_otra_pc(otra: Option<(String, bool)>) -> Item {
             visible: false,
             ..item("persona", "\u{e7fd}", String::new())
         },
-        Some((n, false)) => item("persona", "\u{e7fd}", format!("{n} is free to talk")),
+        Some((n, false)) => item("persona", "\u{e7fd}", frase("{} is free to talk", &[&n])),
         Some((n, true)) => Item {
             tono: Tono::Alerta,
-            ..item("persona", "\u{e311}", format!("{n} is in a meeting"))
+            ..item("persona", "\u{e311}", frase("{} is in a meeting", &[&n]))
         },
     }
 }
@@ -406,10 +381,10 @@ fn microfono(n: Option<Nivel>) -> Item {
 
 fn leer_red() -> Item {
     match red::leer() {
-        None => item("red", "\u{e1da}", "Offline".into()),
-        Some((Conexion::Vpn, _)) => item("red", "\u{e62f}", "VPN connected".into()),
-        Some((Conexion::Cable, _)) => item("red", "\u{eb2f}", "Ethernet connected".into()),
-        Some((Conexion::Wifi(b), n)) => item("red", wifi(b), format!("Wi-Fi: {n}")),
+        None => item("red", "\u{e1da}", tr("Offline").into()),
+        Some((Conexion::Vpn, _)) => item("red", "\u{e62f}", tr("VPN connected").into()),
+        Some((Conexion::Cable, _)) => item("red", "\u{eb2f}", tr("Ethernet connected").into()),
+        Some((Conexion::Wifi(b), n)) => item("red", wifi(b), frase("Wi-Fi: {}", &[&n])),
     }
 }
 
@@ -430,11 +405,11 @@ fn leer_bluetooth() -> Option<Item> {
         .into_iter()
         .find(|r| r.Kind() == Ok(RadioKind::Bluetooth))?;
     Some(if r.State() == Ok(RadioState::On) {
-        item("bluetooth", "\u{e1a7}", "Bluetooth: on".into())
+        item("bluetooth", "\u{e1a7}", tr("Bluetooth: on").into())
     } else {
         Item {
             tono: Tono::Suave,
-            ..item("bluetooth", "\u{e1a9}", "Bluetooth: off".into())
+            ..item("bluetooth", "\u{e1a9}", tr("Bluetooth: off").into())
         }
     })
 }
@@ -488,9 +463,9 @@ fn bateria(por: usize, cargando: bool, minutos: Option<u32>) -> Item {
     let resto = match minutos {
         _ if cargando => "charging".into(),
         _ if por == 100 => "charged".into(),
-        Some(m) if m >= 60 => format!("{} h {:02} min left", m / 60, m % 60),
-        Some(m) => format!("{m} min left"),
-        None => "on battery".into(),
+        Some(m) if m >= 60 => frase("{} h {} min left", &[&(m / 60), &format!("{:02}", m % 60)]),
+        Some(m) => frase("{} min left", &[&m]),
+        None => tr("on battery").into(),
     };
     Item {
         texto: por.to_string(),
@@ -499,7 +474,11 @@ fn bateria(por: usize, cargando: bool, minutos: Option<u32>) -> Item {
             _ if por <= 15 => Tono::Alerta,
             _ => Tono::Normal,
         },
-        ..item("bateria", icono, format!("Battery: {por} %, {resto}"))
+        ..item(
+            "bateria",
+            icono,
+            frase("Battery: {} %, {}", &[&por, &resto]),
+        )
     }
 }
 
@@ -511,8 +490,8 @@ fn con_sobre(mut v: Vec<Item>, sobre: Option<(usize, bool)>) -> Vec<Item> {
         return v;
     };
     let ayuda = match nuevos {
-        0 => "Mail".to_string(),
-        n => format!("Mail ({n} unread)"),
+        0 => tr("Mail").to_string(),
+        n => frase("Mail ({} unread)", &[&n]),
     };
     let sobre = Item {
         contador: nuevos,
@@ -536,11 +515,11 @@ fn campana((nuevas, todas): (usize, usize), callada: bool) -> Item {
         _ => "\u{e7f4}",
     };
     let mut ayuda = match nuevas {
-        0 => "Notifications".to_string(),
-        n => format!("Notifications ({n} unread)"),
+        0 => tr("Notifications").to_string(),
+        n => frase("Notifications ({} unread)", &[&n]),
     };
     if callada {
-        ayuda += " · Do not disturb";
+        ayuda += tr(" · Do not disturb");
     }
     Item {
         contador: nuevas,
@@ -618,7 +597,7 @@ fn cambios(a: &Vigilado, b: &Vigilado, sistema: bool, bateria: bool) -> Vec<Dich
             } else {
                 ("Low battery", Tipo::Alerta)
             };
-            let m = format!("Only {por} % left, plug in the charger");
+            let m = frase("Only {} % left, plug in the charger", &[&por]);
             v.push(("\u{e19c}", t.to_string(), m, tipo));
         }
     }

@@ -10,6 +10,7 @@ use crate::config::{Config, Medidas};
 use crate::correo::{
     self, Adjunto, Carta, Correo, Cuerpo, Fallo, Llegado, Remitente, SinLeer, Tanda,
 };
+use crate::idioma::{corto, frase, tr, MESES};
 use crate::lanzador::normal;
 use crate::lugares::Panel;
 use crate::monitores::{self, Monitor};
@@ -281,7 +282,7 @@ fn respuesta(m: &Mail) -> Borrador {
             m.responder_a.clone()
         },
         asunto,
-        texto: format!("\n\n{} wrote:\n{}", m.de, citado.join("\n")),
+        texto: frase("\n\n{} wrote:\n{}", &[&m.de, &citado.join("\n")]),
         responde: m.id,
         ..Default::default()
     }
@@ -618,7 +619,7 @@ impl Bandeja {
         let nuevas = |c: &Casilla| sin_leer_de(c, &mails, solo);
         let todas = CuentaMail {
             id: TODAS.into(),
-            nombre: "All mail".into(),
+            nombre: tr("All mail").into(),
             icono: "\u{e156}".into(),
             nuevas: casillas.iter().map(nuevas).sum(),
             ..Default::default()
@@ -677,7 +678,7 @@ impl Bandeja {
             });
             filas.push(FilaMail {
                 id: m.id,
-                dia: if otro { dia.into() } else { "".into() },
+                dia: if otro { tr(dia).into() } else { "".into() },
                 de: m.de.as_str().into(),
                 asunto: m.asunto.as_str().into(),
                 hora: m.hora.as_str().into(),
@@ -692,24 +693,24 @@ impl Bandeja {
         let trayendo = casillas.iter().filter(visible).any(|c| c.trayendo);
         let (icono, titulo, detalle) = match () {
             _ if !palabras.is_empty() && self.buscando.get() > 0 => {
-                ("\u{e8b6}", "Searching", "In all your Gmail")
+                ("\u{e8b6}", tr("Searching"), tr("In all your Gmail"))
             }
             _ if !palabras.is_empty() => (
                 "\u{e8b6}",
-                "Nothing matches",
+                tr("Nothing matches"),
                 // Lo que no se bajo lo busca Gmail, y a los programas no les contesta por media palabra
                 if self.correo.is_some() {
-                    "Gmail needs the whole word"
+                    tr("Gmail needs the whole word")
                 } else {
-                    "Try the sender or a word of the subject"
+                    tr("Try the sender or a word of the subject")
                 },
             ),
-            _ if trayendo => ("\u{e627}", "Loading your mail", ""),
-            _ => ("\u{e156}", "Nothing here", ""),
+            _ if trayendo => ("\u{e627}", tr("Loading your mail"), ""),
+            _ => ("\u{e156}", tr("Nothing here"), ""),
         };
         p.set_trayendo(trayendo);
         p.set_nada_icono(icono.into());
-        p.set_nada_titulo(titulo.into());
+        p.set_nada_titulo(tr(titulo).into());
         p.set_nada_detalle(detalle.into());
         p.set_largo(y);
         p.set_filas(modelo(filas));
@@ -738,7 +739,7 @@ impl Bandeja {
             p.set_cuando(
                 match m.dia {
                     "Today" => m.hora.clone(),
-                    d => format!("{d}, {}", m.hora),
+                    d => format!("{}, {}", tr(d), m.hora),
                 }
                 .into(),
             );
@@ -856,7 +857,7 @@ impl Bandeja {
         let r = las.iter().find(|r| r.0 == id);
         self.panel.set_w_desde(id.into());
         self.panel
-            .set_w_desde_nombre(r.map_or("Choose an address", |r| r.1.as_str()).into());
+            .set_w_desde_nombre(r.map_or(tr("Choose an address"), |r| r.1.as_str()).into());
     }
 
     fn maneja(&self, cuenta: &str) -> bool {
@@ -865,7 +866,7 @@ impl Bandeja {
     }
 
     fn pedir_permiso(self: &Rc<Self>, cuenta: &str) {
-        let t = format!("Sign in again to manage {}", self.nombre(cuenta));
+        let t = frase("Sign in again to manage {}", &[&self.nombre(cuenta)]);
         self.preguntar(&t, "Sign in", Pregunta::Entrar(cuenta.into()));
     }
 
@@ -1025,7 +1026,7 @@ impl Bandeja {
     fn enviar(self: &Rc<Self>) {
         let mut b = self.en_la_hoja();
         let Some(para) = direcciones(&b.para) else {
-            self.panel.set_w_error("Check the address".into());
+            self.panel.set_w_error(tr("Check the address").into());
             return self.panel.invoke_enfocar_para();
         };
         b.para = para;
@@ -1034,7 +1035,7 @@ impl Bandeja {
             // Se desconecto mientras se escribia
             return self.decir("Choose who sends it", Duration::from_secs(4));
         };
-        let texto = format!("Sending from {desde}");
+        let texto = frase("Sending from {}", &[&desde]);
         let espera = espera_al_mandar();
         // Si habia otro esperando, ese ya no se deshace
         self.despachar();
@@ -1106,15 +1107,15 @@ impl Bandeja {
         };
         let t = match f {
             // Pudo haber llegado y cortarse la respuesta: que mire antes de mandarlo dos veces
-            Fallo::SinRed => "No connection. Check Sent before trying again".to_string(),
+            Fallo::SinRed => tr("No connection. Check Sent before trying again").to_string(),
             // Los programas, tambien adentro de un zip, no los deja pasar
             Fallo::Otro(n) if !b.archivos.is_empty() => {
-                format!("Gmail did not accept the mail or its files ({n})")
+                frase("Gmail did not accept the mail or its files ({})", &[&n])
             }
-            Fallo::Otro(n) => format!("Gmail did not send the mail ({n})"),
-            Fallo::SinArchivo => "Not sent: a file was moved or cannot be read".into(),
-            Fallo::Apurado => "Gmail did not send it: too many requests".into(),
-            _ => "Not sent: sign in again first".into(),
+            Fallo::Otro(n) => frase("Gmail did not send the mail ({})", &[&n]),
+            Fallo::SinArchivo => tr("Not sent: a file was moved or cannot be read").into(),
+            Fallo::Apurado => tr("Gmail did not send it: too many requests").into(),
+            _ => tr("Not sent: sign in again first").into(),
         };
         self.anotar_afuera(cuenta, f);
         self.sin_salir.borrow_mut().push(b);
@@ -1172,7 +1173,7 @@ impl Bandeja {
     }
 
     fn decir(self: &Rc<Self>, t: &str, cuanto: Duration) {
-        self.panel.set_aviso(t.into());
+        self.panel.set_aviso(tr(t).into());
         self.panel.set_aviso_deshacer(false);
         *self.pregunta.borrow_mut() = None;
         let yo = self.clone();
@@ -1192,7 +1193,7 @@ impl Bandeja {
             _ => ESPERA,
         };
         self.decir(t, cuanto);
-        self.panel.set_aviso_boton(boton.into());
+        self.panel.set_aviso_boton(tr(boton).into());
         self.panel.set_aviso_deshacer(true);
         *self.pregunta.borrow_mut() = Some(p);
     }
@@ -1384,8 +1385,8 @@ impl Bandeja {
             .map(|c| c.nuevas.unwrap_or(0))
             .sum();
         let t = match cuantos {
-            0 => "Mark everything as read?".into(),
-            n => format!("Mark {n} as read? This has no undo"),
+            0 => tr("Mark everything as read?").into(),
+            n => frase("Mark {} as read? This has no undo", &[&n]),
         };
         self.preguntar(&t, "Mark read", Pregunta::TodoLeido(si));
     }
@@ -1811,7 +1812,7 @@ impl Bandeja {
                 de: m.de.as_str().into(),
                 asunto: m.asunto.as_str().into(),
                 hora: match m.dia {
-                    "Yesterday" => m.dia.into(),
+                    "Yesterday" => tr(m.dia).into(),
                     _ => m.hora.as_str().into(),
                 },
                 cuenta: match casillas.iter().find(|c| c.id == m.cuenta) {
@@ -1949,10 +1950,10 @@ impl Bandeja {
             Fallo::Afuera => return,
             Fallo::SinPermiso => return self.pedir_permiso(cuenta),
             Fallo::Cancelado => return,
-            Fallo::SinRed => "No connection with Gmail".into(),
-            Fallo::Apurado => "Gmail asks to wait a minute".into(),
-            Fallo::SinArchivo => "Could not read the file".into(),
-            Fallo::Otro(n) => format!("Gmail did not answer well ({n})"),
+            Fallo::SinRed => tr("No connection with Gmail").into(),
+            Fallo::Apurado => tr("Gmail asks to wait a minute").into(),
+            Fallo::SinArchivo => tr("Could not read the file").into(),
+            Fallo::Otro(n) => frase("Gmail did not answer well ({})", &[&n]),
         };
         self.decir(&t, Duration::from_secs(5));
     }
@@ -2060,7 +2061,7 @@ impl Bandeja {
         m.mensaje = c.mensaje;
         m.referencias = c.referencias;
         m.texto = if c.texto.is_empty() {
-            "This mail has no text. Open it in the browser to see it.".into()
+            tr("This mail has no text. Open it in the browser to see it.").into()
         } else {
             c.texto
         };
@@ -2083,8 +2084,10 @@ impl Bandeja {
             ArchivoMail {
                 nombre: a.nombre.as_str().into(),
                 detalle: match () {
-                    _ if baja => "Downloading".into(),
-                    _ if adjuntos::es_programa(&a.nombre) => format!("{mide}, save only").into(),
+                    _ if baja => tr("Downloading").into(),
+                    _ if adjuntos::es_programa(&a.nombre) => {
+                        frase("{}, save only", &[&mide]).into()
+                    }
                     _ => mide.into(),
                 },
                 icono: adjuntos::icono(&a.nombre).into(),
@@ -2182,7 +2185,7 @@ impl Bandeja {
                     }
                     Ok(Ok(ruta)) => {
                         let n = ruta.file_name().unwrap_or_default().to_string_lossy();
-                        let t = format!("Saved {}", recortado(&n, 40));
+                        let t = frase("Saved {}", &[&recortado(&n, 40)]);
                         yo.preguntar(&t, "Show", Pregunta::Mostrar(ruta));
                     }
                 }
@@ -2326,7 +2329,7 @@ impl Bandeja {
 
     fn preguntar_si_soltar(self: &Rc<Self>) {
         let c = self.cuenta.borrow().clone();
-        let t = format!("Disconnect {c}?");
+        let t = frase("Disconnect {}?", &[&c]);
         self.preguntar(&t, "Disconnect", Pregunta::Soltar(c));
     }
 
@@ -2451,20 +2454,16 @@ fn fecha(t: &SYSTEMTIME, hoy: &SYSTEMTIME) -> (&'static str, String) {
         let (a, m) = if m < 3 { (a - 1, m + 9) } else { (a, m - 3) };
         a * 365 + a / 4 - a / 100 + a / 400 + (m * 153 + 2) / 5 + t.wDay as i64
     };
-    const MESES: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let mes = MESES[(t.wMonth as usize).clamp(1, 12) - 1];
+    let mes = corto(MESES[(t.wMonth as usize).clamp(1, 12) - 1]);
+    let del_mes = frase("{} {}", &[&mes, &t.wDay]);
     let hora = format!("{:02}:{:02}", t.wHour, t.wMinute);
     match dias(hoy) - dias(t) {
         ..=0 => ("Today", hora),
         1 => ("Yesterday", hora),
-        n if n < 7 => ("This week", format!("{mes} {}", t.wDay)),
-        _ if (t.wYear, t.wMonth) == (hoy.wYear, hoy.wMonth) => {
-            ("This month", format!("{mes} {}", t.wDay))
-        }
-        _ if t.wYear == hoy.wYear => ("Older", format!("{mes} {}", t.wDay)),
-        _ => ("Older", format!("{mes} {}, {}", t.wDay, t.wYear)),
+        n if n < 7 => ("This week", del_mes),
+        _ if (t.wYear, t.wMonth) == (hoy.wYear, hoy.wMonth) => ("This month", del_mes),
+        _ if t.wYear == hoy.wYear => ("Older", del_mes),
+        _ => ("Older", frase("{} {}, {}", &[&mes, &t.wDay, &t.wYear])),
     }
 }
 

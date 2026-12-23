@@ -1,0 +1,3215 @@
+msgid ""
+msgstr ""
+"Language: es\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid " · Do not disturb"
+msgstr " · No molestar"
+
+msgid " · new activity"
+msgstr " · hay novedades"
+
+msgid "(no subject)"
+msgstr "(sin asunto)"
+
+msgid ", the bar goes there now"
+msgstr ", ahora la barra va ahí"
+
+msgid "/pdf, /xls, /app, /settings… in the launcher"
+msgstr "/pdf, /xls, /app, /settings… en el lanzador"
+
+msgid "1 hour"
+msgstr "1 hora"
+
+msgid "1 notification"
+msgstr "1 notificación"
+
+msgid "1 result"
+msgstr "1 resultado"
+
+msgid "1 tab"
+msgstr "1 pestaña"
+
+msgid "1 thing to do"
+msgstr "1 pendiente"
+
+msgid "1 thing to do: {}"
+msgstr "1 pendiente: {}"
+
+msgid "1 window"
+msgstr "1 ventana"
+
+msgid "10 min"
+msgstr "10 min"
+
+msgid "2 hours"
+msgstr "2 horas"
+
+msgid "20 min"
+msgstr "20 min"
+
+msgid "3 hours"
+msgstr "3 horas"
+
+msgid "30 min"
+msgstr "30 min"
+
+msgid "30 minutes more"
+msgstr "30 minutos más"
+
+msgid "5 min"
+msgstr "5 min"
+
+msgid "8 matches Windows 11 windows"
+msgstr "8 coincide con las ventanas de Windows 11"
+
+msgid ": in the launcher"
+msgstr ": en el lanzador"
+
+msgid "> in the launcher"
+msgstr "> en el lanzador"
+
+msgid "\n\n{} wrote:\n{}"
+msgstr "\n\n{} escribió:\n{}"
+
+msgid "A black and white wallpaper gives a palette without color"
+msgstr "Un fondo en blanco y negro da una paleta sin color"
+
+msgid "A full palette from your wallpaper, dark or light."
+msgstr "Una paleta completa sacada de tu fondo, oscura o clara."
+
+msgid "A light Spotify player. Needs Spotify Premium"
+msgstr "Un reproductor de Spotify liviano. Necesita Spotify Premium"
+
+msgid "A light WhatsApp, with its unread messages in the bar"
+msgstr "Un WhatsApp liviano, con los mensajes sin leer en la barra"
+
+msgid "A list, with reminders at a time"
+msgstr "Una lista, con avisos a su hora"
+
+msgid "A long page, scrolled and joined by ShareX"
+msgstr "Una página larga, ShareX la recorre y la une"
+
+msgid "A panel that was there moves"
+msgstr "El panel que estaba ahí se corre"
+
+msgid "About"
+msgstr "Acerca de"
+
+msgid "Accounts"
+msgstr "Cuentas"
+
+msgid "Actions"
+msgstr "Acciones"
+
+msgid "Actions, wallpapers, colors and clipboard"
+msgstr "Acciones, fondos, colores y portapapeles"
+
+msgid "Active scheme"
+msgstr "El esquema de ahora"
+
+msgid "Active variant"
+msgstr "La variante de ahora"
+
+msgid "Active window"
+msgstr "Ventana activa"
+
+msgid "Adapter"
+msgstr "Adaptador"
+
+msgid "Add"
+msgstr "Agregar"
+
+msgid "Add a to-do"
+msgstr "Anotar un pendiente"
+
+msgid "Add a to-do, like: Call mom 18:30"
+msgstr "Anotá algo, como: Llamar a mamá 18:30"
+
+msgid "Add account"
+msgstr "Agregar cuenta"
+
+msgid "Add or remove images, the picker updates itself"
+msgstr "Agregá o sacá imágenes, el selector se actualiza solo"
+
+msgid "Advanced options"
+msgstr "Opciones avanzadas"
+
+msgid "After a second"
+msgstr "Al segundo"
+
+msgid "After you press Send"
+msgstr "Después de apretar Enviar"
+
+msgid "Agenda"
+msgstr "Agenda"
+
+msgid "All caught up"
+msgstr "Estás al día"
+
+msgid "All mail"
+msgstr "Todos"
+
+msgid "All quiet"
+msgstr "Todo tranquilo"
+
+msgid "All the shortcuts"
+msgstr "Todos los atajos"
+
+msgid "Also in the power menu and the launcher"
+msgstr "También en el menú de apagado y el lanzador"
+
+msgid "Also with the panel closed"
+msgstr "También con el panel cerrado"
+
+msgid "Alt + Space"
+msgstr "Alt + Espacio"
+
+msgid "An area of the screen, with ShareX"
+msgstr "Una zona de la pantalla, con ShareX"
+
+msgid "An area, its text, a recording and the folder"
+msgstr "Una zona, su texto, una grabación y la carpeta"
+
+msgid "Animations"
+msgstr "Animaciones"
+
+msgid "Another program is using it"
+msgstr "Lo está usando otro programa"
+
+msgid "Another program is using the clipboard"
+msgstr "Otro programa está usando el portapapeles"
+
+msgid "ANSWERED"
+msgstr "CONTESTÓ"
+
+msgid "Appearance"
+msgstr "Apariencia"
+
+msgid "Appears after"
+msgstr "Aparece a los"
+
+msgid "Application"
+msgstr "Aplicación"
+
+msgid "Applications"
+msgstr "Aplicaciones"
+
+msgid "Approximate location"
+msgstr "Ubicación aproximada"
+
+msgid "Apps"
+msgstr "Apps"
+
+msgid "Apps in the background"
+msgstr "Apps en segundo plano"
+
+msgid "Apps, files, music and answers."
+msgstr "Apps, archivos, música y respuestas."
+
+msgid "April"
+msgstr "abril"
+
+msgid "Archive"
+msgstr "Archivar"
+
+msgid "Archived"
+msgstr "Archivado"
+
+msgid "Are you there?"
+msgstr "¿Estás ahí?"
+
+msgid "Area"
+msgstr "Zona"
+
+msgid "Arranging windows…"
+msgstr "Acomodando las ventanas…"
+
+msgid "Ask {} if they are there"
+msgstr "Preguntale a {} si está ahí"
+
+msgid "At the {} corner"
+msgstr "En la esquina, {}"
+
+msgid "At {}, {}. Cancel it in the power menu"
+msgstr "A las {}, {}. Se cancela en el menú de apagado"
+
+msgid "Attach"
+msgstr "Adjuntar"
+
+msgid "Attach files"
+msgstr "Adjuntar archivos"
+
+msgid "Audio devices, keyboard layout, Caps Lock, Num Lock and charger"
+msgstr "Audio, distribución del teclado, mayúsculas, Bloq Num y cargador"
+
+msgid "Audio input"
+msgstr "Entrada de audio"
+
+msgid "Audio output"
+msgstr "Salida de audio"
+
+msgid "August"
+msgstr "agosto"
+
+msgid "Auto"
+msgstr "Automático"
+
+msgid "Auto follows the mode of Windows"
+msgstr "Automático sigue el modo de Windows"
+
+msgid "Awake"
+msgstr "Despierta"
+
+msgid "away"
+msgstr "ausente"
+
+msgid "Back"
+msgstr "Volver"
+
+msgid "Back to it"
+msgstr "A seguir"
+
+msgid "Back to this month"
+msgstr "Volver a este mes"
+
+msgid "Background"
+msgstr "Fondo"
+
+msgid "Bar"
+msgstr "Barra"
+
+msgid "Bar position"
+msgstr "Posición de la barra"
+
+msgid "Bar thickness"
+msgstr "Grosor de la barra"
+
+msgid "Battery"
+msgstr "Batería"
+
+msgid "Battery: {} %, {}"
+msgstr "Batería: {} %, {}"
+
+msgid "Black"
+msgstr "Negro"
+
+msgid "Bluetooth: off"
+msgstr "Bluetooth: apagado"
+
+msgid "Bluetooth: on"
+msgstr "Bluetooth: prendido"
+
+msgid "Blur"
+msgstr "Borroso"
+
+msgid "Bold"
+msgstr "Gruesa"
+
+msgid "Border thickness"
+msgstr "Grosor del borde"
+
+msgid "Bottom"
+msgstr "Abajo"
+
+msgid "Bottom left"
+msgstr "Abajo a la izquierda"
+
+msgid "Bottom right"
+msgstr "Abajo a la derecha"
+
+msgid "Bottom right corner"
+msgstr "Esquina de abajo a la derecha"
+
+msgid "Break"
+msgstr "Descanso"
+
+msgid "Break time!"
+msgstr "¡A descansar!"
+
+msgid "Brightness"
+msgstr "Brillo"
+
+msgid "Bring it from Gmail"
+msgstr "Traerla de Gmail"
+
+msgid "Browser"
+msgstr "Web"
+
+msgid "Built with"
+msgstr "Hecha con"
+
+msgid "By hand"
+msgstr "A mano"
+
+msgid "caelestia-dots: the original design, colors and motion (GPL-3.0)"
+msgstr "caelestia-dots: el diseño, los colores y el movimiento originales (GPL-3.0)"
+
+msgid "Calculator"
+msgstr "Calculadora"
+
+msgid "Calendar"
+msgstr "Calendario"
+
+msgid "CALL ENDED"
+msgstr "LLAMADA TERMINADA"
+
+msgid "Call sound"
+msgstr "Sonido de llamada"
+
+msgid "CALLING"
+msgstr "LLAMANDO"
+
+msgid "CALLING YOU"
+msgstr "TE LLAMA"
+
+msgid "Can sleep"
+msgstr "Puede dormir"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Cancel shutdown"
+msgstr "Cancelar el apagado"
+
+msgid "Cancelled"
+msgstr "Cancelado"
+
+msgid "Caps Lock"
+msgstr "Mayúsculas"
+
+msgid "Caps Lock is on"
+msgstr "Mayúsculas activadas"
+
+msgid "Caps Lock off"
+msgstr "Mayúsculas desactivadas"
+
+msgid "Caps Lock on"
+msgstr "Mayúsculas activadas"
+
+msgid "Capture a page longer than the screen"
+msgstr "Capturar una página más larga que la pantalla"
+
+msgid "Capture a part of the screen"
+msgstr "Capturar una parte de la pantalla"
+
+msgid "Capture an area"
+msgstr "Capturar una zona"
+
+msgid "Capture one window"
+msgstr "Capturar una ventana"
+
+msgid "Capture the full screen"
+msgstr "Capturar la pantalla entera"
+
+msgid "Capture the whole screen"
+msgstr "Capturar toda la pantalla"
+
+msgid "Capture the window"
+msgstr "Capturar la ventana"
+
+msgid "Captures"
+msgstr "Capturas"
+
+msgid "Card titles"
+msgstr "Títulos de las tarjetas"
+
+msgid "Cards"
+msgstr "Tarjetas"
+
+msgid "Centered"
+msgstr "Centrada"
+
+msgid "Change it"
+msgstr "Cambiarlo"
+
+msgid "Change workspace"
+msgstr "Cambiar de escritorio"
+
+msgid "Charge"
+msgstr "Carga"
+
+msgid "Charger plugged in"
+msgstr "Cargador enchufado"
+
+msgid "Charger unplugged"
+msgstr "Cargador desenchufado"
+
+msgid "Cheat sheet of every shortcut"
+msgstr "La lista de todos los atajos"
+
+msgid "Check every"
+msgstr "Revisar cada"
+
+msgid "Check now"
+msgstr "Buscar ahora"
+
+msgid "Check the address"
+msgstr "Revisá la dirección"
+
+msgid "Checking your mail"
+msgstr "Revisando tus mails"
+
+msgid "Checking…"
+msgstr "Buscando…"
+
+msgid "Checks GitHub every few hours. Your settings are kept"
+msgstr "Mira GitHub cada unas horas. Tus ajustes se conservan"
+
+msgid "Choose"
+msgstr "Elegir"
+
+msgid "Choose a time"
+msgstr "Elegir la hora"
+
+msgid "Choose a wallpaper"
+msgstr "Elegir un fondo"
+
+msgid "Choose an address"
+msgstr "Elegí una dirección"
+
+msgid "Choose the call sound"
+msgstr "Elegí el sonido de llamada"
+
+msgid "Choose who sends it"
+msgstr "Elegí desde dónde se manda"
+
+msgid "Choose your picture"
+msgstr "Elegí tu foto"
+
+msgid "City"
+msgstr "Ciudad"
+
+msgid "City for the weather (empty: approximate, from your connection)"
+msgstr "Ciudad para el clima (vacío: aproximada, por tu conexión)"
+
+msgid "City not found"
+msgstr "No se encontró la ciudad"
+
+msgid "Clear all"
+msgstr "Borrar todo"
+
+msgid "Clear done"
+msgstr "Borrar los hechos"
+
+msgid "clear sky"
+msgstr "despejado"
+
+msgid "Click the clock or press Win + Alt + A"
+msgstr "Clic en el reloj o Win + Alt + A"
+
+msgid "Click the power button"
+msgstr "Clic en el botón de apagado"
+
+msgid "Click to see what you copied"
+msgstr "Hacé clic para ver lo que copiaste"
+
+msgid "Clipboard"
+msgstr "Portapapeles"
+
+msgid "Clipboard history"
+msgstr "Historial del portapapeles"
+
+msgid "Clipboard history is off"
+msgstr "El historial del portapapeles está apagado"
+
+msgid "Clipboard history is off in Windows"
+msgstr "El historial del portapapeles está apagado en Windows"
+
+msgid "Clock"
+msgstr "Reloj"
+
+msgid "Clock, background and what is around it"
+msgstr "El reloj, el fondo y lo que va alrededor"
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Close the Windows session"
+msgstr "Cerrar la sesión de Windows"
+
+msgid "Close window"
+msgstr "Cerrar la ventana"
+
+msgid "Code"
+msgstr "Código"
+
+msgid "Code of the other PC"
+msgstr "Código de la otra PC"
+
+msgid "Collapse"
+msgstr "Plegar"
+
+msgid "Collapse the system tray"
+msgstr "Plegar la bandeja del sistema"
+
+msgid "Collecting data…"
+msgstr "Juntando datos…"
+
+msgid "Color picker"
+msgstr "Selector de color"
+
+msgid "Color scheme"
+msgstr "Esquema de colores"
+
+msgid "Color schemes"
+msgstr "Esquemas de colores"
+
+msgid "Colors from the wallpaper"
+msgstr "Colores del fondo"
+
+msgid "Colors, bar, panels and shortcuts (Win+Alt+S)"
+msgstr "Colores, barra, paneles y atajos (Win+Alt+S)"
+
+msgid "Colors, glass and motion."
+msgstr "Colores, vidrio y movimiento."
+
+msgid "Community"
+msgstr "Comunidad"
+
+msgid "Connect Gmail"
+msgstr "Conectar Gmail"
+
+msgid "Connected. The notes are in the dashboard"
+msgstr "Conectada. Las notas están en el tablero"
+
+msgid "Content"
+msgstr "Contenido"
+
+msgid "Copied"
+msgstr "Copiado"
+
+msgid "Copy a color from the screen (Win+Alt+C)"
+msgstr "Copiar un color de la pantalla (Win+Alt+C)"
+
+msgid "Copy text"
+msgstr "Copiar texto"
+
+msgid "Copy the text in a part of the screen"
+msgstr "Copiar el texto de una parte de la pantalla"
+
+msgid "Copy {}"
+msgstr "Copiar {}"
+
+msgid "Could not copy it"
+msgstr "No se pudo copiar"
+
+msgid "Could not reach GitHub. Try again later"
+msgstr "No se pudo llegar a GitHub. Probá más tarde"
+
+msgid "Could not read the file"
+msgstr "No se pudo leer el archivo"
+
+msgid "Could not replace the program file"
+msgstr "No se pudo reemplazar el archivo del programa"
+
+msgid "Could not save the code"
+msgstr "No se pudo guardar el código"
+
+msgid "Could not save the download"
+msgstr "No se pudo guardar la descarga"
+
+msgid "Could not save the file"
+msgstr "No se pudo guardar el archivo"
+
+msgid "Could not save the picture"
+msgstr "No se pudo guardar la foto"
+
+msgid "Could not save the sound"
+msgstr "No se pudo guardar el sonido"
+
+msgid "CPU and memory"
+msgstr "CPU y memoria"
+
+msgid "CPU {}%, memory {}%"
+msgstr "CPU {}%, memoria {}%"
+
+msgid "Credits"
+msgstr "Créditos"
+
+msgid "Ctrl+Enter: send     Esc: back, keeps the draft"
+msgstr "Ctrl+Enter: enviar     Esc: volver, guarda el borrador"
+
+msgid "Current: {}"
+msgstr "Ahora: {}"
+
+msgid "Customize"
+msgstr "Personalizar"
+
+msgid "Dark"
+msgstr "Oscuro"
+
+msgid "Dark and light"
+msgstr "Oscuro y claro"
+
+msgid "Dark mode"
+msgstr "Modo oscuro"
+
+msgid "Dark or light"
+msgstr "Oscuro o claro"
+
+msgid "Dashboard"
+msgstr "Tablero"
+
+msgid "Day line"
+msgstr "Línea del día"
+
+msgid "December"
+msgstr "diciembre"
+
+msgid "Delete"
+msgstr "Borrar"
+
+msgid "Delete {}"
+msgstr "Borrar {}"
+
+msgid "Desktop 1"
+msgstr "Escritorio 1"
+
+msgid "Desktop clock"
+msgstr "Reloj del escritorio"
+
+msgid "Desktop {}"
+msgstr "Escritorio {}"
+
+msgid "Details"
+msgstr "Detalles"
+
+msgid "Dim"
+msgstr "Sombra"
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Disconnect"
+msgstr "Desconectar"
+
+msgid "Disconnect this account?"
+msgstr "¿Desconectar esta cuenta?"
+
+msgid "Disconnect {}?"
+msgstr "¿Desconectar {}?"
+
+msgid "Disk C:"
+msgstr "Disco C:"
+
+msgid "Dismiss"
+msgstr "Descartar"
+
+msgid "Do not disturb"
+msgstr "No molestar"
+
+msgid "Done"
+msgstr "Listo"
+
+msgid "Download"
+msgstr "Bajada"
+
+msgid "Download new versions"
+msgstr "Bajar las versiones nuevas"
+
+msgid "Downloading"
+msgstr "Bajando"
+
+msgid "Downloading version {}…"
+msgstr "Bajando la versión {}…"
+
+msgid "Downloading… {} %"
+msgstr "Bajando… {} %"
+
+msgid "Drag anything on the preview to another spot."
+msgstr "Arrastrá las cosas en la vista previa."
+
+msgid "Drag the bar and the panels to where you want them."
+msgstr "Arrastrá la barra y los paneles a donde los quieras."
+
+msgid "Drag the cards to change their order."
+msgstr "Arrastrá las tarjetas para cambiarles el orden."
+
+msgid "Drag the widgets to change their order. The music goes at either end."
+msgstr "Arrastrá los widgets para cambiarles el orden. La música va en una de las puntas."
+
+msgid "drizzle"
+msgstr "llovizna"
+
+msgid "Drop it on the other screen"
+msgstr "Soltala en la otra pantalla"
+
+msgid "Drop to attach"
+msgstr "Soltá para adjuntar"
+
+msgid "Drop to write a mail with this"
+msgstr "Soltá para mandarlo en un mail"
+
+msgid "Dry run"
+msgstr "Ensayo"
+
+msgid "Dynamic"
+msgstr "Dinámico"
+
+msgid "Dynamic island"
+msgstr "Isla dinámica"
+
+msgid "Dynamic scheme variant"
+msgstr "Variante del esquema dinámico"
+
+msgid "Dynamic variant"
+msgstr "Variante dinámica"
+
+msgid "Dynamic variants"
+msgstr "Variantes dinámicas"
+
+msgid "Each wallpaper gives a matching palette. Shortcut: Alt+E."
+msgstr "Cada fondo da su propia paleta. Atajo: Alt+E."
+
+msgid "Emojis"
+msgstr "Emojis"
+
+msgid "Empty text"
+msgstr "Texto vacío"
+
+msgid "Enter to copy the result"
+msgstr "Enter para copiar el resultado"
+
+msgid "Enter to paste"
+msgstr "Enter para pegar"
+
+msgid "Enter: reply     Ctrl+E: archive     Del: delete     Esc: close"
+msgstr "Enter: contestar     Ctrl+E: archivar     Supr: borrar     Esc: cerrar"
+
+msgid "Enter: sign in     Esc: close"
+msgstr "Enter: entrar     Esc: cerrar"
+
+msgid "Envelope in the bar"
+msgstr "Sobre en la barra"
+
+msgid "Esc: close"
+msgstr "Esc: cerrar"
+
+msgid "Essential shortcuts"
+msgstr "Atajos principales"
+
+msgid "Ethernet connected"
+msgstr "Conectada por cable"
+
+msgid "Even while music plays"
+msgstr "Aunque suene música"
+
+msgid "Every monitor, with ShareX"
+msgstr "Todos los monitores, con ShareX"
+
+msgid "Everything"
+msgstr "Todo"
+
+msgid "Everything back in its place"
+msgstr "Todo a su lugar"
+
+msgid "Everything from the keyboard"
+msgstr "Todo desde el teclado"
+
+msgid "Everything from the keyboard and the mouse."
+msgstr "Todo desde el teclado y el mouse."
+
+msgid "Everything is back in its place"
+msgstr "Todo volvió a su lugar"
+
+msgid "Exit Steam"
+msgstr "Salir de Steam"
+
+msgid "Expressive"
+msgstr "Expresiva"
+
+msgid "Expressive motion"
+msgstr "Expresivo"
+
+msgid "Extras"
+msgstr "Extras"
+
+msgid "February"
+msgstr "febrero"
+
+msgid "Feels like"
+msgstr "Sensación"
+
+msgid "Ferraria for Windows {}, GPL-3.0 license."
+msgstr "Ferraria para Windows {}, licencia GPL-3.0."
+
+msgid "Ferraria settings"
+msgstr "Ajustes de Ferraria"
+
+msgid "Ferraria was not connected"
+msgstr "Ferraria no quedó conectada"
+
+msgid "Ferraria {} is ready"
+msgstr "Ferraria {} está lista"
+
+msgid "Fidelity"
+msgstr "Fidelidad"
+
+msgid "Files"
+msgstr "Archivos"
+
+msgid "Fills up as the day goes by"
+msgstr "Se llena a medida que pasa el día"
+
+msgid "Find an emoji"
+msgstr "Buscar un emoji"
+
+msgid "Find and paste an emoji (Win+Alt+.)"
+msgstr "Buscar y pegar un emoji (Win+Alt+.)"
+
+msgid "Finish in the browser"
+msgstr "Terminá en el navegador"
+
+msgid "Finish in your browser"
+msgstr "Terminá en el navegador"
+
+msgid "Fixed palettes, light or dark"
+msgstr "Paletas fijas, claras u oscuras"
+
+msgid "Flip"
+msgstr "Tarjetas"
+
+msgid "Floating"
+msgstr "Flotantes"
+
+msgid "Focus"
+msgstr "Foco"
+
+msgid "Focus time and breaks"
+msgstr "Tiempo de foco y descansos"
+
+msgid "fog"
+msgstr "niebla"
+
+msgid "Folder"
+msgstr "Carpeta"
+
+msgid "Folder not found"
+msgstr "No se encontró la carpeta"
+
+msgid "Folders"
+msgstr "Carpetas"
+
+msgid "Folders cannot be attached. Zip them first"
+msgstr "No se pueden adjuntar carpetas. Comprimilas primero"
+
+msgid "Four icons stay visible, the rest go behind an arrow"
+msgstr "Quedan cuatro íconos a la vista, los demás van detrás de una flecha"
+
+msgid "Frame"
+msgstr "Marco"
+
+msgid "Frame corners"
+msgstr "Esquinas del marco"
+
+msgid "free"
+msgstr "libre"
+
+msgid "Free programs that Ferraria works with. Each one is optional and comes from its authors."
+msgstr "Programas gratis con los que Ferraria se lleva bien. Todos son opcionales y vienen de sus autores."
+
+msgid "freezing drizzle"
+msgstr "llovizna helada"
+
+msgid "freezing fog"
+msgstr "niebla helada"
+
+msgid "freezing rain"
+msgstr "lluvia helada"
+
+msgid "Fri"
+msgstr "Vie"
+
+msgid "Friday"
+msgstr "viernes"
+
+msgid "Friends"
+msgstr "Amigos"
+
+msgid "From"
+msgstr "De"
+
+msgid "From LRCLIB, in Media and the idle screen. Off, nothing is sent"
+msgstr "De LRCLIB, en Música y la pantalla de reposo. Apagado, no se manda nada"
+
+msgid "From Open-Meteo. Off, nothing is sent"
+msgstr "De Open-Meteo. Apagado, no se manda nada"
+
+msgid "From the wallpaper"
+msgstr "Del fondo"
+
+msgid "From {}"
+msgstr "De {}"
+
+msgid "Fruit Salad"
+msgstr "Ensalada de frutas"
+
+msgid "Full"
+msgstr "Grande"
+
+msgid "Full screen"
+msgstr "Pantalla"
+
+msgid "Game mode"
+msgstr "Modo juego"
+
+msgid "Game mode: off"
+msgstr "Modo juego: no"
+
+msgid "Game mode: on"
+msgstr "Modo juego: sí"
+
+msgid "Games"
+msgstr "Juegos"
+
+msgid "Gap"
+msgstr "Espacio"
+
+msgid "GitHub answered something unexpected"
+msgstr "GitHub contestó algo inesperado"
+
+msgid "Glass"
+msgstr "Vidrio"
+
+msgid "Glass and motion"
+msgstr "Vidrio y movimiento"
+
+msgid "Glass opacity"
+msgstr "Opacidad del vidrio"
+
+msgid "GlazeWM, and systray-util for the tray"
+msgstr "GlazeWM, y systray-util para la bandeja"
+
+msgid "Gmail asks to wait a minute"
+msgstr "Gmail pide esperar un minuto"
+
+msgid "Gmail did not accept the mail or its files ({})"
+msgstr "Gmail no aceptó el mail o sus archivos ({})"
+
+msgid "Gmail did not answer well ({})"
+msgstr "Gmail no contestó bien ({})"
+
+msgid "Gmail did not send it: too many requests"
+msgstr "Gmail no lo envió: demasiados pedidos"
+
+msgid "Gmail did not send the mail ({})"
+msgstr "Gmail no envió el mail ({})"
+
+msgid "Gmail needs the whole word"
+msgstr "Gmail necesita la palabra entera"
+
+msgid "Go to a workspace"
+msgstr "Ir a un escritorio"
+
+msgid "Goes under what you write"
+msgstr "Va debajo de lo que escribís"
+
+msgid "Good afternoon"
+msgstr "Buenas tardes"
+
+msgid "Good evening"
+msgstr "Buenas noches"
+
+msgid "Good morning"
+msgstr "Buen día"
+
+msgid "Good night"
+msgstr "Buenas noches"
+
+msgid "Google asks you to sign in again"
+msgstr "Google pide que entres de nuevo"
+
+msgid "Google did not give permission. Try again and tick the Gmail box"
+msgstr "Google no dio permiso. Probá otra vez y tildá la casilla de Gmail"
+
+msgid "Google did not let Ferraria in. Try again"
+msgstr "Google no dejó entrar a Ferraria. Probá otra vez"
+
+msgid "GPU {}%"
+msgstr "GPU {}%"
+
+msgid "Graphics card"
+msgstr "Placa de video"
+
+msgid "Greeting"
+msgstr "Saludo"
+
+msgid "Grouped by app"
+msgstr "Agrupadas por app"
+
+msgid "Header"
+msgstr "Encabezado"
+
+msgid "heavy drizzle"
+msgstr "llovizna fuerte"
+
+msgid "heavy rain"
+msgstr "lluvia fuerte"
+
+msgid "heavy snow"
+msgstr "nevada fuerte"
+
+msgid "heavy snow showers"
+msgstr "chaparrones de nieve fuertes"
+
+msgid "Height"
+msgstr "Alto"
+
+msgid "Help"
+msgstr "Ayuda"
+
+msgid "Hidden"
+msgstr "Oculto"
+
+msgid "Hidden from the bar"
+msgstr "Oculto de la barra"
+
+msgid "Hidden from the launcher"
+msgstr "Oculta del lanzador"
+
+msgid "Hidden tray icons"
+msgstr "Íconos de la bandeja ocultos"
+
+msgid "Hide from the bar"
+msgstr "Ocultar de la barra"
+
+msgid "Hide from the launcher"
+msgstr "Ocultar del lanzador"
+
+msgid "Hides it while Ferraria is open; it comes back by itself"
+msgstr "La esconde mientras Ferraria está abierta; vuelve sola"
+
+msgid "High {}°, low {}°"
+msgstr "Máxima {}°, mínima {}°"
+
+msgid "Home"
+msgstr "Casa"
+
+msgid "Hot corner"
+msgstr "Esquina activa"
+
+msgid "Hours and minutes"
+msgstr "Horas y minutos"
+
+msgid "Hover the logo"
+msgstr "Mouse sobre el logo"
+
+msgid "Hover the right edge"
+msgstr "Mouse en el borde derecho"
+
+msgid "Hover the top edge"
+msgstr "Mouse en el borde de arriba"
+
+msgid "How big everything is and how round."
+msgstr "Qué tan grande y qué tan redondo es todo."
+
+msgid "How Ferraria gets along with Windows."
+msgstr "Cómo se lleva Ferraria con Windows."
+
+msgid "How it looks"
+msgstr "Cómo se ve"
+
+msgid "How it opens"
+msgstr "Cómo se abre"
+
+msgid "How much the glass covers"
+msgstr "Cuánto tapa el vidrio"
+
+msgid "How windows are arranged, including the ones already open."
+msgstr "Cómo se acomodan las ventanas, también las que ya están abiertas."
+
+msgid "Humidity"
+msgstr "Humedad"
+
+msgid "Icon"
+msgstr "Ícono"
+
+msgid "Idle screen"
+msgstr "Pantalla de reposo"
+
+msgid "Image"
+msgstr "Imagen"
+
+msgid "In 1 hour"
+msgstr "En 1 hora"
+
+msgid "In 15 min"
+msgstr "En 15 min"
+
+msgid "In all your Gmail"
+msgstr "En todo tu Gmail"
+
+msgid "In Gmail too"
+msgstr "También en Gmail"
+
+msgid "In Positions"
+msgstr "En Posiciones"
+
+msgid "In Shortcuts and Screen capture. Off, they are shorter"
+msgstr "En Atajos y Captura de pantalla. Apagados, son más bajas"
+
+msgid "In Size and shape"
+msgstr "En Tamaño y forma"
+
+msgid "In the clocks of the bar and the dashboard"
+msgstr "En los relojes de la barra y del tablero"
+
+msgid "In the launcher"
+msgstr "En el lanzador"
+
+msgid "In the middle of the {} edge"
+msgstr "En el medio, {}"
+
+msgid "in {}"
+msgstr "en {}"
+
+msgid "Indexing {}"
+msgstr "Indexando {}"
+
+msgid "Input"
+msgstr "Entrada"
+
+msgid "Install"
+msgstr "Instalar"
+
+msgid "Installed · {}"
+msgstr "Instalado · {}"
+
+msgid "Installed. Ferraria starts using it when it restarts"
+msgstr "Instalado. Ferraria lo usa desde que se reinicie"
+
+msgid "Installing… Windows may ask for permission"
+msgstr "Instalando… Windows puede pedir permiso"
+
+msgid "Interface"
+msgstr "Interfaz"
+
+msgid "IPv4 address"
+msgstr "Dirección IPv4"
+
+msgid "is away"
+msgstr "está ausente"
+
+msgid "is free"
+msgstr "está libre"
+
+msgid "is in a meeting"
+msgstr "está en reunión"
+
+msgid "It also shows when the volume changes"
+msgstr "También aparece al cambiar el volumen"
+
+msgid "It changes when Ferraria restarts"
+msgstr "Cambia al reiniciar Ferraria"
+
+msgid "It could not be copied again"
+msgstr "No se pudo copiar de nuevo"
+
+msgid "It could not be saved on this PC"
+msgstr "No se pudo guardar en esta PC"
+
+msgid "It has 16 letters and numbers"
+msgstr "Tiene 16 letras y números"
+
+msgid "It has no published version"
+msgstr "No tiene ninguna versión publicada"
+
+msgid "It has to be on, with the code still showing"
+msgstr "Tiene que estar prendida, con el código a la vista"
+
+msgid "It is already archived"
+msgstr "Ya está archivado"
+
+msgid "It starts the next time Ferraria opens, or restart now from Settings, About"
+msgstr "Arranca la próxima vez que se abra Ferraria, o reiniciá ahora desde Ajustes, Acerca de"
+
+msgid "Its files show up here when it finishes"
+msgstr "Sus archivos aparecen acá cuando termine"
+
+msgid "Its icon and title"
+msgstr "Su ícono y su título"
+
+msgid "Its installer did not finish. Try again later"
+msgstr "Su instalador no terminó. Probá más tarde"
+
+msgid "January"
+msgstr "enero"
+
+msgid "July"
+msgstr "julio"
+
+msgid "June"
+msgstr "junio"
+
+msgid "just now"
+msgstr "recién"
+
+msgid "Keep awake"
+msgstr "No suspender"
+
+msgid "Keep it"
+msgstr "Dejarla"
+
+msgid "Keyboard"
+msgstr "Teclado"
+
+msgid "Keyboard layout"
+msgstr "Distribución del teclado"
+
+msgid "Keyboard layout: {}"
+msgstr "Teclado: {}"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "Language / Idioma"
+msgstr "Idioma / Language"
+
+msgid "Language and keyboard"
+msgstr "Idioma y teclado"
+
+msgid "Later"
+msgstr "Después"
+
+msgid "Launcher"
+msgstr "Lanzador"
+
+msgid "Launcher settings"
+msgstr "Ajustes del lanzador"
+
+msgid "Left"
+msgstr "Izquierda"
+
+msgid "Less {}"
+msgstr "Menos {}"
+
+msgid "Let luck pick one"
+msgstr "Que elija la suerte"
+
+msgid "Let's go"
+msgstr "Empezar"
+
+msgid "Library"
+msgstr "Biblioteca"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "light drizzle"
+msgstr "llovizna leve"
+
+msgid "Light mode"
+msgstr "Modo claro"
+
+msgid "light rain"
+msgstr "lluvia leve"
+
+msgid "light snow"
+msgstr "nevada leve"
+
+msgid "Like classic Windows: move and resize them by hand. Alt+T tiles one."
+msgstr "Como en Windows: las movés y agrandás a mano. Alt+T acomoda una sola."
+
+msgid "Liked music"
+msgstr "Música que me gusta"
+
+msgid "Listen to it"
+msgstr "Escucharlo"
+
+msgid "Loading applications…"
+msgstr "Cargando las aplicaciones…"
+
+msgid "Loading wallpapers…"
+msgstr "Cargando los fondos…"
+
+msgid "Loading your mail"
+msgstr "Trayendo tus mails"
+
+msgid "Lock"
+msgstr "Bloquear"
+
+msgid "Lock the session"
+msgstr "Bloquear la sesión"
+
+msgid "Look"
+msgstr "Aspecto"
+
+msgid "Looking for the other PC"
+msgstr "Buscando la otra PC"
+
+msgid "Low battery"
+msgstr "Batería baja"
+
+msgid "Lyrics"
+msgstr "Letra"
+
+msgid "Lyrics unavailable (no connection)"
+msgstr "No se pudo traer la letra (sin conexión)"
+
+msgid "Made in Rust and Slint, without a browser inside."
+msgstr "Hecha en Rust y Slint, sin un navegador adentro."
+
+msgid "Mail"
+msgstr "Mail"
+
+msgid "Mail ({} unread)"
+msgstr "Mail ({} sin leer)"
+
+msgid "Mail was not connected"
+msgstr "El mail no quedó conectado"
+
+msgid "Make it yours"
+msgstr "Hacelo tuyo"
+
+msgid "March"
+msgstr "marzo"
+
+msgid "Mark all as read"
+msgstr "Marcar todo como leído"
+
+msgid "Mark all read"
+msgstr "Marcar todo leído"
+
+msgid "Mark as read"
+msgstr "Marcar como leído"
+
+msgid "Mark everything as read?"
+msgstr "¿Marcar todo como leído?"
+
+msgid "Mark read"
+msgstr "Marcar leído"
+
+msgid "Mark {} as read?"
+msgstr "¿Marcar {} como leídos?"
+
+msgid "Mark {} as read? This has no undo"
+msgstr "¿Marcar {} como leídos? No se puede deshacer"
+
+msgid "Material You colors"
+msgstr "Colores de Material You"
+
+msgid "Material You dynamic palettes"
+msgstr "Paletas dinámicas de Material You"
+
+msgid "Maximize"
+msgstr "Maximizar"
+
+msgid "May"
+msgstr "mayo"
+
+msgid "Media"
+msgstr "Música"
+
+msgid "meeting"
+msgstr "en reunión"
+
+msgid "Memory"
+msgstr "Memoria"
+
+msgid "Message"
+msgstr "Mensaje"
+
+msgid "Messages"
+msgstr "Mensajes"
+
+msgid "Microphone"
+msgstr "Micrófono"
+
+msgid "min"
+msgstr "min"
+
+msgid "Mini panels"
+msgstr "Paneles chicos"
+
+msgid "Minimize"
+msgstr "Minimizar"
+
+msgid "Mode"
+msgstr "Modo"
+
+msgid "Mon"
+msgstr "Lun"
+
+msgid "Monday"
+msgstr "lunes"
+
+msgid "Monochrome"
+msgstr "Monocroma"
+
+msgid "More"
+msgstr "Más"
+
+msgid "More captures"
+msgstr "Más capturas"
+
+msgid "More {}"
+msgstr "Más {}"
+
+msgid "mostly clear"
+msgstr "casi despejado"
+
+msgid "Move the window to a workspace"
+msgstr "Llevar la ventana a un escritorio"
+
+msgid "Move to space {}"
+msgstr "Llevar al escritorio {}"
+
+msgid "Move {} with the arrow keys"
+msgstr "Mover {} con las flechas"
+
+msgid "Moved to Trash"
+msgstr "Quedó en la papelera"
+
+msgid "Music"
+msgstr "Música"
+
+msgid "Mute"
+msgstr "Silenciar"
+
+msgid "Mute mic"
+msgstr "Silenciar el micrófono"
+
+msgid "Mute {}"
+msgstr "Silenciar {}"
+
+msgid "Muted"
+msgstr "Silenciado"
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "Name of the other person"
+msgstr "Nombre de la otra persona"
+
+msgid "Native and light"
+msgstr "Nativa y liviana"
+
+msgid "Needs the weather on"
+msgstr "Necesita el clima prendido"
+
+msgid "Network"
+msgstr "Red"
+
+msgid "Network settings"
+msgstr "Ajustes de red"
+
+msgid "Neutral"
+msgstr "Neutra"
+
+msgid "Never"
+msgstr "Nunca"
+
+msgid "Never over a video or a full-screen game"
+msgstr "Nunca sobre un video o un juego"
+
+msgid "New mail"
+msgstr "Mail nuevo"
+
+msgid "New mail from"
+msgstr "Mails nuevos desde"
+
+msgid "New mails always carry it"
+msgstr "Los mails nuevos siempre la llevan"
+
+msgid "New songs and notifications at the top of the screen"
+msgstr "Canciones nuevas y notificaciones arriba de la pantalla"
+
+msgid "Next"
+msgstr "Siguiente"
+
+msgid "Next drive"
+msgstr "Disco siguiente"
+
+msgid "Next month"
+msgstr "Mes siguiente"
+
+msgid "Next to-do"
+msgstr "Pendiente"
+
+msgid "Night light"
+msgstr "Luz nocturna"
+
+msgid "Night light: off"
+msgstr "Luz nocturna: apagada"
+
+msgid "Night light: on"
+msgstr "Luz nocturna: prendida"
+
+msgid "No"
+msgstr "No"
+
+msgid "No active players"
+msgstr "No hay reproductores abiertos"
+
+msgid "No answer"
+msgstr "No contesta"
+
+msgid "No answer here. Enter to search it in the browser"
+msgstr "Acá no contestó. Enter para buscarlo en el navegador"
+
+msgid "No application is playing sound"
+msgstr "Ninguna aplicación está sonando"
+
+msgid "No audio output"
+msgstr "No hay salida de audio"
+
+msgid "No connection"
+msgstr "Sin conexión"
+
+msgid "No connection with Gmail"
+msgstr "Sin conexión con Gmail"
+
+msgid "No connection with Google"
+msgstr "Sin conexión con Google"
+
+msgid "No connection. Check Sent before trying again"
+msgstr "Sin conexión. Fijate en Enviados antes de probar otra vez"
+
+msgid "No lyrics found for this track"
+msgstr "No se encontró la letra de esta canción"
+
+msgid "No media"
+msgstr "No suena nada"
+
+msgid "No notifications for now"
+msgstr "Por ahora no hay notificaciones"
+
+msgid "No recent files"
+msgstr "No hay archivos recientes"
+
+msgid "No results"
+msgstr "Sin resultados"
+
+msgid "No signature in Gmail"
+msgstr "No hay firma en Gmail"
+
+msgid "No songs found. Enter to search it in the browser"
+msgstr "No se encontraron canciones. Enter para buscarlo en el navegador"
+
+msgid "No text found"
+msgstr "No se encontró texto"
+
+msgid "No to-dos left"
+msgstr "No quedan pendientes"
+
+msgid "No wallpaper found"
+msgstr "No se encontraron fondos"
+
+msgid "Not sent: a file was moved or cannot be read"
+msgstr "No salió: un archivo se movió o no se puede leer"
+
+msgid "Not sent: sign in again first"
+msgstr "No salió: antes hay que entrar de nuevo"
+
+msgid "Not shown"
+msgstr "No se ven"
+
+msgid "Not there right now: what you write waits here"
+msgstr "Ahora no está: lo que escribas espera acá"
+
+msgid "Note not saved"
+msgstr "No se guardó la nota"
+
+msgid "Notes"
+msgstr "Notas"
+
+msgid "Notes between two PCs"
+msgstr "Notas entre dos PC"
+
+msgid "Notes with {}"
+msgstr "Notas con {}"
+
+msgid "Nothing copied yet"
+msgstr "Todavía no copiaste nada"
+
+msgid "Nothing found"
+msgstr "No se encontró nada"
+
+msgid "Nothing here"
+msgstr "No hay nada"
+
+msgid "Nothing left to do"
+msgstr "No queda nada pendiente"
+
+msgid "Nothing matches"
+msgstr "Nada coincide"
+
+msgid "Nothing pending. Add a time, like 18:30, to get a reminder"
+msgstr "No hay pendientes. Agregá una hora, como 18:30, y te avisa"
+
+msgid "Nothing playing"
+msgstr "No suena nada"
+
+msgid "Nothing to show. Choose the widgets in the settings, Panels"
+msgstr "No hay nada para mostrar. Elegí los widgets en los ajustes, Paneles"
+
+msgid "Nothing yet. Write the first one."
+msgstr "Todavía no hay nada. Escribí la primera."
+
+msgid "Notices"
+msgstr "Avisos"
+
+msgid "Notices from Ferraria"
+msgstr "Avisos de Ferraria"
+
+msgid "Notification"
+msgstr "Notificación"
+
+msgid "Notifications"
+msgstr "Notificaciones"
+
+msgid "Notifications ({} unread)"
+msgstr "Notificaciones ({} sin leer)"
+
+msgid "November"
+msgstr "noviembre"
+
+msgid "NOW PLAYING"
+msgstr "SONANDO"
+
+msgid "Now playing"
+msgstr "Lo que suena"
+
+msgid "Now, at a glance"
+msgstr "Ahora, de un vistazo"
+
+msgid "Num Lock off"
+msgstr "Bloq Num desactivado"
+
+msgid "Num Lock on"
+msgstr "Bloq Num activado"
+
+msgid "October"
+msgstr "octubre"
+
+msgid "Off, it opens the Start menu"
+msgstr "Apagado, abre el menú Inicio"
+
+msgid "Off, it waits until the music stops"
+msgstr "Apagado, espera a que pare la música"
+
+msgid "Offline"
+msgstr "Sin conexión"
+
+msgid "Older"
+msgstr "Más viejos"
+
+msgid "on battery"
+msgstr "con batería"
+
+msgid "On the other PC"
+msgstr "En la otra PC"
+
+msgid "One dot for each"
+msgstr "Un punto por cada uno"
+
+msgid "One edge, the same on every screen."
+msgstr "Un borde, el mismo en todas las pantallas."
+
+msgid "One line, 64 px shorter"
+msgstr "Una línea, 64 px menos"
+
+msgid "Only that kind: also /games /yt /img /doc /ppt /pbi /video /music /folder or any extension"
+msgstr "Sólo ese tipo: también /games /yt /img /doc /ppt /pbi /video /music /folder o cualquier extensión"
+
+msgid "Only the island"
+msgstr "Sólo la isla"
+
+msgid "Only your pinned apps"
+msgstr "Sólo tus apps fijadas"
+
+msgid "Only {} % left, plug in the charger"
+msgstr "Queda {} %, enchufá el cargador"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Open app menu"
+msgstr "Abrir el menú de la app"
+
+msgid "Open apps"
+msgstr "Apps abiertas"
+
+msgid "Open file"
+msgstr "Abrir el archivo"
+
+msgid "Open GlazeWM with Ferraria"
+msgstr "Abrir GlazeWM con Ferraria"
+
+msgid "Open it"
+msgstr "Abrirlo"
+
+msgid "Open its folder"
+msgstr "Abrir su carpeta"
+
+msgid "Open mail"
+msgstr "Abrir el mail"
+
+msgid "Open the folder"
+msgstr "Abrir la carpeta"
+
+msgid "Open the folder with your captures"
+msgstr "Abrir la carpeta de tus capturas"
+
+msgid "Open the launcher"
+msgstr "Abrir el lanzador"
+
+msgid "Open the settings"
+msgstr "Abrir los ajustes"
+
+msgid "Open these settings again with Win+Alt+S or from the launcher."
+msgstr "Estos ajustes se abren de nuevo con Win+Alt+S o desde el lanzador."
+
+msgid "Open window"
+msgstr "Ventana abierta"
+
+msgid "Open window · {}"
+msgstr "Ventana abierta · {}"
+
+msgid "Open windows"
+msgstr "Ventanas abiertas"
+
+msgid "Open with the mouse"
+msgstr "Abrir con el mouse"
+
+msgid "Open with the mouse at the edge"
+msgstr "Abrir con el mouse en el borde"
+
+msgid "Open {}"
+msgstr "Abrir {}"
+
+msgid "Opens the dashboard"
+msgstr "Abre el tablero"
+
+msgid "Opens the launcher"
+msgstr "Abre el lanzador"
+
+msgid "Opens the power menu"
+msgstr "Abre el menú de apagado"
+
+msgid "Or type here the code that the other PC shows"
+msgstr "O escribí acá el código que muestra la otra PC"
+
+msgid "Other PC"
+msgstr "La otra PC"
+
+msgid "Output"
+msgstr "Salida"
+
+msgid "overcast"
+msgstr "nublado"
+
+msgid "Pair with another PC at home"
+msgstr "Vincular con otra PC de la casa"
+
+msgid "Paired with {}"
+msgstr "Vinculada con {}"
+
+msgid "Palette"
+msgstr "Paleta"
+
+msgid "Panel corners"
+msgstr "Esquinas de los paneles"
+
+msgid "Panels"
+msgstr "Paneles"
+
+msgid "Panels slide out of the edges; off, they just appear"
+msgstr "Los paneles salen de los bordes; apagadas, aparecen de una"
+
+msgid "partly cloudy"
+msgstr "parcialmente nublado"
+
+msgid "Parts"
+msgstr "Partes"
+
+msgid "Pause"
+msgstr "Pausar"
+
+msgid "Pause {}"
+msgstr "Pausar {}"
+
+msgid "PAUSED"
+msgstr "EN PAUSA"
+
+msgid "Performance"
+msgstr "Rendimiento"
+
+msgid "Person"
+msgstr "Persona"
+
+msgid "Personal"
+msgstr "Personal"
+
+msgid "Pick a mail to read it here"
+msgstr "Elegí un mail para leerlo acá"
+
+msgid "Pick one of your wallpapers"
+msgstr "Elegí uno de tus fondos"
+
+msgid "Pin"
+msgstr "Fijar"
+
+msgid "Pin and hide apps"
+msgstr "Fijar y ocultar apps"
+
+msgid "Pin to the top of the launcher"
+msgstr "Fijarla arriba del lanzador"
+
+msgid "Pinned apps at the top"
+msgstr "Apps fijadas arriba"
+
+msgid "Play"
+msgstr "Reproducir"
+
+msgid "Play something to see it here!"
+msgstr "¡Poné música para verla acá!"
+
+msgid "Play {}"
+msgstr "Reproducir {}"
+
+msgid "Players"
+msgstr "Reproductores"
+
+msgid "Plays the YouTube Music songs you find with /yt"
+msgstr "Reproduce las canciones de YouTube Music que encontrás con /yt"
+
+msgid "Positions"
+msgstr "Posiciones"
+
+msgid "Poster"
+msgstr "Afiche"
+
+msgid "Power"
+msgstr "Apagado"
+
+msgid "Power menu"
+msgstr "Menú de apagado"
+
+msgid "Press Win + Alt + H"
+msgstr "Con Win + Alt + H"
+
+msgid "Press Win + Alt + U"
+msgstr "Con Win + Alt + U"
+
+msgid "Press Win or click the logo"
+msgstr "Con la tecla Win o un clic en el logo"
+
+msgid "Press Win+V and then “Turn on”"
+msgstr "Apretá Win+V y después “Activar”"
+
+msgid "Previous"
+msgstr "Anterior"
+
+msgid "Previous month"
+msgstr "Mes anterior"
+
+msgid "Primary leaves out promotions and social"
+msgstr "Principal deja afuera promociones y social"
+
+msgid "Primary only"
+msgstr "Sólo principal"
+
+msgid "Processor"
+msgstr "Procesador"
+
+msgid "Processor, memory and disk C:"
+msgstr "Procesador, memoria y disco C:"
+
+msgid "Programs"
+msgstr "Programas"
+
+msgid "Put the PC to sleep"
+msgstr "Suspender la PC"
+
+msgid "Quick buttons"
+msgstr "Botones rápidos"
+
+msgid "Quiet"
+msgstr "Tranquila"
+
+msgid "Quiet while Do not disturb is on"
+msgstr "En silencio mientras No molestar está prendido"
+
+msgid "rain"
+msgstr "lluvia"
+
+msgid "Rainbow"
+msgstr "Arcoíris"
+
+msgid "Random wallpaper"
+msgstr "Fondo al azar"
+
+msgid "Read"
+msgstr "Leído"
+
+msgid "Read the text of an area of the screen"
+msgstr "Leer el texto de una zona de la pantalla"
+
+msgid "Read, reply and tidy up without opening the browser. You sign in on Google's page, and your mail stays between Google and this PC."
+msgstr "Leé, contestá y ordená sin abrir el navegador. Entrás en la página de Google, y tus mails quedan entre Google y esta PC."
+
+msgid "Reading"
+msgstr "Lectura"
+
+msgid "Reading the clipboard…"
+msgstr "Leyendo el portapapeles…"
+
+msgid "Ready"
+msgstr "Listo"
+
+msgid "Recent"
+msgstr "Recientes"
+
+msgid "Record"
+msgstr "Grabar"
+
+msgid "Record a GIF"
+msgstr "Grabar un GIF"
+
+msgid "Record an area as a GIF"
+msgstr "Grabar una zona como GIF"
+
+msgid "Record the screen (Xbox Game Bar)"
+msgstr "Grabar la pantalla (Xbox Game Bar)"
+
+msgid "Record the screen as a video"
+msgstr "Grabar la pantalla en video"
+
+msgid "Regular"
+msgstr "Normal"
+
+msgid "Reminder"
+msgstr "Recordatorio"
+
+msgid "Remove"
+msgstr "Quitar"
+
+msgid "Remove the time"
+msgstr "Quitar la hora"
+
+msgid "Repeat"
+msgstr "Repetir"
+
+msgid "Repeat: all"
+msgstr "Repetir: todo"
+
+msgid "Repeat: off"
+msgstr "Repetir: no"
+
+msgid "Repeat: this song"
+msgstr "Repetir: esta canción"
+
+msgid "Replace the Windows taskbar"
+msgstr "Reemplazar la barra de tareas de Windows"
+
+msgid "Replaces the current one"
+msgstr "Reemplaza al de ahora"
+
+msgid "Reply"
+msgstr "Contestar"
+
+msgid "Reset"
+msgstr "Restablecer"
+
+msgid "Rest the mouse on sound, network, keyboard or a window"
+msgstr "Dejá el mouse sobre el sonido, la red, el teclado o una ventana"
+
+msgid "Restart"
+msgstr "Reiniciar"
+
+msgid "Restart Ferraria"
+msgstr "Reiniciar Ferraria"
+
+msgid "Restart Ferraria to apply"
+msgstr "Reiniciar Ferraria para aplicar"
+
+msgid "Restart right now"
+msgstr "Reiniciar ahora mismo"
+
+msgid "Restore"
+msgstr "Restaurar"
+
+msgid "Right"
+msgstr "Derecha"
+
+msgid "Right away"
+msgstr "Enseguida"
+
+msgid "Right click an icon in the bar for its menu, with the option to hide it"
+msgstr "Clic derecho en un ícono de la barra abre su menú, con la opción de ocultarlo"
+
+msgid "Room for what is left to do"
+msgstr "Con lugar para lo que queda por hacer"
+
+msgid "Sat"
+msgstr "Sáb"
+
+msgid "Saturday"
+msgstr "sábado"
+
+msgid "Save"
+msgstr "Guardar"
+
+msgid "Save your work, or cancel it in the power menu"
+msgstr "Guardá lo que estés haciendo, o cancelalo en el menú de apagado"
+
+msgid "Saved {}"
+msgstr "Se guardó {}"
+
+msgid "Say hi to {}"
+msgstr "Saludá a {}"
+
+msgid "Schedule"
+msgstr "Programar"
+
+msgid "School"
+msgstr "Escuela"
+
+msgid "Screen"
+msgstr "Pantalla"
+
+msgid "Screen capture"
+msgstr "Captura de pantalla"
+
+msgid "Scrolling"
+msgstr "Larga"
+
+msgid "Scrolling capture"
+msgstr "Captura larga"
+
+msgid "Scrolling captures and GIFs in Utilities"
+msgstr "Capturas largas y GIF en las utilidades"
+
+msgid "Search"
+msgstr "Buscar"
+
+msgid "Search mail"
+msgstr "Buscar mails"
+
+msgid "Search on YouTube Music"
+msgstr "Buscar en YouTube Music"
+
+msgid "Search settings"
+msgstr "Buscar ajustes"
+
+msgid "Search, calculate, or type > for actions"
+msgstr "Buscá, calculá o escribí > para ver acciones"
+
+msgid "Searching"
+msgstr "Buscando"
+
+msgid "Searching for lyrics…"
+msgstr "Buscando la letra…"
+
+msgid "Searching YouTube Music…"
+msgstr "Buscando en YouTube Music…"
+
+msgid "See everything on YouTube Music"
+msgstr "Ver todo en YouTube Music"
+
+msgid "See it"
+msgstr "Verlo"
+
+msgid "See it now"
+msgstr "Verla ahora"
+
+msgid "See the first steps again"
+msgstr "Ver de nuevo los primeros pasos"
+
+msgid "See them all and pick one"
+msgstr "Verlos todos y elegir uno"
+
+msgid "Send"
+msgstr "Enviar"
+
+msgid "Send it by mail"
+msgstr "Mandarlo por mail"
+
+msgid "Sending"
+msgstr "Envío"
+
+msgid "Sending from {}"
+msgstr "Enviando desde {}"
+
+msgid "Sent"
+msgstr "Enviado"
+
+msgid "Separate workspaces on each screen; off, Windows desktops"
+msgstr "Escritorios separados en cada pantalla; apagado, los de Windows"
+
+msgid "September"
+msgstr "septiembre"
+
+msgid "Session"
+msgstr "Sesión"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Shop"
+msgstr "Tienda"
+
+msgid "Shortcuts"
+msgstr "Atajos"
+
+msgid "Show"
+msgstr "Mostrar"
+
+msgid "Show a code"
+msgstr "Mostrar un código"
+
+msgid "Show hidden apps"
+msgstr "Mostrar las apps ocultas"
+
+msgid "Show it in its folder"
+msgstr "Mostrarlo en su carpeta"
+
+msgid "Show seconds"
+msgstr "Mostrar los segundos"
+
+msgid "Show what you copied"
+msgstr "Mostrar lo que copiaste"
+
+msgid "Show {} more"
+msgstr "Mostrar {} más"
+
+msgid "showers"
+msgstr "chaparrones"
+
+msgid "Shows a code to type on the other one. Windows asks to let it in"
+msgstr "Muestra un código para escribir en la otra. Windows pide dejarla entrar"
+
+msgid "Shows the volume panel when it changes"
+msgstr "Muestra el panel de volumen cuando cambia"
+
+msgid "Shuffle"
+msgstr "Al azar"
+
+msgid "Shuffle: off"
+msgstr "Al azar: no"
+
+msgid "Shuffle: on"
+msgstr "Al azar: sí"
+
+msgid "Shut down"
+msgstr "Apagar"
+
+msgid "Shut down at"
+msgstr "Apagar a las"
+
+msgid "Shut down right now"
+msgstr "Apagar ahora mismo"
+
+msgid "Shutdown canceled"
+msgstr "Apagado cancelado"
+
+msgid "Shutdown scheduled"
+msgstr "Apagado programado"
+
+msgid "Shuts down at"
+msgstr "Se apaga a las"
+
+msgid "Shuts down at {}"
+msgstr "Se apaga a las {}"
+
+msgid "Shutting down in 1 minute"
+msgstr "Se apaga en 1 minuto"
+
+msgid "Shutting down soon"
+msgstr "Se apaga en un rato"
+
+msgid "Side by side"
+msgstr "Al lado"
+
+msgid "Sign in"
+msgstr "Entrar"
+
+msgid "Sign in again to manage {}"
+msgstr "Entrá de nuevo para manejar {}"
+
+msgid "Sign in with Google"
+msgstr "Entrar con Google"
+
+msgid "Sign out"
+msgstr "Cerrar sesión"
+
+msgid "Signal"
+msgstr "Señal"
+
+msgid "Signature"
+msgstr "Firma"
+
+msgid "Signature in replies"
+msgstr "Firma en las respuestas"
+
+msgid "Six quick steps to make it yours."
+msgstr "Seis pasos cortos para hacerla tuya."
+
+msgid "Size"
+msgstr "Tamaño"
+
+msgid "Size and shape"
+msgstr "Tamaño y forma"
+
+msgid "Sleep"
+msgstr "Suspender"
+
+msgid "Slim"
+msgstr "Chico"
+
+msgid "Slim puts the icon next to the name"
+msgstr "Chico pone el ícono al lado del nombre"
+
+msgid "Small confirmations of what you do"
+msgstr "Confirmaciones chicas de lo que hacés"
+
+msgid "Smart scheme"
+msgstr "Esquema inteligente"
+
+msgid "SMIDR76: the design that Ferraria follows (GPL-3.0)"
+msgstr "SMIDR76: el diseño que sigue Ferraria (GPL-3.0)"
+
+msgid "Snap layouts"
+msgstr "Diseños de acople"
+
+msgid "Snap left"
+msgstr "Acoplar a la izquierda"
+
+msgid "Snap right"
+msgstr "Acoplar a la derecha"
+
+msgid "Snap, maximize or minimize the window"
+msgstr "Acoplar, maximizar o minimizar la ventana"
+
+msgid "snow"
+msgstr "nieve"
+
+msgid "snow grains"
+msgstr "granos de nieve"
+
+msgid "snow showers"
+msgstr "chaparrones de nieve"
+
+msgid "Soft"
+msgstr "Suave"
+
+msgid "Sooner"
+msgstr "Antes"
+
+msgid "Sound settings"
+msgstr "Ajustes de sonido"
+
+msgid "Sound, network and the rest"
+msgstr "Sonido, red y lo demás"
+
+msgid "Sounds"
+msgstr "Sonidos"
+
+msgid "Space"
+msgstr "Espacio"
+
+msgid "Speed"
+msgstr "Velocidad"
+
+msgid "Stacked"
+msgstr "Apilado"
+
+msgid "Star an app to pin it here"
+msgstr "Fijá apps con la estrella"
+
+msgid "Start"
+msgstr "Empezar"
+
+msgid "Start break"
+msgstr "Descansar"
+
+msgid "Start focus"
+msgstr "Empezar foco"
+
+msgid "Start from"
+msgstr "Empezar con"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "Status icons"
+msgstr "Íconos de estado"
+
+msgid "Stellaria uses 48"
+msgstr "Stellaria usa 48"
+
+msgid "Still loading this mail"
+msgstr "Este mail se está cargando"
+
+msgid "Stop"
+msgstr "Parar"
+
+msgid "Storage"
+msgstr "Discos"
+
+msgid "Store"
+msgstr "Tienda"
+
+msgid "Subject"
+msgstr "Asunto"
+
+msgid "Sun"
+msgstr "Dom"
+
+msgid "Sun and moon"
+msgstr "Sol y luna"
+
+msgid "Sunday"
+msgstr "domingo"
+
+msgid "Sunrise"
+msgstr "Amanecer"
+
+msgid "Sunset"
+msgstr "Atardecer"
+
+msgid "Surprise me"
+msgstr "Sorprendeme"
+
+msgid "Switch the Material You theme"
+msgstr "Cambiar el tema de Material You"
+
+msgid "Synced lyrics"
+msgstr "Letras sincronizadas"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "System events"
+msgstr "Sucesos del sistema"
+
+msgid "System sounds"
+msgstr "Sonidos del sistema"
+
+msgid "System tray"
+msgstr "Bandeja del sistema"
+
+msgid "Tab: account     Enter: read     Esc: close"
+msgstr "Tab: cuenta     Enter: leer     Esc: cerrar"
+
+msgid "Tabs"
+msgstr "Alto de las pestañas"
+
+msgid "Takes a couple of seconds"
+msgstr "Tarda un par de segundos"
+
+msgid "Task view"
+msgstr "Vista de tareas"
+
+msgid "Tell me when one arrives"
+msgstr "Avisarme cuando llega uno"
+
+msgid "Test mail: nothing to open"
+msgstr "Mail de prueba: no hay nada para abrir"
+
+msgid "Test mail: nothing to save"
+msgstr "Mail de prueba: no hay nada para guardar"
+
+msgid "Text"
+msgstr "Texto"
+
+msgid "Text copied"
+msgstr "Texto copiado"
+
+msgid "Text from the screen"
+msgstr "Texto de la pantalla"
+
+msgid "Text only. The pictures were not loaded."
+msgstr "Sólo el texto. No se cargaron las imágenes."
+
+msgid "That file is not a picture Ferraria can read"
+msgstr "Ferraria no puede leer ese archivo como foto"
+
+msgid "That file is not a sound Windows can play"
+msgstr "Windows no puede reproducir ese archivo"
+
+msgid "That file is too big: 50 MB at most"
+msgstr "Ese archivo es muy grande: 50 MB como máximo"
+
+msgid "That is not a code"
+msgstr "Eso no es un código"
+
+msgid "That PC is not there right now"
+msgstr "Esa PC no está ahora"
+
+msgid "The active window, with ShareX"
+msgstr "La ventana activa, con ShareX"
+
+msgid "The bar and the panels let the wallpaper show through"
+msgstr "La barra y los paneles dejan ver el fondo"
+
+msgid "The bar is here"
+msgstr "La barra está acá"
+
+msgid "The bar on the left and the panels where they were at first"
+msgstr "La barra a la izquierda y los paneles donde estaban al principio"
+
+msgid "The bar, the clock, the notifications and this window"
+msgstr "La barra, el reloj, las notificaciones y esta ventana"
+
+msgid "The cards go up to the top"
+msgstr "Las tarjetas llegan hasta arriba"
+
+msgid "The clock over your wallpaper, right now"
+msgstr "El reloj sobre tu fondo, ahora mismo"
+
+msgid "The colors follow the one you pick"
+msgstr "Los colores siguen al que elijas"
+
+msgid "The colors of everything come from here."
+msgstr "De acá salen los colores de todo."
+
+msgid "The colors of everything come from your wallpaper."
+msgstr "Los colores de todo salen de tu fondo."
+
+msgid "The curves and bounces of Material 3 Expressive."
+msgstr "Las curvas y los rebotes de Material 3 Expressive."
+
+msgid "The curves of the panels that slide out"
+msgstr "Las curvas de los paneles que salen"
+
+msgid "The date, and up to two of these. A third one replaces the first."
+msgstr "La fecha, y hasta dos de estos. Un tercero reemplaza al primero."
+
+msgid "The download did not match the published version, so it was discarded"
+msgstr "Lo que bajó no coincide con la versión publicada, así que se descartó"
+
+msgid "The download was interrupted. Try again later"
+msgstr "Se cortó la descarga. Probá más tarde"
+
+msgid "The frame on the other three sides"
+msgstr "El marco de los otros tres lados"
+
+msgid "The icon follows the time of day"
+msgstr "El ícono sigue la hora del día"
+
+msgid "The launcher, the dashboard and everything that slides out"
+msgstr "El lanzador, el tablero y todo lo que sale de los bordes"
+
+msgid "The month, scroll to change it"
+msgstr "El mes, con la rueda lo cambiás"
+
+msgid "The other PC"
+msgstr "La otra PC"
+
+msgid "The other PC is off"
+msgstr "La otra PC está apagada"
+
+msgid "The PC can go to sleep"
+msgstr "La PC puede suspenderse"
+
+msgid "The PC does not go to sleep"
+msgstr "La PC no se suspende"
+
+msgid "The PC stays on"
+msgstr "La PC queda prendida"
+
+msgid "The published version cannot be verified"
+msgstr "La versión publicada no se puede verificar"
+
+msgid "The published version has no program file"
+msgstr "La versión publicada no trae el programa"
+
+msgid "The same switch as in Windows: nothing pops up, the history stays complete"
+msgstr "El mismo que tiene Windows: no salta nada, el historial queda completo"
+
+msgid "The screen and the PC stay on"
+msgstr "La pantalla y la PC quedan prendidas"
+
+msgid "The star or Ctrl+F pins an app and Ctrl+H hides it. Right click or → for its files and actions"
+msgstr "La estrella o Ctrl+F fija una app y Ctrl+H la oculta. Clic derecho o → muestra sus archivos y acciones"
+
+msgid "The time and date over the wallpaper, bottom right"
+msgstr "La hora y la fecha sobre el fondo, abajo a la derecha"
+
+msgid "The top right corner opens the task view"
+msgstr "La esquina de arriba a la derecha abre la vista de tareas"
+
+msgid "The way it rings here"
+msgstr "Como suena acá"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Theme, session and tools"
+msgstr "Tema, sesión y herramientas"
+
+msgid "They arrange themselves. Alt+Shift+Space floats a single one."
+msgstr "Se acomodan solas. Alt+Shift+Espacio suelta una sola."
+
+msgid "They come from here"
+msgstr "Salen de acá"
+
+msgid "They show up by themselves"
+msgstr "Aparecen solos"
+
+msgid "This cheat sheet"
+msgstr "Esta lista de atajos"
+
+msgid "This copy was built from its source folder and updates from there"
+msgstr "Esta copia se armó desde su carpeta de código y se actualiza desde ahí"
+
+msgid "This mail has no text. Open it in the browser to see it."
+msgstr "Este mail no tiene texto. Abrilo en el navegador para verlo."
+
+msgid "This mail is longer. Open it in the browser to read the rest."
+msgstr "Este mail es más largo. Abrilo en el navegador para leer el resto."
+
+msgid "This month"
+msgstr "Este mes"
+
+msgid "This week"
+msgstr "Esta semana"
+
+msgid "Thu"
+msgstr "Jue"
+
+msgid "thunderstorm"
+msgstr "tormenta"
+
+msgid "thunderstorm with hail"
+msgstr "tormenta con granizo"
+
+msgid "Thursday"
+msgstr "jueves"
+
+msgid "Tiling"
+msgstr "Mosaico"
+
+msgid "Tiling or floating windows"
+msgstr "Ventanas en mosaico o flotantes"
+
+msgid "Time to undo"
+msgstr "Tiempo para deshacer"
+
+msgid "Timer"
+msgstr "Temporizador"
+
+msgid "To"
+msgstr "Para"
+
+msgid "to {}"
+msgstr "para {}"
+
+msgid "To-do"
+msgstr "Pendientes"
+
+msgid "Today"
+msgstr "Hoy"
+
+msgid "Today {}"
+msgstr "Hoy {}"
+
+msgid "Tomorrow 9:00"
+msgstr "Mañana 9:00"
+
+msgid "Tomorrow {}"
+msgstr "Mañana {}"
+
+msgid "Tonal Spot"
+msgstr "Tonal"
+
+msgid "Too big: Gmail sends up to 25 MB per mail"
+msgstr "Muy pesado: Gmail manda hasta 25 MB por mail"
+
+msgid "Top"
+msgstr "Arriba"
+
+msgid "Top left"
+msgstr "Arriba a la izquierda"
+
+msgid "Top result"
+msgstr "Mejor resultado"
+
+msgid "Top right"
+msgstr "Arriba a la derecha"
+
+msgid "Top right corner"
+msgstr "Esquina de arriba a la derecha"
+
+msgid "Total"
+msgstr "Total"
+
+msgid "Tray icon"
+msgstr "Ícono de la bandeja"
+
+msgid "Try a larger area"
+msgstr "Probá con una zona más grande"
+
+msgid "Try again"
+msgstr "Probar otra vez"
+
+msgid "Try another word, like volume, corner or color."
+msgstr "Probá otra palabra, como volumen, esquina o color."
+
+msgid "Try the sender or a word of the subject"
+msgstr "Probá con quien lo manda o una palabra del asunto"
+
+msgid "Tue"
+msgstr "Mar"
+
+msgid "Tuesday"
+msgstr "martes"
+
+msgid "Turn on in Settings"
+msgstr "Prenderlo en Configuración"
+
+msgid "Turns off the animations"
+msgstr "Apaga las animaciones"
+
+msgid "Turns off the animations of the panels"
+msgstr "Apaga las animaciones de los paneles"
+
+msgid "Type > and pick “Show hidden apps” to bring it back"
+msgstr "Escribí > y elegí “Mostrar las apps ocultas” para que vuelva"
+
+msgid "Type a song to search it, or Enter to open"
+msgstr "Escribí una canción para buscarla, o Enter para abrir"
+
+msgid "Type this code on the other PC, in this same place. Waiting for it"
+msgstr "Escribí este código en la otra PC, en este mismo lugar. Esperándola"
+
+msgid "Undo"
+msgstr "Deshacer"
+
+msgid "Uninstall"
+msgstr "Desinstalar"
+
+msgid "Uninstall in Windows Settings"
+msgstr "Desinstalar en la Configuración de Windows"
+
+msgid "Unknown album"
+msgstr "Álbum desconocido"
+
+msgid "Unknown artist"
+msgstr "Artista desconocido"
+
+msgid "unknown weather"
+msgstr "clima desconocido"
+
+msgid "Unmute"
+msgstr "Activar el sonido"
+
+msgid "Unmute mic"
+msgstr "Activar el micrófono"
+
+msgid "Unmute {}"
+msgstr "Activar el sonido de {}"
+
+msgid "Unpair"
+msgstr "Desvincular"
+
+msgid "Unpin"
+msgstr "Desfijar"
+
+msgid "Unpin from the top of the launcher"
+msgstr "Sacarla de arriba del lanzador"
+
+msgid "Unread"
+msgstr "No leído"
+
+msgid "Untitled"
+msgstr "Sin título"
+
+msgid "up for {} d {} h"
+msgstr "prendida hace {} d {} h"
+
+msgid "up for {} h {}"
+msgstr "prendida hace {} h {}"
+
+msgid "up for {} min"
+msgstr "prendida hace {} min"
+
+msgid "Up to ten: wheel to see them all, drag to reorder, right click to unpin"
+msgstr "Hasta diez: con la rueda se ven todas, arrastrá para ordenar, clic derecho para desfijar"
+
+msgid "Updates"
+msgstr "Actualizaciones"
+
+msgid "Upload"
+msgstr "Subida"
+
+msgid "Usage"
+msgstr "Uso"
+
+msgid "Use that one"
+msgstr "Usar esa"
+
+msgid "Used"
+msgstr "Usado"
+
+msgid "Utilities"
+msgstr "Utilidades"
+
+msgid "Variants"
+msgstr "Variantes"
+
+msgid "Version {}"
+msgstr "Versión {}"
+
+msgid "Version {} is ready: it starts the next time Ferraria opens"
+msgstr "La versión {} está lista: arranca la próxima vez que se abra Ferraria"
+
+msgid "Version {} is the latest"
+msgstr "La versión {} es la última"
+
+msgid "Very low battery"
+msgstr "Batería muy baja"
+
+msgid "Vibrant"
+msgstr "Vibrante"
+
+msgid "violent showers"
+msgstr "chaparrones fuertes"
+
+msgid "Volume"
+msgstr "Volumen"
+
+msgid "Volume on every change"
+msgstr "Volumen en cada cambio"
+
+msgid "Volume, microphone and brightness"
+msgstr "Volumen, micrófono y brillo"
+
+msgid "VPN connected"
+msgstr "VPN conectada"
+
+msgid "Waiting for the other one to finish"
+msgstr "Esperando a que termine el otro"
+
+msgid "Waits for {}'s PC"
+msgstr "Espera a la PC de {}"
+
+msgid "Wallpaper"
+msgstr "Fondo"
+
+msgid "Wallpaper Engine is open: its wallpapers are used instead of this folder"
+msgstr "Wallpaper Engine está abierto: se usan sus fondos en vez de esta carpeta"
+
+msgid "Wallpaper folder"
+msgstr "Carpeta de fondos"
+
+msgid "Wallpapers"
+msgstr "Fondos"
+
+msgid "Warns at 20, 10 and 5 %"
+msgstr "Avisa al 20, 10 y 5 %"
+
+msgid "Weather"
+msgstr "Clima"
+
+msgid "Weather and lyrics"
+msgstr "Clima y letras"
+
+msgid "Weather disabled"
+msgstr "Clima apagado"
+
+msgid "Weather is off"
+msgstr "El clima está apagado"
+
+msgid "Wed"
+msgstr "Mié"
+
+msgid "Wednesday"
+msgstr "miércoles"
+
+msgid "Welcome"
+msgstr "Bienvenida"
+
+msgid "Welcome to Ferraria"
+msgstr "Esta es Ferraria"
+
+msgid "What follows goes to the other end"
+msgstr "Lo que sigue va a la otra punta"
+
+msgid "What for?"
+msgstr "¿Para qué?"
+
+msgid "What is playing. Always on the left or on the right"
+msgstr "Lo que suena. Siempre a la izquierda o a la derecha"
+
+msgid "What it shows"
+msgstr "Qué muestra"
+
+msgid "What shows when nobody touches the PC."
+msgstr "Lo que se ve cuando nadie toca la PC."
+
+msgid "What tells you things, and when."
+msgstr "Qué te avisa, y cuándo."
+
+msgid "What the bar shows. Drag the parts to change their order."
+msgstr "Lo que muestra la barra. Arrastrá las partes para cambiarles el orden."
+
+msgid "What the inbox shows"
+msgstr "Qué muestra la bandeja"
+
+msgid "What the other person sees. Without one, it is your Windows picture"
+msgstr "Lo que ve la otra persona. Si no elegís, es tu foto de Windows"
+
+msgid "What you are looking at, and your pinned apps"
+msgstr "Lo que estás mirando, y tus apps fijadas"
+
+msgid "What you call the other person (empty: their Windows name)"
+msgstr "Cómo le decís a la otra persona (vacío: su nombre en Windows)"
+
+msgid "What you copied (Win+Alt+V)"
+msgstr "Lo que copiaste (Win+Alt+V)"
+
+msgid "What you copied last, one click to copy it again"
+msgstr "Lo último que copiaste, con un clic se copia de nuevo"
+
+msgid "What you hear when they call. It can be your own MP3"
+msgstr "Lo que suena cuando te llaman. Puede ser un MP3 tuyo"
+
+msgid "Wheel on the workspaces"
+msgstr "Rueda sobre los escritorios"
+
+msgid "When a note arrives or the other person calls. Silent in a meeting"
+msgstr "Cuando llega una nota o te llama la otra persona. En reunión, silencio"
+
+msgid "Where the bar goes"
+msgstr "Dónde va la barra"
+
+msgid "Where the {} come from"
+msgstr "De dónde salen: {}"
+
+msgid "Where the {} comes from"
+msgstr "De dónde sale: {}"
+
+msgid "Which accounts tell. The others only add to the envelope"
+msgstr "Qué cuentas avisan. Las otras sólo suman en el sobre"
+
+msgid "Which mail"
+msgstr "Qué mails"
+
+msgid "Wi-Fi, Bluetooth, microphone, game mode"
+msgstr "Wi-Fi, Bluetooth, micrófono, modo juego"
+
+msgid "Wi-Fi: {}"
+msgstr "Wi-Fi: {}"
+
+msgid "Widgets"
+msgstr "Widgets"
+
+msgid "Win + Space also switches between layouts."
+msgstr "Win + Espacio también la cambia."
+
+msgid "Win key opens the launcher"
+msgstr "La tecla Win abre el lanzador"
+
+msgid "Win key, pinned and hidden apps"
+msgstr "Tecla Win, apps fijadas y ocultas"
+
+msgid "Win+Alt+R starts and stops it"
+msgstr "Win+Alt+R la empieza y la termina"
+
+msgid "Wind"
+msgstr "Viento"
+
+msgid "Window"
+msgstr "Ventana"
+
+msgid "Windows"
+msgstr "Ventanas"
+
+msgid "Windows app"
+msgstr "App de Windows"
+
+msgid "Windows could not read that area"
+msgstr "Windows no pudo leer esa zona"
+
+msgid "Windows did not allow the change"
+msgstr "Windows no permitió el cambio"
+
+msgid "Windows did not share the clipboard history"
+msgstr "Windows no compartió el historial del portapapeles"
+
+msgid "Windows doesn't show its own pop-up: one notice per message"
+msgstr "Windows no muestra su cartel: un aviso por mensaje"
+
+msgid "Windows history, Enter to paste"
+msgstr "El historial de Windows, Enter para pegar"
+
+msgid "Windows is installing something else. Try again in a moment"
+msgstr "Windows está instalando otra cosa. Probá en un momento"
+
+msgid "Windows Settings"
+msgstr "Configuración de Windows"
+
+msgid "Windows settings"
+msgstr "Configuración de Windows"
+
+msgid "Windows tool"
+msgstr "Herramienta de Windows"
+
+msgid "With how many are unread. Rest the mouse on it for the latest ones"
+msgstr "Con cuántos hay sin leer. Dejá el mouse encima para ver los últimos"
+
+msgid "Without the firewall permission the other PC may not get in"
+msgstr "Sin el permiso del firewall, la otra PC puede no poder entrar"
+
+msgid "Work"
+msgstr "Trabajo"
+
+msgid "Workspace names and GlazeWM paths are in ferraria.toml"
+msgstr "Los nombres de los escritorios y las rutas de GlazeWM están en ferraria.toml"
+
+msgid "Workspace {}"
+msgstr "Escritorio {}"
+
+msgid "Workspace {} · new activity"
+msgstr "Escritorio {} · hay novedades"
+
+msgid "Workspaces"
+msgstr "Escritorios"
+
+msgid "Workspaces and tiling windows"
+msgstr "Escritorios y ventanas en mosaico"
+
+msgid "Write"
+msgstr "Escribir"
+
+msgid "Write a note"
+msgstr "Escribí una nota"
+
+msgid "Write to {}"
+msgstr "Escribile a {}"
+
+msgid "Write to {}. In a meeting right now"
+msgstr "Escribile a {}. Ahora está en reunión"
+
+msgid "Write to {}. It arrives when that PC is on"
+msgstr "Escribile a {}. Le llega cuando prenda la PC"
+
+msgid "Write your message"
+msgstr "Escribí tu mensaje"
+
+msgid "Yes"
+msgstr "Sí"
+
+msgid "Yesterday"
+msgstr "Ayer"
+
+msgid "Yesterday {}"
+msgstr "Ayer {}"
+
+msgid "You"
+msgstr "Vos"
+
+msgid "You are free to talk. Click to be in a meeting"
+msgstr "Podés hablar. Hacé clic para quedar en reunión"
+
+msgid "You are in a meeting. Click to be free"
+msgstr "Estás en reunión. Hacé clic para quedar libre"
+
+msgid "You can change everything later in this window."
+msgstr "Después podés cambiar todo en esta ventana."
+
+msgid "You can change it right here."
+msgstr "Podés cambiarlo acá mismo."
+
+msgid "You can change them right here."
+msgstr "Podés cambiarlos acá mismo."
+
+msgid "You can close this tab and go back to Ferraria."
+msgstr "Podés cerrar esta pestaña y volver a Ferraria."
+
+msgid "You can close this tab. Nothing was saved."
+msgstr "Podés cerrar esta pestaña. No se guardó nada."
+
+msgid "You can go back to the one Ferraria brings"
+msgstr "Podés volver al que trae Ferraria"
+
+msgid "You can go back to the one of your Windows account"
+msgstr "Podés volver a la de tu cuenta de Windows"
+
+msgid "You chose your own picture"
+msgstr "Elegiste tu propia foto"
+
+msgid "You chose your own sound"
+msgstr "Elegiste tu propio sonido"
+
+msgid "You did not finish signing in"
+msgstr "No terminaste de entrar"
+
+msgid "You have a new note"
+msgstr "Tenés una nota nueva"
+
+msgid "You sign in on Google's page"
+msgstr "Entrás en la página de Google"
+
+msgid "You're almost there"
+msgstr "Ya casi está"
+
+msgid "You: away"
+msgstr "Vos: ausente"
+
+msgid "You: free"
+msgstr "Vos: libre"
+
+msgid "You: meeting"
+msgstr "Vos: en reunión"
+
+msgid "Your accounts, and how you read and send."
+msgstr "Tus cuentas, y cómo leés y enviás."
+
+msgid "Your Gmail, right here"
+msgstr "Tu Gmail, acá mismo"
+
+msgid "Your mail shows up here when you are done. If Google says it has not verified this app, choose Advanced and then Go to Ferraria."
+msgstr "Tus mails aparecen acá cuando termines. Si Google dice que no verificó esta app, elegí Configuración avanzada y después Ir a Ferraria."
+
+msgid "Your mail stays in Gmail. The name, icon and signatures saved here go away."
+msgstr "Tus mails quedan en Gmail. El nombre, el ícono y las firmas guardados acá se borran."
+
+msgid "Your mail was not sent"
+msgstr "Tu mail no salió"
+
+msgid "Your music shows up here"
+msgstr "Tu música aparece acá"
+
+msgid "Your picture"
+msgstr "Tu foto"
+
+msgid "Your picture, and the notes or this PC"
+msgstr "Tu foto, y las notas o esta PC"
+
+msgid "Your pinned apps hide too"
+msgstr "Tus apps fijadas también se ocultan"
+
+msgid "Your wallpaper, your colors"
+msgstr "Tu fondo, tus colores"
+
+msgid "{0}, {1} {2}"
+msgstr "{0} {2} {1}"
+
+msgid "{} (paused)"
+msgstr "{} (en pausa)"
+
+msgid "{} and {}"
+msgstr "{} y {}"
+
+msgid "{} asks you to sign in again"
+msgstr "{} pide que entres de nuevo"
+
+msgid "{} d ago"
+msgstr "hace {} d"
+
+msgid "{} game"
+msgstr "Juego de {}"
+
+msgid "{} h ago"
+msgstr "hace {} h"
+
+msgid "{} h {} min"
+msgstr "{} h {} min"
+
+msgid "{} h {} min left"
+msgstr "quedan {} h {} min"
+
+msgid "{} hidden from the launcher"
+msgstr "{} ocultas del lanzador"
+
+msgid "{} is free to talk"
+msgstr "{} puede hablar"
+
+msgid "{} is in a meeting"
+msgstr "{} está en reunión"
+
+msgid "{} km/h"
+msgstr "{} km/h"
+
+msgid "{} left"
+msgstr "Quedan {}"
+
+msgid "{} min"
+msgstr "{} min"
+
+msgid "{} min ago"
+msgstr "hace {} min"
+
+msgid "{} min left"
+msgstr "quedan {} min"
+
+msgid "{} minutes"
+msgstr "{} minutos"
+
+msgid "{} more"
+msgstr "{} más"
+
+msgid "{} moved to the {}{}"
+msgstr "{} pasó a: {}{}"
+
+msgid "{} new mails"
+msgstr "{} mails nuevos"
+
+msgid "{} notifications"
+msgstr "{} notificaciones"
+
+msgid "{} of focus"
+msgstr "{} de foco"
+
+msgid "{} reminders"
+msgstr "{} recordatorios"
+
+msgid "{} results"
+msgstr "{} resultados"
+
+msgid "{} tabs"
+msgstr "{} pestañas"
+
+msgid "{} things to do"
+msgstr "{} pendientes"
+
+msgid "{} things to do, the next one is {}"
+msgstr "{} pendientes, el próximo es {}"
+
+msgid "{} to breathe"
+msgstr "{} para respirar"
+
+msgid "{} unread"
+msgstr "{} sin leer"
+
+msgid "{} windows"
+msgstr "{} ventanas"
+
+msgid "{} {}"
+msgstr "{1} {0}"
+
+msgid "{} {}, {}"
+msgstr "{1} {0}, {2}"
+
+msgid "{} · scroll to change"
+msgstr "{} · la rueda lo cambia"
+
+msgid "{} · {} windows"
+msgstr "{} · {} ventanas"
+
+msgid "{}, 1 alias"
+msgstr "{}, 1 alias"
+
+msgid "{}, save only"
+msgstr "{}, sólo guardar"
+
+msgid "{}, {} aliases"
+msgstr "{}, {} alias"
+
+msgid "{}, {} and {} more"
+msgstr "{}, {} y {} más"
+
+msgid "{}, {} {}"
+msgstr "{0} {2} de {1}"
+
+msgid "{}, {} {}, {}"
+msgstr "{0} {2} de {1} de {3}"
+
+msgid "{}: muted"
+msgstr "{}: silenciado"

@@ -228,7 +228,7 @@ component Ficha inherits Rectangle {
             y: 14px;
             width: parent.width - 40px;
             height: 18px;
-            text: "Recent";
+            text: @tr("Recent");
             visible: nombre == "";
             font-size: 12.5px;
             font-weight: 600;
@@ -266,7 +266,7 @@ component Ficha inherits Rectangle {
         if recientes.length == 0 && nombre == "": Linea {
             y: 0px;
             height: parent.height - 76px;
-            text: "No recent files";
+            text: @tr("No recent files");
             font-size: 13px;
             color: TintaMini.contorno;
             horizontal-alignment: center;
@@ -497,7 +497,7 @@ component Fila inherits Rectangle {
             visible: con-botones || (datos.app && datos.favorita);
             x: parent.width - (con-botones ? 80px : 46px);
             icono: "\u{f09a}";  // star
-            nombre: datos.favorita ? "Unpin" : "Pin";
+            nombre: datos.favorita ? @tr("Unpin") : @tr("Pin");
             activo: datos.favorita;
             clic => {
                 root.favorita();
@@ -507,7 +507,7 @@ component Fila inherits Rectangle {
             visible: con-botones;
             x: parent.width - 46px;
             icono: "\u{e8f5}";  // visibility_off
-            nombre: "Hide from the launcher";
+            nombre: @tr("Hide from the launcher");
             clic => {
                 root.ocultar();
             }
@@ -762,7 +762,7 @@ export component PanelLanzador inherits Window {
                 a-ajustes := TouchArea {
                     mouse-cursor: pointer;
                     accessible-role: button;
-                    accessible-label: "Launcher settings";
+                    accessible-label: @tr("Launcher settings");
                     clicked => {
                         root.ajustes();
                     }
@@ -774,7 +774,7 @@ export component PanelLanzador inherits Window {
                 y: 21px;
                 width: fijadas.x - 108px;
                 height: 27px;
-                text: a-ajustes.has-hover ? "Launcher settings" : root.titulo;
+                text: a-ajustes.has-hover ? @tr("Launcher settings") : root.titulo;
                 font-size: 20px;
                 font-weight: 500;
             }
@@ -784,7 +784,7 @@ export component PanelLanzador inherits Window {
                 y: 50px;
                 width: fijadas.x - 108px;
                 height: 18px;
-                text: a-ajustes.has-hover ? "Win key, pinned and hidden apps" : root.detalle;
+                text: a-ajustes.has-hover ? @tr("Win key, pinned and hidden apps") : root.detalle;
                 font-size: 12.5px;
                 color: TintaMini.texto-suave;
             }
@@ -817,7 +817,7 @@ export component PanelLanzador inherits Window {
                 border-radius: 18px;
                 background: root.cabecera == 1 ? TintaMini.contenedor : TintaMini.superficie.transparentize(0.45);
                 if root.con-fijadas && fijadas.cuantas == 0: Linea {
-                    text: "Star an app to pin it here";
+                    text: @tr("Star an app to pin it here");
                     font-size: 12px;
                     color: TintaMini.texto-suave;
                     horizontal-alignment: center;
@@ -1049,7 +1049,7 @@ export component PanelLanzador inherits Window {
             if entrada.text == "": Linea {
                 x: 52px;
                 width: parent.width - 70px;
-                text: "Search, calculate, or type > for actions";
+                text: @tr("Search, calculate, or type > for actions");
                 font-size: 15px;
                 color: TintaMini.contorno;
             }
@@ -1068,7 +1068,7 @@ export component PanelLanzador inherits Window {
                     selection-foreground-color: TintaMini.sobre-primario;
                     text-cursor-width: 2px;
                     accessible-role: text-input;
-                    accessible-label: "Search";
+                    accessible-label: @tr("Search");
                     edited => {
                         root.escrito();
                     }

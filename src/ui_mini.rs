@@ -3,6 +3,7 @@
 
 use crate::ajustes;
 use crate::config::Config;
+use crate::idioma::tr;
 use crate::miniatura::Miniatura;
 use crate::monitores::{self, Monitor};
 use crate::sistema::{self, Detalle, Mirada, Orden};
@@ -71,7 +72,7 @@ pub fn pintar(p: &PanelMini, d: Detalle) {
             p.set_mic_mudo(d.entrada.is_some_and(|e| e.2));
             p.set_volumen_texto(match (&d.salida, s.2) {
                 (None, _) => "—".into(),
-                (_, true) => "Muted".into(),
+                (_, true) => tr("Muted").into(),
                 _ => format!("{} %", s.1).into(),
             });
             poner(p.get_salidas(), aparatos(d.salidas, false), |m| {
@@ -114,12 +115,12 @@ pub fn pintar(p: &PanelMini, d: Detalle) {
             );
             let sin = d.tipo.is_none();
             p.set_red_nombre(if sin {
-                "Offline".into()
+                tr("Offline").into()
             } else {
                 d.nombre.into()
             });
             let datos = if sin {
-                vec![("Status".to_string(), "No connection".to_string())]
+                vec![(tr("Status").to_string(), tr("No connection").to_string())]
             } else {
                 d.datos
             };

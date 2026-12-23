@@ -326,7 +326,7 @@ component Pieza inherits Rectangle {
     min-height: dentro.preferred-height;
     preferred-height: dentro.preferred-height;
     accessible-role: button;
-    accessible-label: ["Clock", "Greeting", "Weather", "Music", "Lyrics", "Next to-do", "Other PC", "System"][tipo];
+    accessible-label: [@tr("Clock"), @tr("Greeting"), @tr("Weather"), @tr("Music"), @tr("Lyrics"), @tr("Next to-do"), @tr("Other PC"), @tr("System")][tipo];
 
     function lugar() -> int {
         return max(0, min(2, floor((toque.absolute-position.y + toque.mouse-y - desde-y) / alto * 3))) * 3 + max(0, min(2, floor((toque.absolute-position.x + toque.mouse-x - desde-x) / ancho * 3)));

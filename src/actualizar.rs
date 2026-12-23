@@ -10,6 +10,7 @@
 //!   conocia.
 
 use crate::ajustes::{si, Opcion};
+use crate::idioma::frase;
 use crate::ui_avisos::{avisar, Tipo};
 use crate::{estado, registro, web};
 use serde::{Deserialize, Serialize};
@@ -161,7 +162,7 @@ fn mirar() {
             registro::anotar(&format!("la version {v} quedo lista"));
             avisar(
                 "\u{e923}",
-                &format!("Ferraria {v} is ready"),
+                &frase("Ferraria {} is ready", &[&v]),
                 "It starts the next time Ferraria opens, or restart now from Settings, About",
                 Tipo::Comun,
             );

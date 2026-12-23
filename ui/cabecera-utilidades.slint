@@ -110,9 +110,9 @@ export component CabeceraUtilidades inherits Rectangle {
         if rapidos: HorizontalLayout {
             spacing: aire;
             for b[i] in [
-                { icono: "\u{e897}", texto: "Lock" },
-                { icono: "\u{f159}", texto: "Idle screen" },
-                { icono: "\u{e8b8}", texto: "Ferraria settings" },
+                { icono: "\u{e897}", texto: @tr("Lock") },
+                { icono: "\u{f159}", texto: @tr("Idle screen") },
+                { icono: "\u{e8b8}", texto: @tr("Ferraria settings") },
             ]: Rectangle {
                 width: 30px;
                 border-radius: 15px;

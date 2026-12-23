@@ -86,6 +86,8 @@ pub struct Guardados {
     lugares: Option<Lugares>,
     encabezados: Option<Encabezados>,
     mails: Option<buzon::Opciones>,
+    /// "en" o "es" (CAE-161)
+    idioma: Option<String>,
     si: BTreeMap<String, bool>,
 }
 
@@ -318,6 +320,15 @@ pub fn cambiar_mails(f: impl FnOnce(&mut buzon::Opciones)) {
         o.mails.clone()
     });
     estado::cambiar(|e| e.ajustes.mails = Some(v));
+}
+
+/// El elegido, que vale al volver a abrir Ferraria (CAE-161). El que se ve ahora es `idioma::actual`.
+pub fn idioma() -> &'static str {
+    crate::idioma::de_los_que_hay(&estado::leer().ajustes.idioma.unwrap_or_default())
+}
+
+pub fn poner_idioma(v: &str) {
+    estado::cambiar(|e| e.ajustes.idioma = Some(v.into()));
 }
 
 /// Valen al volver a abrir Ferraria.

@@ -9,6 +9,7 @@
 //!   programa es, no abre ninguna cuenta. Sin ninguno de los dos, /mail no aparece.
 
 use crate::adjuntos::{self, Archivo};
+use crate::idioma::tr;
 use crate::notas_red::{al_azar, destapar, tapar};
 use crate::web::{escapar, Servidor};
 use serde::{Deserialize, Serialize};
@@ -807,6 +808,7 @@ fn atender(mut c: TcpStream, estado: &str) -> Option<Result<String, Fallo>> {
         ),
         None => ("Nothing here", ""),
     };
+    let (titulo, detalle) = (tr(titulo), tr(detalle));
     let html = format!(
         "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Ferraria</title><style>body{{margin:0;min-height:100dvh;display:grid;place-content:center;text-align:center;background:#1a1213;color:#f1e3e4;font:18px/1.6 'Segoe UI Variable','Segoe UI',sans-serif}}h1{{margin:0;font-size:36px;letter-spacing:-.02em}}p{{margin:8px 0;color:#cdb8ba}}</style><div><h1>{titulo}</h1><p>{detalle}</p></div></html>"
     );
@@ -937,7 +939,7 @@ fn llegado(v: &Value) -> Option<Llegado> {
         de,
         correo,
         asunto: if asunto.is_empty() {
-            "(no subject)".into()
+            tr("(no subject)").into()
         } else {
             asunto.into()
         },
@@ -997,7 +999,8 @@ fn cuerpo(p: &Value) -> Cuerpo {
     }
     if let Some((i, _)) = c.texto.char_indices().nth(LARGO) {
         c.texto.truncate(i);
-        c.texto += "\n\nThis mail is longer. Open it in the browser to read the rest.";
+        c.texto += "\n\n";
+        c.texto += tr("This mail is longer. Open it in the browser to read the rest.");
     }
     c
 }

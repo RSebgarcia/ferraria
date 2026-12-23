@@ -1,5 +1,6 @@
 //! La miniatura que sigue al mouse mientras se arrastra una tarea de la barra (CAE-75).
 
+use crate::idioma::frase;
 use crate::miniatura::Miniatura;
 use crate::monitores::{self, Monitor};
 use crate::ui_tareas::Grupo;
@@ -72,7 +73,7 @@ impl Flotante {
         let Some(v) = g.ventanas.first() else { return };
         self.panel.set_titulo(match g.ventanas.len() {
             1 => v.titulo.as_str().into(),
-            n => format!("{} · {n} windows", g.nombre).into(),
+            n => frase("{} · {} windows", &[&g.nombre, &n]).into(),
         });
         let icono = apps::de_ventana(v.hwnd).and_then(|a| a.icono);
         let p = &self.panel;

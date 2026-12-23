@@ -10,6 +10,7 @@ use crate::de_windows::{self, Ajuste};
 use crate::emojis;
 use crate::estado;
 use crate::fondos::{self, Fondo};
+use crate::idioma::{frase, tr};
 use crate::inicio;
 use crate::juegos::{self, Juego};
 use crate::lanzador::{self, entender, normal, puntaje, Modo};
@@ -205,7 +206,7 @@ fn titular(filas: &mut [(FilaLanzador, Accion)], titulo: &str) {
         filas.last_mut()
     };
     if let Some((f, _)) = una {
-        f.seccion = titulo.into();
+        f.seccion = tr(titulo).into();
     }
 }
 
@@ -707,15 +708,18 @@ impl Lanzador {
         let cambio = self.modo.replace(modo) != modo;
         let (titulo, detalle) = match modo {
             Modo::Apps => (saludo(), ui_tablero::fecha()),
-            Modo::Acciones => ("Actions", "Theme, session and tools".into()),
-            Modo::Fondos => ("Wallpapers", "The colors follow the one you pick".into()),
-            Modo::Variantes => ("Variants", "Material You dynamic palettes".into()),
-            Modo::Esquemas => ("Color schemes", "Fixed palettes, light or dark".into()),
-            Modo::Atajos => ("Shortcuts", "Everything from the keyboard".into()),
-            Modo::Emojis => ("Emojis", "Enter to paste".into()),
-            Modo::Portapapeles => ("Clipboard", "Windows history, Enter to paste".into()),
+            Modo::Acciones => ("Actions", tr("Theme, session and tools").into()),
+            Modo::Fondos => (
+                "Wallpapers",
+                tr("The colors follow the one you pick").into(),
+            ),
+            Modo::Variantes => ("Variants", tr("Material You dynamic palettes").into()),
+            Modo::Esquemas => ("Color schemes", tr("Fixed palettes, light or dark").into()),
+            Modo::Atajos => ("Shortcuts", tr("Everything from the keyboard").into()),
+            Modo::Emojis => ("Emojis", tr("Enter to paste").into()),
+            Modo::Portapapeles => ("Clipboard", tr("Windows history, Enter to paste").into()),
         };
-        p.set_titulo(titulo.into());
+        p.set_titulo(tr(titulo).into());
         p.set_detalle(detalle.into());
         p.set_modo(modo as i32);
         if modo == Modo::Fondos {
@@ -739,7 +743,7 @@ impl Lanzador {
             Modo::Fondos => Vec::new(),
         };
         if matches!(modo, Modo::Acciones | Modo::Variantes | Modo::Esquemas) {
-            let va = |titulo: &str| puntaje(titulo, &t) > 0.0;
+            let va = |titulo: &str| puntaje(tr(titulo), &t) > 0.0;
             // Al pasar a claro la fila cambia de nombre: que no desaparezca de lo buscado
             let luz = va("Light mode") || va("Dark mode");
             v.retain(|(f, a)| va(&f.titulo) || (luz && matches!(a, Accion::Claridad)));
@@ -753,7 +757,7 @@ impl Lanzador {
             },
             _ => "No results",
         };
-        p.set_vacio(vacio.into());
+        p.set_vacio(tr(vacio).into());
         let (mut filas, acciones): (Vec<_>, Vec<_>) = v.into_iter().unzip();
         // La lista va de abajo hacia arriba: cada una sabe cuanto hay debajo (CAE-127)
         let mut pos = 0.0;
@@ -889,7 +893,7 @@ impl Lanzador {
         ];
         if let Some((_, filas)) = secciones.iter_mut().find(|(s, _)| Some(*s) == mejor) {
             let (mut f, a) = filas.remove(0);
-            f.seccion = "Top result".into();
+            f.seccion = tr("Top result").into();
             v.push((f, a));
         }
         let desplegadas = self.desplegadas.borrow().1.clone();
@@ -906,7 +910,7 @@ impl Lanzador {
                     .take(if todas { usize::MAX } else { s.tope() }),
             );
             if !todas {
-                let mut f = simbolo("\u{e5cf}", &format!("Show {quedan} more"), "");
+                let mut f = simbolo("\u{e5cf}", &frase("Show {} more", &[&quedan]), "");
                 f.mas = true;
                 v.push((f, Accion::Mas(s)));
             }
@@ -932,7 +936,7 @@ impl Lanzador {
             .map(|(j, i)| (puntaje(&j.nombre, t), j, i))
             .filter(|(p, j, _)| *p > 0.0 && !ya.contains(&normal(&j.nombre)))
             .map(|(p, j, i)| {
-                let mut f = simbolo("\u{e5c3}", &j.nombre, &format!("{} game", j.de));
+                let mut f = simbolo("\u{e5c3}", &j.nombre, &frase("{} game", &[&j.de]));
                 if i.size().width > 0 {
                     f.tipo = 1;
                     f.imagen = i.clone();
@@ -978,9 +982,9 @@ impl Lanzador {
         a.into_iter()
             .map(|(p, a)| {
                 let detalle = if a.programa.is_empty() {
-                    "Open window".into()
+                    tr("Open window").into()
                 } else {
-                    format!("Open window · {}", a.programa)
+                    frase("Open window · {}", &[&a.programa])
                 };
                 let mut f = simbolo("\u{e6fa}", &a.titulo, &detalle);
                 if let Some(i) = &a.icono {
@@ -1032,9 +1036,9 @@ impl Lanzador {
             .take(MAXIMO)
             .map(|(_, a, i, favorita, p)| {
                 let detalle = if inicio::de_la_tienda(&a.id) {
-                    "Windows app"
+                    tr("Windows app")
                 } else {
-                    "Application"
+                    tr("Application")
                 };
                 let mut f = simbolo("\u{e5c3}", &a.nombre, detalle);
                 if i.size().width > 0 {
@@ -1094,7 +1098,7 @@ impl Lanzador {
                 .iter()
                 .map(|r| r.trim_end_matches('\\'))
                 .collect::<Vec<_>>();
-            let titulo = format!("Indexing {}", cuales.join(", "));
+            let titulo = frase("Indexing {}", &[&cuales.join(", ")]);
             let f = simbolo(
                 "\u{e627}",
                 &titulo,
@@ -1116,15 +1120,15 @@ impl Lanzador {
         }
         let mut v = Filas::new();
         match &self.canciones.borrow().1 {
-            Canciones::Buscando => pagina[0].0.detalle = "Searching YouTube Music…".into(),
+            Canciones::Buscando => pagina[0].0.detalle = tr("Searching YouTube Music…").into(),
             Canciones::Fallo => {
-                pagina[0].0.detalle = "No answer here. Enter to search it in the browser".into()
+                pagina[0].0.detalle = tr("No answer here. Enter to search it in the browser").into()
             }
             Canciones::Hay(c) if c.is_empty() => {
-                pagina[0].0.detalle = "No songs found. Enter to search it in the browser".into()
+                pagina[0].0.detalle = tr("No songs found. Enter to search it in the browser").into()
             }
             Canciones::Hay(c) => {
-                pagina[0].0.detalle = "See everything on YouTube Music".into();
+                pagina[0].0.detalle = tr("See everything on YouTube Music").into();
                 for (c, tapa) in c {
                     let mut f = simbolo("\u{e405}", &c.titulo, &c.detalle);
                     if tapa.size().width > 0 {
@@ -1216,10 +1220,10 @@ impl Lanzador {
         let esquema = tema::esquemas()
             .iter()
             .find(|e| e.id == a.esquema)
-            .map_or("From the wallpaper", |e| &e.nombre);
-        let esquema = format!("Current: {esquema}");
+            .map_or(tr("From the wallpaper"), |e| &e.nombre);
+        let esquema = frase("Current: {}", &[&esquema]);
         let variante = (VARIANTES.iter().find(|v| v.0 == a.variante)).map_or("", |v| v.1);
-        let variante = format!("Current: {variante}");
+        let variante = frase("Current: {}", &[&variante]);
         let (luz, claridad) = if a.oscuro() {
             ("\u{e518}", "Light mode")
         } else {
@@ -1231,7 +1235,7 @@ impl Lanzador {
             "Game mode: off"
         };
         let ocultas = self.recuerdo.borrow().ocultas.len();
-        let cuantas = format!("{ocultas} hidden from the launcher");
+        let cuantas = frase("{} hidden from the launcher", &[&ocultas]);
         use Accion::*;
         let todas = [
             (
@@ -1436,9 +1440,9 @@ impl Lanzador {
         }
         self.tira.set_vec(filas);
         p.set_vacio(if self.leyendo_fondos.get() {
-            "Loading wallpapers…".into()
+            tr("Loading wallpapers…").into()
         } else {
-            "No wallpaper found".into()
+            tr("No wallpaper found").into()
         });
         *self.vistos.borrow_mut() = v;
         self.pedir_miniaturas();
@@ -1519,7 +1523,12 @@ impl Lanzador {
             let (mut v, actual) = (fondos::lista(&carpeta), fondos::actual());
             v.retain(|f| !actual.as_ref().is_some_and(|a| f.es(a)));
             if v.is_empty() {
-                return avisar("\u{e1bc}", "Wallpaper", "No wallpaper found", Tipo::Alerta);
+                return avisar(
+                    "\u{e1bc}",
+                    "Wallpaper",
+                    tr("No wallpaper found"),
+                    Tipo::Alerta,
+                );
             }
             // La hora en decimas de microsegundo alcanza como azar
             let f = v.swap_remove(avisos::ahora() as usize / 10 % v.len());
@@ -1729,8 +1738,8 @@ impl Lanzador {
         let nombre = ruta.trim_end_matches('\\').rsplit('\\').next();
         let nombre = nombre.unwrap_or(&ruta).to_string();
         let accion = |icono: &str, titulo: &str, detalle: &str| FilaFicha {
-            titulo: titulo.into(),
-            detalle: detalle.into(),
+            titulo: tr(titulo).into(),
+            detalle: tr(detalle).into(),
             icono: icono.into(),
             ..Default::default()
         };
@@ -2003,8 +2012,8 @@ fn agrega(base: &str, variante: &str) -> Option<String> {
 
 fn simbolo(icono: &str, titulo: &str, detalle: &str) -> FilaLanzador {
     FilaLanzador {
-        titulo: titulo.into(),
-        detalle: detalle.into(),
+        titulo: tr(titulo).into(),
+        detalle: tr(detalle).into(),
         icono: icono.into(),
         ..Default::default()
     }
@@ -2038,7 +2047,7 @@ fn de_variantes() -> Filas {
 
 fn de_esquemas() -> Filas {
     let puesto = tema::ajustes().esquema;
-    let nombre = "From the wallpaper";
+    let nombre = tr("From the wallpaper");
     let detalle = if puesto.is_empty() {
         "Active scheme"
     } else {
@@ -2063,7 +2072,9 @@ fn de_esquemas() -> Filas {
 fn de_atajos(texto: &str) -> Filas {
     LISTA_ATAJOS
         .iter()
-        .filter(|(t, d)| texto.is_empty() || normal(&format!("{t} {d}")).contains(texto))
+        .filter(|(t, d)| {
+            texto.is_empty() || normal(&format!("{} {}", tr(t), tr(d))).contains(texto)
+        })
         .map(|(t, d)| (simbolo("\u{e312}", t, d), Accion::Nada))
         .collect()
 }

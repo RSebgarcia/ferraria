@@ -5,7 +5,7 @@ export component PanelBandeja inherits Window {
     in property <color> superficie: #1b1416;
     in property <color> primario: #f28c8c;
     in property <color> texto: #ecdfe0;
-    in property <string> ayuda: "Tray icon";
+    in property <string> ayuda: @tr("Tray icon");
     // El programa ajusta la ventana a esto cada vez que cambia el texto
     out property <length> ancho: min(ceil(etiqueta.preferred-width / 1px) * 1px + 24px, 320px);
     out property <length> alto: caja.preferred-height;

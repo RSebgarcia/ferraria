@@ -1,5 +1,6 @@
 //! La conexion a internet (CAE-53, CAE-54): por donde sale, sus datos y cuanto baja y sube.
 
+use crate::idioma::tr;
 use std::mem::zeroed;
 use std::ptr::null;
 use std::time::Instant;
@@ -102,7 +103,7 @@ impl Medidor {
         let (tipo, red) = describir(&f);
         let (alias, mut datos) = direcciones(f.InterfaceIndex).unwrap_or_default();
         if let Tipo::Wifi(b) = tipo {
-            datos.push(("Signal".into(), format!("{} %", b as u32 * 20)));
+            datos.push((tr("Signal").into(), format!("{} %", b as u32 * 20)));
         }
         self.ultimo = Detalle {
             tipo: Some(tipo),
@@ -166,7 +167,7 @@ fn direcciones(indice: u32) -> Option<(String, Vec<(String, String)>)> {
             .map(|b| format!("{b:02X}"))
             .collect();
         let o = |s: String| if s.is_empty() { "—".to_string() } else { s };
-        let dato = |q: &str, v: String| (q.to_string(), o(v));
+        let dato = |q: &str, v: String| (tr(q).to_string(), o(v));
         Some((
             texto(a.FriendlyName),
             vec![

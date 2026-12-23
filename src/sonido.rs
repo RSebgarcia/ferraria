@@ -2,6 +2,7 @@
 //! cuales hay para elegir y el volumen de cada programa. Lo usa solo el hilo de `sistema`.
 
 use crate::apps;
+use crate::idioma::tr;
 use crate::sistema::Orden;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -296,7 +297,7 @@ impl Sonido {
                     continue;
                 }
                 let (ruta, nombre) = if c.IsSystemSoundsSession() == S_OK {
-                    (String::new(), "System sounds".to_string())
+                    (String::new(), tr("System sounds").to_string())
                 } else {
                     // Un programa que ya se cerro, o con mas permisos: no se sabe quien es
                     let Some(ruta) = c.GetProcessId().ok().and_then(apps::ruta_del_proceso) else {

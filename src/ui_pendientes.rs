@@ -1,5 +1,6 @@
 //! La tarjeta de pendientes de las utilidades y los avisos de los que tienen hora (CAE-102).
 
+use crate::idioma::frase;
 use crate::pendientes::{self, Lista, Pendiente};
 use crate::ui_avisos::{self, avisar, Tipo};
 use crate::{config, ui_utilidades, PanelUtilidades, PendienteFila};
@@ -135,7 +136,7 @@ impl Pendientes {
             avisar("\u{e855}", &uno.texto, &cuando, Tipo::Pedido);
         } else {
             let textos: Vec<&str> = v.iter().map(|p| p.texto.as_str()).collect();
-            let titulo = format!("{} reminders", v.len());
+            let titulo = frase("{} reminders", &[&v.len()]);
             avisar("\u{e855}", &titulo, &textos.join(" · "), Tipo::Pedido);
         }
         let ids: Vec<u64> = v.iter().map(|p| p.id).collect();

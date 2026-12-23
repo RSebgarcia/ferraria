@@ -1,6 +1,7 @@
 //! El historial del portapapeles de Windows (CAE-58), el de Win+V. Ferraria no guarda nada: lo lee al abrir ese
 //! modo. Windows ya deja afuera lo que las apps piden no guardar (los gestores de contrasenas).
 
+use crate::idioma::tr;
 use std::sync::atomic::{AtomicU32, Ordering};
 use windows::core::{Result, HSTRING};
 use windows::ApplicationModel::DataTransfer::{
@@ -94,10 +95,10 @@ impl Copiado {
     pub fn decir(&self) -> (&'static str, String) {
         let linea = self.texto.lines().map(str::trim).find(|l| !l.is_empty());
         let (icono, titulo) = match self.clase {
-            Clase::Texto => ("\u{e26c}", linea.unwrap_or("Empty text")),
-            Clase::Imagen => ("\u{e3f4}", "Image"),
-            Clase::Archivos => ("\u{e873}", "Files"),
-            Clase::Otro => ("\u{e14f}", "Content"),
+            Clase::Texto => ("\u{e26c}", linea.unwrap_or(tr("Empty text"))),
+            Clase::Imagen => ("\u{e3f4}", tr("Image")),
+            Clase::Archivos => ("\u{e873}", tr("Files")),
+            Clase::Otro => ("\u{e14f}", tr("Content")),
         };
         // Puede ser un archivo entero en una linea
         (icono, titulo.chars().take(200).collect())

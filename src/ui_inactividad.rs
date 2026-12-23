@@ -5,6 +5,7 @@
 use crate::ajustes::{si, Opcion};
 use crate::clima::Clima;
 use crate::equipo::{self, Lectura};
+use crate::idioma::{frase, tr};
 use crate::inactividad::{self, Diseno, LETRA, MUSICA, SISTEMA, TARJETAS};
 use crate::letras::{self, Linea};
 use crate::medios::{self, Ahora, Pedido};
@@ -175,7 +176,7 @@ pub fn clima(c: Option<&Clima>) {
     let Some(i) = ella() else { return };
     i.datos.borrow_mut().clima = c.map(|c| {
         let dia = c.dias.first();
-        let hasta = dia.map(|d| format!("High {}°, low {}°", d.maxima, d.minima));
+        let hasta = dia.map(|d| frase("High {}°, low {}°", &[&d.maxima, &d.minima]));
         (
             c.icono.to_string(),
             format!("{}, {}", c.temperatura, c.estado),
@@ -698,10 +699,13 @@ impl Inactividad {
             return;
         }
         let ram = l.ram.0 as f64 / l.ram.1.max(1) as f64 * 100.0;
-        let titulo = format!("CPU {:.0}%, memory {ram:.0}%", l.cpu * 100.0);
+        let titulo = frase(
+            "CPU {}%, memory {}%",
+            &[&format!("{:.0}", l.cpu * 100.0), &format!("{:.0}", ram)],
+        );
         let mut v = Vec::new();
         if let Some(g) = l.gpu {
-            v.push(format!("GPU {:.0}%", g * 100.0));
+            v.push(frase("GPU {}%", &[&format!("{:.0}", g * 100.0)]));
         }
         if let Some(t) = l.gpu_temp {
             v.push(format!("{t:.0} °C"));
@@ -715,13 +719,16 @@ impl Inactividad {
         d.pendiente = ui_pendientes::proximo();
         d.otra = ui_notas::ver().filter(|v| v.ahora.conectada).map(|v| {
             let como = if v.ahora.otro_reunido {
-                "is in a meeting"
+                tr("is in a meeting")
             } else if v.ahora.otro_ausente {
-                "is away"
+                tr("is away")
             } else {
-                "is free"
+                tr("is free")
             };
-            (format!("{} {como}", v.otro), "On the other PC".to_string())
+            (
+                format!("{} {como}", v.otro),
+                tr("On the other PC").to_string(),
+            )
         });
     }
 
@@ -789,23 +796,23 @@ impl Inactividad {
                     e.set_clima(texto.as_str().into());
                     e.set_clima_detalle(detalle.as_str().into());
                 } else {
-                    e.set_clima("Weather is off".into());
+                    e.set_clima(tr("Weather is off").into());
                 }
                 if d.titulo.is_empty() {
-                    e.set_titulo("Nothing playing".into());
-                    e.set_artista("Your music shows up here".into());
+                    e.set_titulo(tr("Nothing playing").into());
+                    e.set_artista(tr("Your music shows up here").into());
                 } else {
                     e.set_titulo(d.titulo.as_str().into());
                     e.set_artista(d.artista.as_str().into());
                 }
                 e.set_tapa(d.tapa.clone());
-                let (a, b) = par(&d.pendiente, "No to-dos left");
+                let (a, b) = par(&d.pendiente, tr("No to-dos left"));
                 e.set_pendiente(a);
                 e.set_pendiente_cuando(b);
-                let (a, b) = par(&d.otra, "The other PC is off");
+                let (a, b) = par(&d.otra, tr("The other PC is off"));
                 e.set_otra(a);
                 e.set_otra_detalle(b);
-                let (a, b) = par(&d.sistema, "CPU and memory");
+                let (a, b) = par(&d.sistema, tr("CPU and memory"));
                 e.set_sistema(a);
                 e.set_sistema_detalle(b);
             }

@@ -5,6 +5,7 @@ use crate::ajustes::{self, si, Opcion};
 use crate::clima::Clima;
 use crate::config::{Config, Medidas};
 use crate::equipo::{self, Disco, Ficha, Lectura};
+use crate::idioma::{corto, frase, mayuscula, tr, DIAS, MESES};
 use crate::letras::{self, Linea};
 use crate::lugares::Panel;
 use crate::medios::{self, Ahora, Pedido};
@@ -434,7 +435,7 @@ impl Tablero {
     fn pintar_mes(&self) {
         let (p, t) = (&self.panel, hoy());
         let (a, m) = self.mes.get();
-        p.set_mes(format!("{} {a}", MESES[m as usize - 1]).into());
+        p.set_mes(mayuscula(&format!("{} {a}", tr(MESES[m as usize - 1]))).into());
         p.set_otro_mes((a, m) != (t.0, t.1));
         p.set_dias(ModelRc::new(VecModel::from(calendario(a, m, t))));
         self.acomodar();
@@ -607,9 +608,9 @@ impl Tablero {
         let largo = m.tiempo.map_or(0.0, |t| t.2);
         drop(m);
         if clave.0.is_empty() {
-            return self.letra(Vec::new(), "Nothing playing");
+            return self.letra(Vec::new(), tr("Nothing playing"));
         }
-        self.letra(Vec::new(), "Searching for lyrics…");
+        self.letra(Vec::new(), tr("Searching for lyrics…"));
         std::thread::spawn(move || {
             let l = letras::buscar(&clave.0, &clave.1, largo);
             con_el_tablero(move |t| {
@@ -618,9 +619,9 @@ impl Tablero {
                     return;
                 }
                 let aviso = if l.is_some() {
-                    "No lyrics found for this track"
+                    tr("No lyrics found for this track")
                 } else {
-                    "Lyrics unavailable (no connection)"
+                    tr("Lyrics unavailable (no connection)")
                 };
                 t.letra(l.unwrap_or_default(), aviso);
                 t.avanzar();
@@ -691,8 +692,8 @@ pub fn clima(c: Option<&Clima>) {
     let Some(t) = tablero() else { return };
     let p = &t.panel;
     let Some(c) = c else {
-        p.set_clima_estado("Weather disabled".into());
-        p.set_ciudad("Weather disabled".into());
+        p.set_clima_estado(tr("Weather disabled").into());
+        p.set_ciudad(tr("Weather disabled").into());
         return;
     };
     let hora = |h: &str| if h.is_empty() { "--:--" } else { h }.into();
@@ -708,15 +709,19 @@ pub fn clima(c: Option<&Clima>) {
     p.set_atardecer(hora(&c.atardecer));
     p.set_humedad(format!("{}%", c.humedad).into());
     p.set_sensacion(format!("{}°C", c.sensacion).into());
-    p.set_viento(format!("{} km/h", c.viento).into());
+    p.set_viento(frase("{} km/h", &[&c.viento]).into());
     let dias: Vec<DiaClima> = (c.dias.iter().enumerate())
         .filter_map(|(i, d)| {
             let mut f = d.fecha.split('-').map(|n| n.parse::<i32>());
             let (a, m, n) = (f.next()?.ok()?, f.next()?.ok()?, f.next()?.ok()?);
             let dia = DIAS[dia_de_semana(a, m, n) as usize];
             Some(DiaClima {
-                nombre: if i == 0 { "Today" } else { &dia[..3] }.into(),
-                fecha: format!("{} {n}", MESES.get(m as usize - 1)?.get(..3)?).into(),
+                nombre: if i == 0 {
+                    tr("Today").into()
+                } else {
+                    mayuscula(&corto(dia)).into()
+                },
+                fecha: frase("{} {}", &[&corto(MESES.get(m as usize - 1)?), &n]).into(),
                 icono: d.icono.into(),
                 rango: format!("{}° / {}°", d.minima, d.maxima).into(),
             })
@@ -792,30 +797,6 @@ pub fn armar(
 
 // --- Cuentas ---
 
-const DIAS: [&str; 7] = [
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
-];
-const MESES: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
 fn hoy() -> (i32, i32, i32) {
     let t = ahora_local();
     (t.wYear as i32, t.wMonth as i32, t.wDay as i32)
@@ -837,15 +818,16 @@ pub fn hora() -> u16 {
 /// "Thursday, December 10"
 pub fn fecha() -> String {
     let (a, m, d) = hoy();
-    let dia = DIAS[dia_de_semana(a, m, d) as usize];
-    format!("{dia}, {} {d}", MESES[m as usize - 1])
+    let dia = tr(DIAS[dia_de_semana(a, m, d) as usize]);
+    mayuscula(&frase("{}, {} {}", &[&dia, &tr(MESES[m as usize - 1]), &d]))
 }
 
 /// "Thu, Dec 10"
 pub fn fecha_corta() -> String {
     let (a, m, d) = hoy();
     let dia = DIAS[dia_de_semana(a, m, d) as usize];
-    format!("{}, {} {d}", &dia[..3], &MESES[m as usize - 1][..3])
+    let mes = corto(MESES[m as usize - 1]);
+    mayuscula(&frase("{0}, {1} {2}", &[&corto(dia), &mes, &d]))
 }
 
 /// 0 = lunes (la cuenta de Sakamoto).
@@ -899,9 +881,9 @@ fn reloj(seg: f64) -> String {
 
 fn prendida(min: u64) -> String {
     match (min / 1440, min / 60 % 24, min % 60) {
-        (0, 0, m) => format!("up for {m} min"),
-        (0, h, m) => format!("up for {h} h {m:02}"),
-        (d, h, _) => format!("up for {d} d {h} h"),
+        (0, 0, m) => frase("up for {} min", &[&m]),
+        (0, h, m) => frase("up for {} h {}", &[&h, &format!("{:02}", m)]),
+        (d, h, _) => frase("up for {} d {} h", &[&d, &h]),
     }
 }
 

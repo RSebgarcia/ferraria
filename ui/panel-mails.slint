@@ -429,7 +429,7 @@ export component PanelMails inherits Window {
     // Lo que se dice abajo a la derecha un momento, y si se puede deshacer
     in property <string> aviso;
     in property <bool> aviso-deshacer;
-    in property <string> aviso-boton: "Undo";
+    in property <string> aviso-boton: @tr("Undo");
 
     // Con cuentas de Gmail; si no, de prueba
     in property <bool> de-verdad;
@@ -442,8 +442,8 @@ export component PanelMails inherits Window {
     // Lo que dice la lista cuando no hay nada
     in property <bool> trayendo;
     in property <string> nada-icono: "\u{e8b6}";
-    in property <string> nada-titulo: "Nothing matches";
-    in property <string> nada-detalle: "Try the sender or a word of the subject";
+    in property <string> nada-titulo: @tr("Nothing matches");
+    in property <string> nada-detalle: @tr("Try the sender or a word of the subject");
 
     callback buscar(string);
     callback elegir(int);
@@ -505,7 +505,7 @@ export component PanelMails inherits Window {
             root.otra-cuenta(1);
         } else if (e.text == Key.Backtab) {
             root.otra-cuenta(-1);
-        } else if (e.modifiers.control && e.text == "z" && root.aviso-deshacer && root.aviso-boton == "Undo") {
+        } else if (e.modifiers.control && e.text == "z" && root.aviso-deshacer && root.aviso-boton == @tr("Undo")) {
             root.deshacer();
         } else if (root.vista == 1 && e.text == Key.Delete) {
             if (!e.repeat) {
@@ -638,7 +638,7 @@ export component PanelMails inherits Window {
                             color: TintaMini.primario;
                         }
                         Text {
-                            text: root.estado == 1 ? "Your Gmail, right here" : "Finish in your browser";
+                            text: root.estado == 1 ? @tr("Your Gmail, right here") : @tr("Finish in your browser");
                             font-size: 24px;
                             font-weight: 500;
                             color: TintaMini.texto;
@@ -648,7 +648,7 @@ export component PanelMails inherits Window {
                             alignment: center;
                             Text {
                                 width: 430px;
-                                text: root.estado == 1 ? "Read, reply and tidy up without opening the browser. You sign in on Google's page, and your mail stays between Google and this PC." : "Your mail shows up here when you are done. If Google says it has not verified this app, choose Advanced and then Go to Ferraria.";
+                                text: root.estado == 1 ? @tr("Read, reply and tidy up without opening the browser. You sign in on Google's page, and your mail stays between Google and this PC.") : @tr("Your mail shows up here when you are done. If Google says it has not verified this app, choose Advanced and then Go to Ferraria.");
                                 font-size: 14.5px;
                                 color: TintaMini.texto-suave;
                                 horizontal-alignment: center;
@@ -666,7 +666,7 @@ export component PanelMails inherits Window {
                             padding-top: 10px;
                             Boton {
                                 icono: root.estado == 1 ? "\u{e89e}" : "\u{e5cd}";
-                                texto: root.estado == 1 ? "Sign in with Google" : "Cancel";
+                                texto: root.estado == 1 ? @tr("Sign in with Google") : @tr("Cancel");
                                 fuerte: root.estado == 1;
                                 clic => {
                                     if (root.estado == 1) {
@@ -691,7 +691,7 @@ export component PanelMails inherits Window {
                         y: 10px;
                         width: 156px;
                         icono: "\u{e150}";
-                        texto: "Write";
+                        texto: @tr("Write");
                         fuerte: true;
                         clic => { root.escribir(); }
                     }
@@ -707,14 +707,14 @@ export component PanelMails inherits Window {
                         x: 10px;
                         y: parent.height - 96px;
                         width: 156px;
-                        datos: { icono: "\u{e9ba}", nombre: "Disconnect" };
+                        datos: { icono: "\u{e9ba}", nombre: @tr("Disconnect") };
                         clic => { root.desconectar(); }
                     }
                     if root.de-verdad: Cuenta {
                         x: 10px;
                         y: parent.height - 52px;
                         width: 156px;
-                        datos: { icono: "\u{e145}", nombre: "Add account" };
+                        datos: { icono: "\u{e145}", nombre: @tr("Add account") };
                         clic => { root.otra-entrada(); }
                     }
                 }
@@ -737,7 +737,7 @@ export component PanelMails inherits Window {
                             x: 14px;
                             y: 10px;
                             width: parent.width - 28px;
-                            text: root.afuera + " asks you to sign in again";
+                            text: @tr("{} asks you to sign in again", root.afuera);
                             font-size: 13px;
                             color: TintaMini.texto;
                             overflow: elide;
@@ -746,7 +746,7 @@ export component PanelMails inherits Window {
                             x: 12px;
                             y: 40px;
                             icono: "\u{e89e}";
-                            texto: "Sign in";
+                            texto: @tr("Sign in");
                             fuerte: true;
                             clic => { root.entrar(); }
                         }
@@ -802,14 +802,14 @@ export component PanelMails inherits Window {
 
                     if root.vista == 0: Vacio {
                         icono: root.sin-leer > 0 || root.trayendo ? "\u{e158}" : "\u{e877}";
-                        titulo: root.sin-leer > 0 ? root.sin-leer + " unread" : root.trayendo ? "Checking your mail" : "All caught up";
-                        detalle: "Pick a mail to read it here";
+                        titulo: root.sin-leer > 0 ? @tr("{} unread", root.sin-leer) : root.trayendo ? @tr("Checking your mail") : @tr("All caught up");
+                        detalle: @tr("Pick a mail to read it here");
                     }
                     if root.vista == 0 && root.sin-leer > 0: Boton {
                         x: (parent.width - self.width) / 2;
                         y: parent.height / 2 + 62px;
                         icono: "\u{e877}";
-                        texto: "Mark all as read";
+                        texto: @tr("Mark all as read");
                         clic => { root.todo-leido(); }
                     }
 
@@ -872,7 +872,7 @@ export component PanelMails inherits Window {
                                 x: parent.width - self.width;
                                 y: 22px;
                                 height: 19px;
-                                text: "to " + root.para;
+                                text: @tr("to {}", root.para);
                                 font-size: 13px;
                                 color: TintaMini.texto-suave;
                                 vertical-alignment: center;
@@ -894,7 +894,7 @@ export component PanelMails inherits Window {
                             Linea {
                                 x: 42px;
                                 width: parent.width - 54px;
-                                text: "Text only. The pictures were not loaded.";
+                                text: @tr("Text only. The pictures were not loaded.");
                                 font-size: 13px;
                                 color: TintaMini.texto-suave;
                             }
@@ -926,7 +926,7 @@ export component PanelMails inherits Window {
                                 y: floor(i / 2) * 56px;
                                 width: (lectura.width - 8px) / 2;
                                 datos: a;
-                                otro-nombre: "Save";
+                                otro-nombre: @tr("Save");
                                 clic => { root.abrir-adjunto(i); }
                                 otro => { root.guardar-adjunto(i); }
                             }
@@ -946,23 +946,23 @@ export component PanelMails inherits Window {
                             alignment: start;
                             Boton {
                                 icono: "\u{e15e}";
-                                texto: "Reply";
+                                texto: @tr("Reply");
                                 fuerte: true;
                                 clic => { root.responder(); }
                             }
                             Boton {
                                 icono: "\u{e149}";
-                                texto: "Archive";
+                                texto: @tr("Archive");
                                 clic => { root.archivar(); }
                             }
                             Boton {
                                 icono: "\u{e872}";
-                                texto: "Delete";
+                                texto: @tr("Delete");
                                 clic => { root.borrar(); }
                             }
                             Boton {
                                 icono: root.por-leer ? "\u{e877}" : "\u{f18a}";
-                                texto: root.por-leer ? "Read" : "Unread";
+                                texto: root.por-leer ? @tr("Read") : @tr("Unread");
                                 clic => { root.sin-leer-otra-vez(); }
                             }
                         }
@@ -970,7 +970,7 @@ export component PanelMails inherits Window {
                             x: parent.width - self.width;
                             y: parent.height - 56px;
                             icono: "\u{e89e}";
-                            texto: "Browser";
+                            texto: @tr("Browser");
                             clic => { root.navegador(); }
                         }
                     }
@@ -984,7 +984,7 @@ export component PanelMails inherits Window {
                             y: 10px;
                             height: 46px;
                             width: 60px;
-                            text: "From";
+                            text: @tr("From");
                             font-size: 13.5px;
                             color: TintaMini.texto-suave;
                         }
@@ -996,7 +996,7 @@ export component PanelMails inherits Window {
                             border-radius: 12px;
                             background: root.eligiendo || abre-desde.has-hover ? TintaMini.contenedor-alto : transparent;
                             accessible-role: button;
-                            accessible-label: "From " + root.w-desde-nombre;
+                            accessible-label: @tr("From {}", root.w-desde-nombre);
                             accessible-action-default => { root.eligiendo = !root.eligiendo; }
                             sale := Text {
                                 x: 10px;
@@ -1021,14 +1021,14 @@ export component PanelMails inherits Window {
                         }
                         c-para := Renglon {
                             y: 56px;
-                            nombre: "To";
+                            nombre: @tr("To");
                             texto <=> root.w-para;
                             error: root.w-error;
                             cambio => { root.cambio-para(); }
                         }
                         c-asunto := Renglon {
                             y: 102px;
-                            nombre: "Subject";
+                            nombre: @tr("Subject");
                             texto <=> root.w-asunto;
                         }
                         hoja := Flickable {
@@ -1050,7 +1050,7 @@ export component PanelMails inherits Window {
                                 selection-background-color: TintaMini.primario;
                                 selection-foreground-color: TintaMini.sobre-primario;
                                 accessible-role: text-input;
-                                accessible-label: "Message";
+                                accessible-label: @tr("Message");
                                 // Con Ctrl no baja de renglon: manda 
                                 key-pressed(e) => {
                                     if (e.text == Key.Return && e.modifiers.control) {
@@ -1073,7 +1073,7 @@ export component PanelMails inherits Window {
                             if root.w-texto == "": Text {
                                 x: 0px;
                                 y: 0px;
-                                text: "Write your message";
+                                text: @tr("Write your message");
                                 font-size: 15px;
                                 color: TintaMini.contorno;
                             }
@@ -1101,7 +1101,7 @@ export component PanelMails inherits Window {
                                 datos: a;
                                 abre: false;
                                 otro-icono: "\u{e5cd}";
-                                otro-nombre: "Remove";
+                                otro-nombre: @tr("Remove");
                                 otro => { root.sacar-archivo(i); }
                             }
                         }
@@ -1116,7 +1116,7 @@ export component PanelMails inherits Window {
                             x: 0px;
                             y: parent.height - 56px;
                             icono: "\u{e163}";
-                            texto: "Send";
+                            texto: @tr("Send");
                             fuerte: true;
                             clic => { root.enviar(); }
                         }
@@ -1124,14 +1124,14 @@ export component PanelMails inherits Window {
                             x: 108px;
                             y: parent.height - 56px;
                             icono: "\u{e226}";
-                            texto: "Attach";
+                            texto: @tr("Attach");
                             clic => { root.adjuntar(); }
                         }
                         Boton {
                             x: parent.width - self.width;
                             y: parent.height - 56px;
                             icono: "\u{e872}";
-                            texto: "Discard";
+                            texto: @tr("Discard");
                             clic => { root.descartar(); }
                         }
                         // Las direcciones, encima de lo demas; un clic afuera la cierra
@@ -1213,7 +1213,7 @@ export component PanelMails inherits Window {
                         color: TintaMini.primario;
                     }
                     Text {
-                        text: root.vista == 2 ? "Drop to attach" : "Drop to write a mail with this";
+                        text: root.vista == 2 ? @tr("Drop to attach") : @tr("Drop to write a mail with this");
                         font-size: 24px;
                         font-weight: 500;
                         color: TintaMini.texto;
@@ -1256,7 +1256,7 @@ export component PanelMails inherits Window {
                         selection-foreground-color: TintaMini.sobre-primario;
                         text-cursor-width: 2px;
                         accessible-role: text-input;
-                        accessible-label: "Search mail";
+                        accessible-label: @tr("Search mail");
                         edited => { root.buscar(self.text); }
                         key-pressed(e) => {
                             return root.tecla(e);
@@ -1266,7 +1266,7 @@ export component PanelMails inherits Window {
                 pistas := Text {
                     visible: root.aviso == "";
                     x: parent.width - self.width - 20px;
-                    text: root.estado == 1 ? "Enter: sign in     Esc: close" : root.estado == 2 ? "Esc: close" : root.vista == 2 ? "Ctrl+Enter: send     Esc: back, keeps the draft" : root.vista == 1 ? "Enter: reply     Ctrl+E: archive     Del: delete     Esc: close" : "Tab: account     Enter: read     Esc: close";
+                    text: root.estado == 1 ? @tr("Enter: sign in     Esc: close") : root.estado == 2 ? @tr("Esc: close") : root.vista == 2 ? @tr("Ctrl+Enter: send     Esc: back, keeps the draft") : root.vista == 1 ? @tr("Enter: reply     Ctrl+E: archive     Del: delete     Esc: close") : @tr("Tab: account     Enter: read     Esc: close");
                     font-size: 12.5px;
                     color: TintaMini.texto-suave;
                     opacity: root.crece;

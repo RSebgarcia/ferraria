@@ -1,6 +1,7 @@
 //! La pantalla de inactividad (CAE-62), sin ventanas: su diseno, cuando corresponde, la foto del fondo y las
 //! tarjetas del reloj. La ventana esta en `ui_inactividad`.
 
+use crate::idioma::tr;
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 use slint::{Rgb8Pixel, Rgba8Pixel, SharedPixelBuffer};
@@ -183,10 +184,10 @@ impl Diseno {
 
 pub fn saludo(hora: u16) -> &'static str {
     match hora {
-        0..=5 => "Good night",
-        6..=11 => "Good morning",
-        12..=17 => "Good afternoon",
-        _ => "Good evening",
+        0..=5 => tr("Good night"),
+        6..=11 => tr("Good morning"),
+        12..=17 => tr("Good afternoon"),
+        _ => tr("Good evening"),
     }
 }
 
