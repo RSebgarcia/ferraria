@@ -16,7 +16,8 @@ use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute, DwmSetWindowAttribute, DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE,
     DWMSBT_NONE, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE,
-    DWMWA_NCRENDERING_POLICY, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMWA_NCRENDERING_POLICY, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DEFAULT, DWMWCP_DONOTROUND,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     CreateRectRgn, CreateRoundRectRgn, GetMonitorInfoW, GetWindowRgnBox, MonitorFromWindow,
@@ -129,6 +130,7 @@ fn recorte(m: (Caja, Caja), escala: f32) -> Option<Caja> {
 static FONDO: AtomicI32 = AtomicI32::new(0);
 
 /// Windows dibuja el marco y el fondo del titulo aparte de la ventana: recortada, quedaba una franja en su lugar.
+/// La sombra tambien, y es la de la ventana entera: se va al pedirle que no le redondee las esquinas.
 fn con_marco(h: isize, con: bool) {
     let poner = |cual: i32, v: u32| {
         // SAFETY: lee un numero de 4 bytes; con una ventana que ya no existe, falla.
@@ -137,6 +139,7 @@ fn con_marco(h: isize, con: bool) {
     if con {
         poner(DWMWA_NCRENDERING_POLICY, DWMNCRP_USEWINDOWSTYLE as u32);
         poner(DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT);
+        poner(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT as u32);
         poner(
             DWMWA_SYSTEMBACKDROP_TYPE,
             FONDO.load(Ordering::Relaxed) as u32,
@@ -154,6 +157,7 @@ fn con_marco(h: isize, con: bool) {
     }
     poner(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE as u32);
     poner(DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
+    poner(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND as u32);
     poner(DWMWA_NCRENDERING_POLICY, DWMNCRP_DISABLED as u32);
 }
 
@@ -234,6 +238,9 @@ fn arrancar() {
         return;
     };
     p.antes.set(None);
+    // Una que quedo recortada de antes no se vuelve a recortar, y le puede faltar algo de esto
+    let h = LA.load(Ordering::Relaxed);
+    std::thread::spawn(move || con_marco(h, false));
     let yo = p.clone();
     p.reloj.start(
         slint::TimerMode::Repeated,
