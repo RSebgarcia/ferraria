@@ -558,6 +558,7 @@ pub fn conectar(
             ui_mails::mostrar((id != 0).then_some(id));
         });
         p.on_correo_leido(ui_mails::todo_leido);
+        p.on_correo_leido_uno(ui_mails::uno_leido);
         let (m, t) = (mini.clone(), tx.clone());
         p.on_alternar_no_molestar(move || {
             avisos::poner_no_molestar(!avisos::no_molestar());
@@ -685,5 +686,66 @@ mod tests {
             });
         });
         slint::run_event_loop_until_quit().unwrap();
+    }
+
+    /// Un clic derecho corto no hace nada; sostenido, deja leido ese mail y ninguno mas (CAE-172).
+    /// `cargo test el_derecho_sostenido_marca_uno -- --ignored`
+    #[test]
+    #[ignore]
+    fn el_derecho_sostenido_marca_uno() {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        crate::pruebas::motor_de_dibujo();
+        ui_mails::de_prueba();
+        let p = PanelMini::new().unwrap();
+        p.set_animar(false);
+        p.set_tipo("correo".into());
+        pintar_correo(&p);
+        p.set_abierto(true);
+        p.window()
+            .set_position(slint::PhysicalPosition::new(-30000, 200));
+        p.show().unwrap();
+        let hechos = Rc::new(RefCell::new(Vec::new()));
+        let (h, abiertos) = (hechos.clone(), Rc::new(Cell::new(0)));
+        p.on_correo_leido_uno(move |id| h.borrow_mut().push(id));
+        let a = abiertos.clone();
+        p.on_correo_abrir(move |_| a.set(a.get() + 1));
+        let ids: Vec<i32> = slint::Model::iter(&p.get_correos()).map(|c| c.id).collect();
+        assert!(ids.len() > 2);
+        // El segundo mail
+        let position = slint::LogicalPosition::new(400.0, 218.0);
+        let button = PointerEventButton::Right;
+        let toca = move |p: &PanelMini, baja: bool| {
+            p.window().dispatch_event(if baja {
+                WindowEvent::PointerPressed { position, button }
+            } else {
+                WindowEvent::PointerReleased { position, button }
+            });
+        };
+        let en = |ms: u64, f: Box<dyn Fn(&PanelMini)>| {
+            let p = p.clone_strong();
+            slint::Timer::single_shot(Duration::from_millis(ms), move || f(&p));
+        };
+        en(1000, Box::new(move |p| toca(p, true)));
+        en(1250, Box::new(move |p| toca(p, false)));
+        let h = hechos.clone();
+        en(2100, Box::new(move |_| assert!(h.borrow().is_empty())));
+        en(2200, Box::new(move |p| toca(p, true)));
+        en(
+            2500,
+            Box::new(|p| {
+                if let Ok(carpeta) = std::env::var("FERRARIA_VOLCAR") {
+                    let f = p.window().take_snapshot().unwrap();
+                    let color = image::ColorType::Rgba8;
+                    let ruta = format!("{carpeta}/bandejita-sostenido.png");
+                    image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+                }
+            }),
+        );
+        // Sigue apretado mucho mas: igual es uno solo
+        en(4200, Box::new(move |p| toca(p, false)));
+        en(4400, Box::new(|_| slint::quit_event_loop().unwrap()));
+        slint::run_event_loop_until_quit().unwrap();
+        assert_eq!(*hechos.borrow(), vec![ids[1]]);
+        assert_eq!(abiertos.get(), 0);
     }
 }

@@ -1525,6 +1525,9 @@ msgstr "recién"
 msgid "Keep awake"
 msgstr "No suspender"
 
+msgid "Keep holding to mark it as read"
+msgstr "Seguí apretando y queda leído"
+
 msgid "Keep it"
 msgstr "Dejarla"
 

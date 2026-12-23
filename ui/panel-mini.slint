@@ -384,6 +384,8 @@ export component PanelMini inherits Window {
     // 0 = la bandeja
     callback correo-abrir(int);
     callback correo-leido();
+    // Uno solo, con el clic derecho sostenido (CAE-172)
+    callback correo-leido-uno(int);
 
     // Ventana: la vista previa la dibuja Windows encima de este recuadro
     in property <string> ventana-titulo;
@@ -707,6 +709,26 @@ export component PanelMini inherits Window {
                                 animate background { duration: 160ms; }
                                 accessible-role: button;
                                 accessible-label: c.de + ", " + c.asunto;
+                                // El clic derecho sostenido la llena; llena, queda leido
+                                property <bool> sostiene;
+                                Rectangle {
+                                    x: 0px;
+                                    width: sostiene ? parent.width : 0px;
+                                    height: parent.height;
+                                    border-radius: 16px;
+                                    background: TintaMini.primario;
+                                    opacity: sostiene ? 0.28 : 0;
+                                    animate width { duration: !root.animar ? 0ms : sostiene ? 600ms : 200ms; easing: cubic-bezier(0.3, 0, 0.4, 1); }
+                                    animate opacity { duration: root.animar ? 160ms : 0ms; }
+                                }
+                                Timer {
+                                    interval: 600ms;
+                                    running: sostiene;
+                                    triggered => {
+                                        sostiene = false;
+                                        root.correo-leido-uno(c.id);
+                                    }
+                                }
                                 Rectangle {
                                     x: 8px;
                                     width: 36px;
@@ -714,9 +736,14 @@ export component PanelMini inherits Window {
                                     border-radius: 12px;
                                     background: TintaMini.realce;
                                     Text {
-                                        text: c.inicial;
+                                        text: sostiene ? "" : c.inicial;
                                         font-size: 15px;
                                         font-weight: 600;
+                                        color: TintaMini.sobre-realce;
+                                    }
+                                    if sostiene: Simbolo {
+                                        text: "\u{e151}";  // drafts, el sobre abierto
+                                        font-size: 19px;
                                         color: TintaMini.sobre-realce;
                                     }
                                 }
@@ -741,9 +768,9 @@ export component PanelMini inherits Window {
                                     x: 56px;
                                     y: 28px;
                                     width: parent.width - 56px - (c.cuenta != "" ? cuenta-c.width + 18px : 10px);
-                                    text: c.asunto;
+                                    text: sostiene ? @tr("Keep holding to mark it as read") : c.asunto;
                                     font-size: 12.5px;
-                                    color: TintaMini.texto-suave;
+                                    color: sostiene ? TintaMini.texto : TintaMini.texto-suave;
                                     overflow: elide;
                                 }
                                 cuenta-c := Text {
@@ -758,6 +785,14 @@ export component PanelMini inherits Window {
                                 toque-c := TouchArea {
                                     mouse-cursor: pointer;
                                     clicked => { root.correo-abrir(c.id); }
+                                    pointer-event(ev) => {
+                                        if ev.button == PointerEventButton.right && ev.kind == PointerEventKind.down {
+                                            sostiene = true;
+                                        } else if ev.kind != PointerEventKind.move
+                                            || self.mouse-x < 0px || self.mouse-x > self.width || self.mouse-y < 0px || self.mouse-y > self.height {
+                                            sostiene = false;
+                                        }
+                                    }
                                 }
                             }
                         }

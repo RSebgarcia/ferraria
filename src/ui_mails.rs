@@ -486,6 +486,14 @@ pub fn mandar_archivo(ruta: PathBuf) {
     }
 }
 
+/// Uno solo, sin abrirlo (CAE-172).
+pub fn uno_leido(id: i32) {
+    if let Some(b) = la_bandeja() {
+        b.leido(id);
+        b.repintar();
+    }
+}
+
 /// Todo lo de todas las cuentas.
 pub fn todo_leido() {
     if let Some(b) = la_bandeja() {
