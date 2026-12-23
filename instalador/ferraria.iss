@@ -98,6 +98,25 @@ begin
     Result := Exec(Exe, '--cerrar', '', SW_HIDE, ewWaitUntilTerminated, Codigo) and (Codigo = 0);
 end;
 
+{ Borra los conectores viejos que ya nadie usa y devuelve un nombre libre: Claude puede tener abierto mas de uno }
+function AUnLado: String;
+var
+  N: Integer;
+  Nombre: String;
+begin
+  Result := '';
+  for N := 1 to 20 do
+  begin
+    Nombre := ExpandConstant('{app}\ferraria-agenda.viejo');
+    if N > 1 then
+      Nombre := Nombre + IntToStr(N);
+    Nombre := Nombre + '.exe';
+    DeleteFile(Nombre);
+    if (Result = '') and not FileExists(Nombre) then
+      Result := Nombre;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
@@ -106,8 +125,7 @@ begin
   else
   begin
     { Si Claude tiene abierto el conector no se puede pisar, pero si correr a un lado }
-    DeleteFile(ExpandConstant('{app}\ferraria-agenda.viejo.exe'));
-    RenameFile(ExpandConstant('{app}\ferraria-agenda.exe'), ExpandConstant('{app}\ferraria-agenda.viejo.exe'));
+    RenameFile(ExpandConstant('{app}\ferraria-agenda.exe'), AUnLado);
   end;
 end;
 
