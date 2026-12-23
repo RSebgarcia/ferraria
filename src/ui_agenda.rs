@@ -297,6 +297,8 @@ struct Panel {
     med: Medidas,
     /// Lo abrio el mouse desde el rincon: si se va sin tocarlo, se cierra. Cuantas miradas lleva afuera
     con_mouse: Cell<bool>,
+    /// El monitor donde esta
+    donde: Cell<Monitor>,
     afuera: Cell<u32>,
     /// Lo ultimo que se leyo, y cuando cambio el archivo esa vez
     agenda: RefCell<Agenda>,
@@ -662,6 +664,7 @@ impl Panel {
         crate::tamano::medir(p.window(), t.0, t.1);
         p.window().set_position(s.donde(&m, med, t));
         self.con_mouse.set(con_mouse);
+        self.donde.set(m);
         self.afuera.set(0);
         self.cierre.stop();
         self.tuvo.set(false);
@@ -709,10 +712,18 @@ impl Panel {
         let (o, t) = (w.position(), w.size());
         let afuera =
             !(o.x..o.x + t.width as i32).contains(&x) || !(o.y..o.y + t.height as i32).contains(&y);
-        // Abierta con el mouse y sin tocar: se va medio segundo despues de que el mouse sale
-        let vueltas = if afuera { self.afuera.get() + 1 } else { 0 };
+        // Abierta con el mouse y sin tocar: se va medio segundo despues de que el mouse sale, si no se eligio que quede.
+        // La punta y el marco, que es donde queda el mouse al abrirla, cuentan como adentro (CAE-173)
+        let m = self.donde.get();
+        let mide = (t.width as f32 / m.escala, t.height as f32 / m.escala);
+        let s = ajustes::sitio(lugares::Panel::Agenda);
+        let vueltas = if s.encima(&m, &self.med, mide, (x, y)) {
+            0
+        } else {
+            self.afuera.get() + 1
+        };
         self.afuera.set(vueltas);
-        let se_fue = self.con_mouse.get() && vueltas > 6;
+        let se_fue = self.con_mouse.get() && vueltas > 6 && !ajustes::agenda().fijo;
         if self.tuvo.get() || (clic && afuera) || se_fue {
             self.cerrar();
         }
@@ -756,6 +767,7 @@ pub fn armar(
         mons: mons.to_vec(),
         med: cfg.medidas,
         con_mouse: Cell::new(false),
+        donde: Cell::new(mons[0]),
         afuera: Cell::new(0),
         agenda: RefCell::new(Agenda::default()),
         visto: Cell::new(None),

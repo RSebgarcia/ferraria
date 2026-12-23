@@ -109,11 +109,19 @@ pub struct DeAgenda {
     pub inicio: bool,
     /// Se abre con el mouse en su rincon
     pub rincon: bool,
+    /// Abierto asi, queda hasta hacer clic en otro lado (CAE-173). En la PC que ya tenia la agenda se va con el mouse,
+    /// como siempre; las que se crearon desde Ferraria antes de esto no lo tienen escrito, y vale que si
+    #[serde(default = "queda_fijo")]
+    pub fijo: bool,
     /// Los carteles a la hora de cada recordatorio
     pub avisos: bool,
     pub entreno: bool,
     /// Desde que hora se ofrece pasar a mañana lo que quedo; vacia, nunca
     pub cierre: String,
+}
+
+fn queda_fijo() -> bool {
+    true
 }
 
 impl Default for DeAgenda {
@@ -122,6 +130,7 @@ impl Default for DeAgenda {
             prendida: true,
             inicio: true,
             rincon: true,
+            fijo: false,
             avisos: true,
             entreno: true,
             cierre: "20:00".into(),
@@ -136,6 +145,7 @@ impl DeAgenda {
             prendida,
             inicio: false,
             rincon: false,
+            fijo: true,
             entreno: false,
             ..DeAgenda::default()
         }
@@ -448,5 +458,12 @@ mod tests {
             assert_eq!(o as usize, i);
             assert_eq!(por_nombre(nombre), Some(o));
         }
+    }
+
+    #[test]
+    fn el_panel_queda_fijo_salvo_en_la_de_antes() {
+        let vieja: DeAgenda = serde_json::from_str(r#"{"prendida":true,"rincon":true}"#).unwrap();
+        assert!(vieja.fijo && DeAgenda::nueva(true).fijo);
+        assert!(!DeAgenda::default().fijo);
     }
 }

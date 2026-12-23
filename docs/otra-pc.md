@@ -185,7 +185,7 @@ Inicio del segundo monitor y la agenda entera.
   derecha o el que se elija en los ajustes, en Positions. Muestra hoy, los próximos 7 días, lo que hay para hacer y lo que
   espera a alguien. Ahí se anota (con proyecto y fecha), se tilda, se cambia (clic en la tarea) y se borra (la X
   y otro clic para confirmar). Si Claude la cambia con el panel abierto, se ve enseguida. Abierto con el mouse,
-  se cierra solo al irse; con el atajo, con Esc.
+  se cierra solo al irse, salvo que en los ajustes se elija "Que quede abierto" (CAE-173); con el atajo, con Esc.
 - **El Inicio** queda siempre sobre el escritorio del segundo monitor, a la derecha: hoy, el mes, las notas
   rápidas y el entreno con el bloque de foco (el pomodoro de Ferraria). **Abrir agenda** abre la agenda entera en
   ese monitor: Tablero (lo que viene, cómo vengo y los proyectos), Calendario, Recordatorios y Terminadas.

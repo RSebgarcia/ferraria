@@ -256,6 +256,7 @@ fn llave(clave: &str, icono: &str, titulo: &str, detalle: &str) -> FilaAjuste {
         "cab_titulos" => ajustes::encabezados().titulos,
         "agenda" => ajustes::agenda().rincon,
         "agenda_prendida" => ajustes::agenda().prendida,
+        "agenda_fijo" => ajustes::agenda().fijo,
         "agenda_inicio" => ajustes::agenda().inicio,
         "agenda_avisos" => ajustes::agenda().avisos,
         "agenda_entreno" => ajustes::agenda().entreno,
@@ -1688,10 +1689,12 @@ impl Ventana {
                 let _ = self.tx.send(Orden::Avisos);
             }
             "inactividad_musica" => ui_inactividad::cambiar(|d| d.con_musica = v),
-            "agenda" | "agenda_prendida" | "agenda_inicio" | "agenda_avisos" | "agenda_entreno" => {
+            "agenda" | "agenda_prendida" | "agenda_fijo" | "agenda_inicio" | "agenda_avisos"
+            | "agenda_entreno" => {
                 ajustes::cambiar_agenda(|a| match clave {
                     "agenda" => a.rincon = v,
                     "agenda_prendida" => a.prendida = v,
+                    "agenda_fijo" => a.fijo = v,
                     "agenda_inicio" => a.inicio = v,
                     "agenda_avisos" => a.avisos = v,
                     _ => a.entreno = v,
@@ -2226,6 +2229,12 @@ fn agenda() -> Vec<SeccionAjuste> {
                     "\u{e878}",
                     "Open with the mouse",
                     &con_el_mouse(Panel::Agenda),
+                ),
+                llave(
+                    "agenda_fijo",
+                    "\u{e897}",
+                    "Stay open",
+                    "Until you click somewhere else. Off, it leaves with the mouse",
                 ),
                 sale(Some(Panel::Agenda)),
             ],

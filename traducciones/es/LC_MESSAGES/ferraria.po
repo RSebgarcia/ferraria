@@ -2773,6 +2773,9 @@ msgstr "ESTADO"
 msgid "Status icons"
 msgstr "Íconos de estado"
 
+msgid "Stay open"
+msgstr "Que quede abierto"
+
 msgid "Stellaria uses 48"
 msgstr "Stellaria usa 48"
 
@@ -3282,6 +3285,9 @@ msgstr "Sacarla de arriba del lanzador"
 
 msgid "Unread"
 msgstr "No leído"
+
+msgid "Until you click somewhere else. Off, it leaves with the mouse"
+msgstr "Hasta que hagas clic en otro lado. Apagado, se va con el mouse"
 
 msgid "Untitled"
 msgstr "Sin título"
