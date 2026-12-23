@@ -4,11 +4,15 @@
 //! Las horas son minutos del reloj de pared desde el 1/1/1970: "a las 18:30" es a las 18:30, pase lo que pase con el
 //! huso horario.
 
+use crate::agenda::{civil, dia_civil, dia_de, fecha};
+use crate::dicho;
 use crate::idioma::{corto, frase, tr, DIAS, MESES};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 const DIA: i64 = 1440;
+/// A que hora avisa lo que tiene dia y no hora.
+const NUEVE: i64 = 9 * 60;
 /// Lo mas largo que puede ser uno, en letras.
 const LARGO: usize = 200;
 
@@ -126,38 +130,18 @@ impl Lista {
 
 // --- Fechas ---
 
-/// Los dias desde el 1/1/1970 (la cuenta de Howard Hinnant).
-fn dia_de(a: i64, m: i64, d: i64) -> i64 {
-    let a = if m <= 2 { a - 1 } else { a };
-    let era = a.div_euclid(400);
-    let del_era = a - era * 400;
-    let del_ano = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-    era * 146_097 + del_era * 365 + del_era / 4 - del_era / 100 + del_ano - 719_468
-}
-
-/// (mes, dia) de un dia contado desde el 1/1/1970.
-fn fecha_de(dia: i64) -> (i64, i64) {
-    let z = dia + 719_468;
-    let del_era = z.rem_euclid(146_097);
-    let ano = (del_era - del_era / 1460 + del_era / 36_524 - del_era / 146_096) / 365;
-    let del_ano = del_era - (365 * ano + ano / 4 - ano / 100);
-    let mp = (5 * del_ano + 2) / 153;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (m, del_ano - (153 * mp + 2) / 5 + 1)
-}
-
 /// 0 = lunes. El 1/1/1970 fue jueves.
 fn de_la_semana(dia: i64) -> i64 {
     (dia + 3).rem_euclid(7)
 }
 
 pub fn momento(a: i64, m: i64, d: i64, hora: i64, min: i64) -> i64 {
-    dia_de(a, m, d) * DIA + hora * 60 + min
+    dia_civil(a, m, d) * DIA + hora * 60 + min
 }
 
 /// Manana a las 9.
 pub fn manana(ahora: i64) -> i64 {
-    (ahora.div_euclid(DIA) + 1) * DIA + 9 * 60
+    (ahora.div_euclid(DIA) + 1) * DIA + NUEVE
 }
 
 /// "Today 18:30", "Fri 10:00", "Dec 28, 9:00"
@@ -171,7 +155,7 @@ pub fn decir(hora: i64, ahora: i64) -> String {
         -1 => frase("Yesterday {}", &[&reloj]),
         2..=6 => format!("{} {reloj}", corto(DIAS[de_la_semana(dia) as usize])),
         _ => {
-            let (m, d) = fecha_de(dia);
+            let (_, m, d) = civil(dia);
             frase("{} {}, {}", &[&corto(MESES[m as usize - 1]), &d, &reloj])
         }
     }
@@ -179,102 +163,39 @@ pub fn decir(hora: i64, ahora: i64) -> String {
 
 // --- Lo que se escribe ---
 
-/// "18:30", "18hs", "6pm", "6:30pm"
-fn reloj(t: &str) -> Option<i64> {
-    let (t, tarde) = match (t.strip_suffix("pm"), t.strip_suffix("am")) {
-        (Some(t), _) => (t, Some(true)),
-        (_, Some(t)) => (t, Some(false)),
-        _ => (t, None),
-    };
-    let con_hs = t.strip_suffix("hs").or(t.strip_suffix('h'));
-    let t = con_hs.unwrap_or(t);
-    let numero = |s: &str| {
-        let bien = (1..=2).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
-        bien.then(|| s.parse::<i64>().ok()).flatten()
-    };
-    let (h, m) = match t.split_once(':') {
-        Some((h, m)) if m.len() == 2 => (numero(h)?, numero(m)?),
-        // Un numero suelto no es una hora: "comprar 6 huevos"
-        None if tarde.is_some() || con_hs.is_some() => (numero(t)?, 0),
-        _ => return None,
-    };
-    let h = match tarde {
-        Some(_) if !(1..=12).contains(&h) => return None,
-        Some(true) => h % 12 + 12,
-        Some(false) => h % 12,
-        None => h,
-    };
-    (h < 24 && m < 60).then_some(h * 60 + m)
-}
-
-/// Cuantos dias faltan, si la palabra es un dia.
-fn dia_dicho(t: &str, hoy: i64) -> Option<i64> {
-    const SEMANA: [[&str; 2]; 7] = [
-        ["lunes", "monday"],
-        ["martes", "tuesday"],
-        ["miercoles", "wednesday"],
-        ["jueves", "thursday"],
-        ["viernes", "friday"],
-        ["sabado", "saturday"],
-        ["domingo", "sunday"],
-    ];
-    match t {
-        "hoy" | "today" => return Some(0),
-        "mañana" | "manana" | "tomorrow" => return Some(1),
-        _ => {}
-    }
-    let t = t.replace('á', "a").replace('é', "e");
-    let n = SEMANA.iter().position(|d| d.contains(&t.as_str()))? as i64;
-    Some((n - de_la_semana(hoy)).rem_euclid(7))
-}
-
 /// Separa la hora de lo que se escribio: "Dentista el viernes a las 10:00" es "Dentista", y el viernes a las 10.
-/// Sin una hora queda todo como texto, aunque nombre un dia.
+/// Un dia sin hora avisa a las 9, como el boton de mañana; "hoy" sin hora queda como texto.
 pub fn entender(texto: &str, ahora: i64) -> (String, Option<i64>) {
-    let entero = || (texto.trim().to_string(), None);
-    let mut palabras: Vec<&str> = texto.split_whitespace().collect();
-    let limpia = |p: &str| {
-        let p = p.trim_matches(|c: char| !c.is_alphanumeric());
-        p.to_lowercase()
-    };
-    // Saca la palabra y lo que la une a lo de antes
-    let sacar = |v: &mut Vec<&str>, i: usize| {
-        v.remove(i);
-        let mut i = i;
-        while i > 0 && ["a", "las", "la", "at", "on", "el", "del"].contains(&&*limpia(v[i - 1])) {
-            i -= 1;
-            v.remove(i);
-        }
-    };
-    let Some(i) = palabras.iter().rposition(|p| reloj(&limpia(p)).is_some()) else {
-        return entero();
-    };
-    let Some(min) = reloj(&limpia(palabras[i])) else {
-        return entero();
-    };
-    sacar(&mut palabras, i);
+    let entero = || texto.trim().to_string();
     let hoy = ahora.div_euclid(DIA);
-    let dicho = palabras
-        .iter()
-        .rposition(|p| dia_dicho(&limpia(p), hoy).is_some());
-    let faltan = dicho.and_then(|i| dia_dicho(&limpia(palabras[i]), hoy));
-    let mut hora = (hoy + faltan.unwrap_or(0)) * DIA + min;
+    let min = ahora.rem_euclid(DIA);
+    let reloj = format!("{:02}:{:02}", min / 60, min % 60);
+    let d = dicho::leer(texto, &fecha(hoy), &reloj);
+    let Some(dia) = d.fecha.as_deref().and_then(dia_de) else {
+        return (entero(), None);
+    };
+    let en_minutos = |h: &str| {
+        let (h, m) = h.split_once(':')?;
+        Some(h.parse::<i64>().ok()? * 60 + m.parse::<i64>().ok()?)
+    };
+    let mut hora = match d.hora.as_deref().and_then(en_minutos) {
+        Some(m) => dia * DIA + m,
+        None if dia == hoy || d.texto.is_empty() => return (entero(), None),
+        None => dia * DIA + NUEVE,
+    };
     if hora <= ahora {
         // Ya paso: es la proxima vez
-        let semana = dicho.is_some_and(|i| !["hoy", "today"].contains(&&*limpia(palabras[i])));
-        hora += if semana { 7 * DIA } else { DIA };
+        hora = (hoy + 1) * DIA + hora.rem_euclid(DIA);
     }
-    if let Some(i) = dicho {
-        sacar(&mut palabras, i);
-    }
-    let texto = palabras.join(" ");
-    let texto = texto.trim_end_matches([',', '-', ' ']);
-    let texto = if texto.is_empty() {
-        tr("Reminder")
+    let texto = if d.repetir > 0 {
+        // Estos no se repiten: que se siga leyendo "cada jueves"
+        entero()
+    } else if d.texto.is_empty() {
+        tr("Reminder").into()
     } else {
-        texto
+        d.texto
     };
-    (texto.into(), Some(hora))
+    (texto, Some(hora))
 }
 
 #[cfg(test)]
@@ -302,14 +223,46 @@ mod tests {
         assert_eq!(e("Gym tuesday 7pm"), en("Gym", 0, 19, 0));
         assert_eq!(e("Gym martes 8:15"), en("Gym", 7, 8, 15));
         assert_eq!(e("18:30"), en("Reminder", 0, 18, 30));
+        // Un dia sin hora: a las 9, como el boton de mañana (CAE-170)
+        assert_eq!(e("Ver el viernes"), en("Ver", 3, 9, 0));
+        assert_eq!(e("Pagar la luz 28/12"), en("Pagar la luz", 13, 9, 0));
+        assert_eq!(e("Regar cada jueves"), en("Regar cada jueves", 2, 9, 0));
         assert_eq!(e("12am dormir"), en("dormir", 1, 0, 0));
         for t in [
             "Comprar 6 huevos",
             "Salió 3:2",
-            "Ver el viernes",
             "Son las 25:00",
+            "Estudiar 2h",
+            "Comprar pan hoy",
+            "mañana",
         ] {
             assert_eq!(e(t), (t.to_string(), None));
+        }
+    }
+
+    /// Lo mismo escrito en los dos lados cae el mismo dia, a la misma hora
+    #[test]
+    fn se_entiende_igual_que_en_la_agenda() {
+        let a = ahora();
+        for t in [
+            "Ver el viernes",
+            "Dentista el viernes a las 10:00 con Ana",
+            "Gym martes 19:00",
+            "Gym martes 8:15",
+            "Llamar 9:00",
+            "Renovar en 2 semanas",
+            "Call the bank tomorrow 3 pm",
+            "Comprar 6 huevos",
+            "Salió 3:2",
+        ] {
+            let n = crate::ui_agenda::entender(t, "2026-12-15", "17:00");
+            let (texto, h) = entender(t, a);
+            assert_eq!(texto, n.titulo, "{t}");
+            assert_eq!(h.map(|h| fecha(h.div_euclid(DIA))), n.fecha, "{t}");
+            if let (Some(h), Some(suya)) = (h, n.hora) {
+                let m = h.rem_euclid(DIA);
+                assert_eq!(format!("{:02}:{:02}", m / 60, m % 60), suya, "{t}");
+            }
         }
     }
 
@@ -321,8 +274,8 @@ mod tests {
         assert_eq!(decir(a + 3 * DIA, a), "Fri 17:00");
         assert_eq!(decir(a - DIA, a), "Yesterday 17:00");
         assert_eq!(decir(momento(2027, 3, 1, 8, 5), a), "Mar 1, 8:05");
-        assert_eq!(dia_de(1970, 1, 1), 0);
-        assert_eq!(fecha_de(dia_de(2028, 2, 29)), (2, 29));
+        assert_eq!(dia_civil(1970, 1, 1), 0);
+        assert_eq!(civil(dia_civil(2028, 2, 29)), (2028, 2, 29));
     }
 
     #[test]

@@ -186,7 +186,7 @@ pub struct Semana {
 // ---------- fechas ----------
 
 /// Dias desde el 1/1/1970 (el calendario civil de Howard Hinnant).
-fn dia_civil(a: i64, m: i64, d: i64) -> i64 {
+pub fn dia_civil(a: i64, m: i64, d: i64) -> i64 {
     let a = if m <= 2 { a - 1 } else { a };
     let era = a.div_euclid(400);
     let ae = a - era * 400;
@@ -195,7 +195,7 @@ fn dia_civil(a: i64, m: i64, d: i64) -> i64 {
     era * 146097 + de - 719468
 }
 
-fn civil(dia: i64) -> (i64, i64, i64) {
+pub fn civil(dia: i64) -> (i64, i64, i64) {
     let z = dia + 719468;
     let era = z.div_euclid(146097);
     let de = z - era * 146097;

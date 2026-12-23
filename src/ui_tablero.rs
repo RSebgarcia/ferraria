@@ -830,11 +830,10 @@ pub fn fecha_corta() -> String {
     mayuscula(&frase("{0}, {1} {2}", &[&corto(dia), &mes, &d]))
 }
 
-/// 0 = lunes (la cuenta de Sakamoto).
+/// 0 = lunes.
 fn dia_de_semana(a: i32, m: i32, d: i32) -> i32 {
-    const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
-    let a = if m < 3 { a - 1 } else { a };
-    (a + a / 4 - a / 100 + a / 400 + T[(m as usize + 11) % 12] + d + 6).rem_euclid(7)
+    // El 1/1/1970 fue jueves
+    (crate::agenda::dia_civil(a.into(), m.into(), d.into()) + 3).rem_euclid(7) as i32
 }
 
 fn dias_del_mes(a: i32, m: i32) -> i32 {

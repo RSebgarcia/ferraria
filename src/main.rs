@@ -25,6 +25,7 @@ mod completa;
 mod config;
 mod correo;
 mod de_windows;
+mod dicho;
 mod edge;
 mod emojis;
 mod equipo;

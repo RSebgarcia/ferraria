@@ -12,7 +12,7 @@ use crate::config::{Config, Medidas};
 use crate::idioma::{frase, mayuscula, tr, DIAS, MESES};
 use crate::monitores::{self, Monitor};
 use crate::ui_avisos::{avisar, Tipo};
-use crate::{ajustes, lugares};
+use crate::{ajustes, dicho, lugares};
 use crate::{ChipAgenda, FilaAgenda, PanelAgenda};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -110,147 +110,21 @@ pub fn leer() -> Agenda {
         .unwrap_or_default()
 }
 
-/// "llamar al banco mañana 15:00" -> la tarea, con su fecha y su hora. Entiende castellano e ingles, y la fecha va al
-/// final o al principio. `ahora`, "14:05": una hora que ya paso, sin fecha, es para mañana.
+/// "llamar al banco mañana 15:00" -> la tarea, con su fecha y su hora.
 pub fn entender(texto: &str, hoy: &str, ahora: &str) -> Nueva {
-    const SEMANA: [&str; 14] = [
-        "lunes",
-        "martes",
-        "miercoles",
-        "jueves",
-        "viernes",
-        "sabado",
-        "domingo",
-        "monday",
-        "tuesday",
-        "wednesday",
-        "thursday",
-        "friday",
-        "saturday",
-        "sunday",
-    ];
-    let limpia = |p: &str| {
-        crate::lanzador::normal(p)
-            .trim_matches(|c: char| !c.is_alphanumeric())
-            .to_string()
-    };
-    let numero = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
-    let mut p: Vec<&str> = texto.split_whitespace().collect();
-    // Las palabritas que quedan colgadas al sacar lo que venia despues
-    let sin_colgadas = |p: &mut Vec<&str>, hasta: usize, cuales: &[&str]| {
-        let mut i = hasta;
-        while i > 0 && cuales.contains(&limpia(p[i - 1]).as_str()) {
-            i -= 1;
-            p.remove(i);
-        }
-    };
-
-    // La hora: "15:00", "9hs", "6 pm", "a las 9"
-    let mut hora = None;
-    for i in (0..p.len()).rev() {
-        let esta = limpia(p[i]);
-        let sigue = p.get(i + 1).map(|s| limpia(s)).unwrap_or_default();
-        let antes = i.checked_sub(1).map(|j| limpia(p[j])).unwrap_or_default();
-        let sola = esta.contains(':')
-            || ["hs", "am", "pm"]
-                .iter()
-                .any(|s| esta.strip_suffix(s).is_some_and(|n| !n.is_empty()));
-        let con_otra = numero(&esta) && ["hs", "am", "pm"].contains(&sigue.as_str());
-        let tras = numero(&esta) && ["las", "at"].contains(&antes.as_str());
-        if !esta.starts_with(|c: char| c.is_ascii_digit()) || !(sola || con_otra || tras) {
-            continue;
-        }
-        let dicha = if con_otra {
-            format!("{esta}{sigue}")
-        } else {
-            esta
-        };
-        if let Ok(Some(h)) = agenda::entender_hora(&dicha) {
-            hora = Some(h);
-            p.drain(i..=i + usize::from(con_otra));
-            sin_colgadas(&mut p, i, &["las", "la", "a", "at"]);
-            break;
-        }
-    }
-
-    // El dia, al final o al principio. Los nombres de los dias, enteros: "mar" tambien es el mar
-    let es_fecha = |v: &[&str]| -> bool {
-        let v: Vec<String> = v.iter().map(|x| limpia(x)).collect();
-        let junto = v.join(" ");
-        match v.len() {
-            1 => {
-                let partes: Vec<&str> = junto.split('/').collect();
-                ["hoy", "today", "manana", "tomorrow"].contains(&junto.as_str())
-                    || SEMANA.contains(&junto.as_str())
-                    || agenda::dia_de(&junto).is_some()
-                    || ((2..=3).contains(&partes.len()) && partes.iter().all(|x| numero(x)))
-            }
-            2 => junto == "pasado manana",
-            3 => {
-                junto == "day after tomorrow"
-                    || (["en", "in"].contains(&v[0].as_str())
-                        && numero(&v[1])
-                        && ["dia", "semana", "day", "week"]
-                            .iter()
-                            .any(|u| v[2].starts_with(u)))
-            }
-            _ => false,
-        }
-    };
-    let (mut fecha, mut repetir) = (None, 0);
-    'todo: for largo in [3, 2, 1] {
-        if p.len() < largo {
-            continue;
-        }
-        for desde in [p.len() - largo, 0] {
-            if !es_fecha(&p[desde..desde + largo]) {
-                continue;
-            }
-            let antes = desde.checked_sub(1).map(|j| limpia(p[j]));
-            let antes = antes.unwrap_or_default();
-            let dicha = p[desde..desde + largo]
-                .iter()
-                .map(|x| limpia(x))
-                .collect::<Vec<_>>()
-                .join(" ");
-            // "a la mañana", "esta mañana": no es el dia que viene
-            if dicha == "manana" && ["la", "esta", "una"].contains(&antes.as_str()) {
-                continue;
-            }
-            if let Ok(Some(f)) = agenda::entender_fecha(&dicha, hoy) {
-                fecha = Some(f);
-                if SEMANA.contains(&dicha.as_str()) && ["cada", "every"].contains(&antes.as_str()) {
-                    repetir = 7;
-                }
-                p.drain(desde..desde + largo);
-                let cuales = [
-                    "el", "para", "on", "for", "by", "este", "this", "cada", "every",
-                ];
-                sin_colgadas(&mut p, desde, &cuales);
-                break 'todo;
-            }
-        }
-    }
-    let titulo = p.join(" ");
-    let titulo = titulo.trim_matches([',', ' ']);
-    if titulo.is_empty() {
+    let d = dicho::leer(texto, hoy, ahora);
+    if d.texto.is_empty() {
         // Sin nada que hacer, lo que parecia una fecha es el texto
         return Nueva {
             titulo: texto.trim().into(),
             ..Nueva::default()
         };
     }
-    if fecha.is_none() && hora.as_deref().is_some_and(|h| h <= ahora) {
-        fecha = Some(agenda::sumar(hoy, 1));
-    }
-    if fecha.is_none() && hora.is_some() {
-        fecha = Some(hoy.into());
-    }
     Nueva {
-        titulo: crate::idioma::mayuscula(titulo),
-        fecha,
-        hora,
-        repetir,
+        titulo: crate::idioma::mayuscula(&d.texto),
+        fecha: d.fecha,
+        hora: d.hora,
+        repetir: d.repetir,
         ..Nueva::default()
     }
 }
@@ -918,6 +792,17 @@ mod tests {
             ("reunión 18:30", va("Reunión", "2026-12-21", "18:30")),
             ("reunión 9:00", va("Reunión", "2026-12-22", "09:00")),
             ("comprar 6 huevos", va("Comprar 6 huevos", "", "")),
+            // Con una hora, el dia puede estar en el medio (CAE-170)
+            (
+                "dentista el viernes a las 10 con Ana",
+                va("Dentista con Ana", "2026-12-25", "10:00"),
+            ),
+            ("gym lunes 19:00", va("Gym", "2026-12-21", "19:00")),
+            ("gym lunes 8:15", va("Gym", "2026-12-28", "08:15")),
+            ("gym lunes", va("Gym", "2026-12-28", "")),
+            ("salió 3:2", va("Salió 3:2", "", "")),
+            ("estudiar 2h", va("Estudiar 2h", "", "")),
+            ("cena 21h", va("Cena", "2026-12-21", "21:00")),
             ("día de mar", va("Día de mar", "", "")),
             ("regar a la mañana", va("Regar a la mañana", "", "")),
             ("mañana", va("mañana", "", "")),
