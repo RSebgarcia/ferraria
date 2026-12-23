@@ -325,6 +325,9 @@ msgstr "Volver"
 msgid "Back to it"
 msgstr "A seguir"
 
+msgid "Back to its size"
+msgstr "Volver a su tamaño"
+
 msgid "Back to the board"
 msgstr "Volver al tablero"
 
@@ -940,6 +943,9 @@ msgstr "Texto vacío"
 msgid "End of the day"
 msgstr "Cierre del día"
 
+msgid "Enlarge"
+msgstr "Agrandar"
+
 msgid "Enter to copy the result"
 msgstr "Enter para copiar el resultado"
 
@@ -1546,6 +1552,9 @@ msgstr "Seguí apretando y queda leído"
 msgid "Keep it"
 msgstr "Dejarla"
 
+msgid "Keep on top"
+msgstr "Dejar encima"
+
 msgid "Keyboard"
 msgstr "Teclado"
 
@@ -1770,6 +1779,9 @@ msgstr "Más a la izquierda"
 
 msgid "Move right"
 msgstr "Más a la derecha"
+
+msgid "Move the window"
+msgstr "Mover la ventana"
 
 msgid "Move the window to a workspace"
 msgstr "Llevar la ventana a un escritorio"
@@ -2115,6 +2127,9 @@ msgstr "Sólo la isla"
 
 msgid "Only the ones assigned to me"
 msgstr "Sólo las asignadas a mí"
+
+msgid "Only the video window. Bring the mouse to its top edge to move or close it"
+msgstr "Sólo la página. Acercá el mouse al borde de arriba para moverla o cerrarla"
 
 msgid "Only your pinned apps"
 msgstr "Sólo tus apps fijadas"
@@ -3786,6 +3801,9 @@ msgstr "Proyectos"
 
 msgid "Your wallpaper, your colors"
 msgstr "Tu fondo, tus colores"
+
+msgid "YouTube without borders"
+msgstr "YouTube sin bordes"
 
 msgid "{0}, {1} {2}"
 msgstr "{0} {2} {1}"

@@ -262,6 +262,7 @@ fn llave(clave: &str, icono: &str, titulo: &str, detalle: &str) -> FilaAjuste {
         "agenda_avisos" => ajustes::agenda().avisos,
         "agenda_entreno" => ajustes::agenda().entreno,
         "agenda_pendientes" => ajustes::agenda().en_pendientes,
+        "agenda_youtube" => ajustes::agenda().sin_bordes,
         c => ajustes::por_nombre(c).is_some_and(si),
     };
     FilaAjuste {
@@ -1692,7 +1693,7 @@ impl Ventana {
             }
             "inactividad_musica" => ui_inactividad::cambiar(|d| d.con_musica = v),
             "agenda" | "agenda_prendida" | "agenda_fijo" | "agenda_inicio" | "agenda_avisos"
-            | "agenda_entreno" | "agenda_pendientes" => {
+            | "agenda_entreno" | "agenda_pendientes" | "agenda_youtube" => {
                 ajustes::cambiar_agenda(|a| match clave {
                     "agenda" => a.rincon = v,
                     "agenda_prendida" => a.prendida = v,
@@ -1700,6 +1701,7 @@ impl Ventana {
                     "agenda_inicio" => a.inicio = v,
                     "agenda_avisos" => a.avisos = v,
                     "agenda_pendientes" => a.en_pendientes = v,
+                    "agenda_youtube" => a.sin_bordes = v,
                     _ => a.entreno = v,
                 });
                 ui_inicio::repasar();
@@ -2277,6 +2279,15 @@ fn agenda() -> Vec<SeccionAjuste> {
             "Monday, Wednesday and Friday, to tick off",
         ),
     ];
+    muestra.insert(
+        1,
+        llave(
+            "agenda_youtube",
+            "\u{e069}",
+            "YouTube without borders",
+            "Only the video window. Bring the mouse to its top edge to move or close it",
+        ),
+    );
     // Con Spotify solo no hay nada que elegir
     let programas = Musica::las_que_hay();
     if programas.len() > 1 {

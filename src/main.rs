@@ -95,6 +95,7 @@ mod ui_mini;
 mod ui_notas;
 mod ui_osd;
 mod ui_pendientes;
+mod ui_puntitos;
 mod ui_reloj;
 mod ui_sesion;
 mod ui_soltar;
@@ -717,6 +718,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
             let _ = cambio.send(true);
         })
     };
+    let puntitos = ui_puntitos::armar()?;
     // Las tareas agrupadas y el cajon con su lista (CAE-71)
     let flotante = std::rc::Rc::new(ui_arrastre::Flotante::nuevo()?);
     let flota = flotante.panel();
@@ -868,6 +870,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     listas.iter().for_each(|w| traje(t, w.as_weak(), p, false));
     minis.iter().for_each(|w| traje(t, w.as_weak(), p, false));
     traje(t, flota.clone(), p, false);
+    traje(t, puntitos.clone(), p, false);
     traje(t, sesion.clone(), p, false);
     traje(t, menu.clone(), p, false);
     traje(t, osd.clone(), p, false);
@@ -927,6 +930,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                     // El titulo es una imagen: hay que dibujarlo de nuevo con el color nuevo (CAE-78)
                     let _ = cambio.send(false);
                     let (minis, flota) = (minis.clone(), flota.clone());
+                    let puntitos = puntitos.clone();
                     let relojes = relojes.clone();
                     let inactivas = inactivas.clone();
                     let (isla, tostadas) = (isla.clone(), tostadas.clone());
@@ -977,6 +981,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                         let relojes: Vec<_> = relojes.iter().filter_map(|r| r.upgrade()).collect();
                         let inactivas: Vec<_> =
                             inactivas.iter().filter_map(|r| r.upgrade()).collect();
+                        let puntitos = puntitos.upgrade();
                         let (flota, isla, tostadas) =
                             (flota.upgrade(), isla.upgrade(), tostadas.upgrade());
                         let (sesion, osd, menu) = (sesion.upgrade(), osd.upgrade(), menu.upgrade());
@@ -990,6 +995,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                             (cabecera.upgrade(), carteles_agenda.upgrade());
                         let tintas = (minis.iter().map(|m| m.global::<TintaMini>()))
                             .chain(flota.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(puntitos.iter().map(|v| v.global::<TintaMini>()))
                             .chain(isla.iter().map(|v| v.global::<TintaMini>()))
                             .chain(tostadas.iter().map(|v| v.global::<TintaMini>()))
                             .chain(sesion.iter().map(|v| v.global::<TintaMini>()))
@@ -1109,6 +1115,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         ui_ayuda::ubicar();
         monitores::ubicar(ui_arrastre::TITULO, Capa::Arriba);
         monitores::mostrar(ui_arrastre::TITULO, false);
+        monitores::ubicar(ui_puntitos::TITULO, Capa::Arriba);
+        monitores::mostrar(ui_puntitos::TITULO, false);
         ui_soltar::registrar();
         let mut linea = format!(
             "arranque: {} ms, {ok}/{} monitores con marco y barra",

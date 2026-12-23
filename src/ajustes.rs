@@ -120,6 +120,8 @@ pub struct DeAgenda {
     pub en_pendientes: bool,
     /// Que abre el boton de musica del Inicio: "spotify", "spotifast" o "aeri" (CAE-167)
     pub musica: String,
+    /// La ventana de YouTube del Inicio, sin titulo ni borde (CAE-168)
+    pub sin_bordes: bool,
     /// Desde que hora se ofrece pasar a mañana lo que quedo; vacia, nunca
     pub cierre: String,
 }
@@ -139,6 +141,7 @@ impl Default for DeAgenda {
             entreno: true,
             en_pendientes: false,
             musica: "spotify".into(),
+            sin_bordes: false,
             cierre: "20:00".into(),
         }
     }
@@ -261,6 +264,12 @@ pub fn cambiar_agenda(f: impl FnOnce(&mut DeAgenda)) {
         o.agenda.clone()
     });
     estado::cambiar(|e| e.ajustes.agenda = Some(v));
+}
+
+/// Sin guardarlo, para las pruebas.
+#[cfg(test)]
+pub fn agenda_de_prueba(f: impl FnOnce(&mut DeAgenda)) {
+    con(|o| f(&mut o.agenda));
 }
 
 /// Lo que no son llaves, tal como esta en la configuracion.
@@ -471,6 +480,7 @@ mod tests {
         let vieja: DeAgenda = serde_json::from_str(r#"{"prendida":true,"rincon":true}"#).unwrap();
         assert!(vieja.fijo && DeAgenda::nueva(true).fijo);
         assert!(!DeAgenda::default().fijo);
+        assert!(!vieja.sin_bordes && !DeAgenda::nueva(true).sin_bordes);
         assert!(!vieja.en_pendientes && !DeAgenda::nueva(true).en_pendientes);
     }
 }

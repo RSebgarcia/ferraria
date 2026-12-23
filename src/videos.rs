@@ -6,7 +6,7 @@
 use crate::idioma::frase;
 use crate::monitores::Monitor;
 use crate::ui_avisos::{avisar, Tipo};
-use crate::{ajustes, apps, musica, sistema, ventanas};
+use crate::{ajustes, apps, musica, sistema, ui_puntitos, ventanas};
 use std::mem::{size_of, zeroed};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::thread::sleep;
@@ -243,7 +243,10 @@ fn acomodar(h: isize, l: Lugar) {
                 (&mut v as *mut RECT).cast(),
                 size_of::<RECT>() as u32,
             ) == 0;
-        let (a, b, c, d) = if bien {
+        let (a, b, c, d) = if let Some(s) = ui_puntitos::sobra(h) {
+            // Sin bordes, lo que tiene que quedar en el lugar es la pagina (CAE-168)
+            s
+        } else if bien {
             (
                 v.left - r.left,
                 v.top - r.top,
@@ -321,11 +324,14 @@ fn abrir(s: Sitio, l: Lugar) -> bool {
     let Some(h) = h else {
         return false;
     };
+    if s == Sitio::YouTube {
+        ui_puntitos::sacar_borde(h);
+    }
     ventanas::activar(h);
     acomodar(h, l);
     // Recien abiertos, los dos vuelven solos a donde estaban la ultima vez
     sleep(Duration::from_millis(700));
-    if !puesta(h, l) {
+    if !puesta(h, l) || ui_puntitos::sobra(h).is_some() {
         acomodar(h, l);
     }
     true
@@ -336,6 +342,10 @@ pub fn mirar(l: Lugar) -> Option<Sitio> {
     let v = abiertas();
     let ventanita = v.iter().find(|x| x.1 == Quien::Ventanita).map(|x| x.0);
     let grande = v.iter().find(|x| x.1 == Quien::Sitio(Sitio::YouTube));
+    if let Some(&(g, _)) = grande {
+        // Tambien la que ya estaba abierta cuando arranco Ferraria o se prendio la opcion
+        ui_puntitos::sacar_borde(g);
+    }
     // Solo la de YouTube: la de otra pagina queda donde la ponga Edge
     if let (Some(h), Some(&(g, _))) = (ventanita, grande) {
         if VENTANITA.swap(h, Ordering::Relaxed) != h {
