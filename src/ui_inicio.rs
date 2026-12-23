@@ -11,8 +11,9 @@ use crate::agenda::{self, Agenda};
 use crate::config::Medidas;
 use crate::idioma::{frase, mayuscula, tr, DIAS, MESES};
 use crate::monitores::{self, Monitor};
-use crate::ui_agenda::{self, arriba, fila, hoy};
+use crate::ui_agenda::{self, arriba, con_todo, fila, hoy};
 use crate::ui_avisos::{avisar, Tipo};
+use crate::ui_pendientes::{self, Que};
 use crate::videos::{self, Lugar, Sitio};
 use crate::{ajustes, calendario};
 use crate::{CabeceraInicio, DiaInicio, NotaInicio, PanelInicio};
@@ -199,7 +200,7 @@ impl Inicio {
 
     fn pintar(&self) {
         let (p, a, hoy) = (&self.panel, self.agenda.borrow(), hoy());
-        let con = calendario::con_eventos(&a, &hoy);
+        let con = con_todo(&a, &hoy);
         let de_hoy: Vec<_> = (con.de_hoy(&hoy).iter())
             .map(|t| fila(&con, t, 0, &hoy))
             .collect();
@@ -223,7 +224,7 @@ impl Inicio {
         c.set_con_entreno(ajustes::agenda().entreno);
         c.set_entreno_detalle(frase("{} of 3 this week", &[&hechos]).into());
         // El mes y el dia elegido
-        let con = calendario::con_eventos(&a, "");
+        let con = con_todo(&a, "");
         let mes = self.mes.borrow().clone();
         p.set_mes(mes_y_anio(&mes).into());
         let letra = |d: &str| {
@@ -366,12 +367,20 @@ pub fn armar(
     });
     let p = &s.panel;
     let yo = s.clone();
-    p.on_tildar(move |id| yo.cambiar(|a, hoy| a.tildar(&id, true, hoy).map(|_| ())));
+    p.on_tildar(move |id| {
+        if !ui_pendientes::hacer(&id, Que::Tildar) {
+            yo.cambiar(|a, hoy| a.tildar(&id, true, hoy).map(|_| ()));
+        }
+    });
     let yo = s.clone();
-    p.on_borrar(move |id| yo.cambiar(|a, _| a.borrar_tarea(&id).map(|_| ())));
+    p.on_borrar(move |id| {
+        if !ui_pendientes::hacer(&id, Que::Borrar) {
+            yo.cambiar(|a, _| a.borrar_tarea(&id).map(|_| ()));
+        }
+    });
     let yo = s.clone();
     p.on_editar(move |id| {
-        if !calendario::abrir(&id) {
+        if !calendario::abrir(&id) && !ui_pendientes::hacer(&id, Que::Abrir) {
             ui_agenda::editar_en(yo.monitor, &id);
         }
     });

@@ -187,6 +187,9 @@ msgstr "Después de apretar Enviar"
 msgid "Agenda"
 msgstr "Agenda"
 
+msgid "All"
+msgstr "Todos"
+
 msgid "All caught up"
 msgstr "Estás al día"
 
@@ -2032,6 +2035,9 @@ msgstr "No suena nada"
 msgid "Nothing to show. Choose the widgets in the settings, Panels"
 msgstr "No hay nada para mostrar. Elegí los widgets en los ajustes, Paneles"
 
+msgid "Nothing unread"
+msgstr "Nada sin leer"
+
 msgid "Nothing yet. Write the first one."
 msgstr "Todavía no hay nada. Escribí la primera."
 
@@ -2626,6 +2632,9 @@ msgstr "Sesión"
 msgid "Settings"
 msgstr "Ajustes"
 
+msgid "Share with my to-do list"
+msgstr "Compartir con mis pendientes"
+
 msgid "Shop"
 msgstr "Tienda"
 
@@ -3214,8 +3223,8 @@ msgstr "hoy y los próximos 14 días"
 msgid "Today {}"
 msgstr "Hoy {}"
 
-msgid "Today, in my to-do list"
-msgstr "Lo de hoy, en mis pendientes"
+msgid "Today's agenda shows in Utilities, and your to-dos in the agenda. Tick them off from either"
+msgstr "Lo de hoy se ve en Utilidades y tus pendientes en la agenda. Se tildan desde cualquiera"
 
 msgid "Today, the month and your notes, on the desktop"
 msgstr "Hoy, el mes y tus notas, sobre el escritorio"
@@ -3342,6 +3351,9 @@ msgstr "Sacarla de arriba del lanzador"
 
 msgid "Unread"
 msgstr "No leído"
+
+msgid "Unread only"
+msgstr "No leídos"
 
 msgid "Until you click somewhere else. Off, it leaves with the mouse"
 msgstr "Hasta que hagas clic en otro lado. Apagado, se va con el mouse"
@@ -3504,9 +3516,6 @@ msgstr "Lo que se ve cuando nadie toca la PC."
 
 msgid "What tells you things, and when."
 msgstr "Qué te avisa, y cuándo."
-
-msgid "What the agenda has for today, to tick off from Utilities too"
-msgstr "Lo que la agenda tiene para hoy, para tildarlo también desde Utilidades"
 
 msgid "What the bar shows. Drag the parts to change their order."
 msgstr "Lo que muestra la barra. Arrastrá las partes para cambiarles el orden."

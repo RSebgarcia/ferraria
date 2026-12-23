@@ -176,6 +176,9 @@ struct Casilla {
     tandas: u32,
     sigue: Option<String>,
     hasta: i64,
+    /// Con el filtro de no leidos (CAE-176): si se estan trayendo y con que se piden los que siguen
+    filtrando: bool,
+    sigue_sin_leer: Option<String>,
     /// Con que eleccion se pidio lo que se esta trayendo (ver `Bandeja::vuelta`)
     vuelta: u32,
     /// Los sin leer que ya se conocen: los demas son nuevos. None = todavia no se miro
@@ -302,6 +305,8 @@ struct Bandeja {
     hallados: RefCell<HashSet<String>>,
     buscando: Cell<u32>,
     busqueda: Cell<u32>,
+    /// Se ven solo los no leidos (CAE-176). Queda asi hasta que se lo saque o se cierre Ferraria
+    solo_nuevos: Cell<bool>,
     entrando: Cell<bool>,
     /// Lo que hace el boton del aviso
     pregunta: RefCell<Option<Pregunta>>,
@@ -658,12 +663,19 @@ impl Bandeja {
         // Con varias cuentas, hasta donde se trajeron todas: mas abajo faltarian de alguna
         let hasta = (casillas.iter().filter(visible).map(|c| c.hasta)).max();
         let hallados = self.hallados.borrow();
+        let nuevos = self.solo_nuevos.get();
+        p.set_solo_nuevos(nuevos);
         let va = |m: &Mail| {
             if m.borrado || (*cuenta != TODAS && *cuenta != m.cuenta) {
                 return false;
             }
+            // El abierto sigue en la lista aunque ya este leido: si no, se iria de abajo del mouse
+            if nuevos && !m.nueva && m.id != self.elegido.get() {
+                return false;
+            }
             if palabras.is_empty() {
-                return m.en_bandeja && m.toca(solo) && m.cuando >= hasta.unwrap_or(0);
+                let llega = nuevos || m.cuando >= hasta.unwrap_or(0);
+                return m.en_bandeja && m.toca(solo) && llega;
             }
             hallados.contains(&m.clave)
                 || normal(&format!("{} {} {}", m.de, m.asunto, m.resumen)).contains(&palabras)
@@ -698,7 +710,7 @@ impl Bandeja {
             vistos.push((m.id, y, alto));
             y += alto;
         }
-        let trayendo = casillas.iter().filter(visible).any(|c| c.trayendo);
+        let trayendo = (casillas.iter().filter(visible)).any(|c| c.trayendo || c.filtrando);
         let (icono, titulo, detalle) = match () {
             _ if !palabras.is_empty() && self.buscando.get() > 0 => {
                 ("\u{e8b6}", tr("Searching"), tr("In all your Gmail"))
@@ -714,6 +726,7 @@ impl Bandeja {
                 },
             ),
             _ if trayendo => ("\u{e627}", tr("Loading your mail"), ""),
+            _ if nuevos => ("\u{e877}", tr("Nothing unread"), ""),
             _ => ("\u{e156}", tr("Nothing here"), ""),
         };
         p.set_trayendo(trayendo);
@@ -1482,6 +1495,9 @@ impl Bandeja {
             return;
         }
         self.traer_nuevos();
+        if self.solo_nuevos.get() {
+            self.traer_no_leidos(false);
+        }
         let yo = self.clone();
         self.refresco
             .start(slint::TimerMode::Repeated, REFRESCO, move || {
@@ -1604,6 +1620,7 @@ impl Bandeja {
                     (c.tandas, c.sigue, c.hasta) = (0, None, 0);
                     (c.traida, c.nuevas, c.vistas) = (None, None, None);
                     c.historia.clear();
+                    c.sigue_sin_leer = None;
                     c.cambios += 1;
                 }
                 // Quedan los que siguen: vuelven a entrar cuando Gmail dice cuales son
@@ -1966,6 +1983,68 @@ impl Bandeja {
         self.decir(&t, Duration::from_secs(5));
     }
 
+    /// Todos, o solo los no leidos (CAE-176).
+    fn filtrar(self: &Rc<Self>, si: bool) {
+        self.solo_nuevos.set(si);
+        self.cerca.set(0);
+        if si {
+            self.traer_no_leidos(false);
+        }
+        self.pintar();
+        self.panel.invoke_lista_arriba();
+        self.panel.invoke_enfocar();
+    }
+
+    /// Los no leidos pueden ser mas viejos que lo que se bajo: se los pide aparte. En todas las cuentas, aunque se vea
+    /// una: asi al cambiar ya estan. Con `mas`, los que siguen.
+    fn traer_no_leidos(&self, mas: bool) {
+        let mut v = Vec::new();
+        for c in self.casillas.borrow_mut().iter_mut() {
+            if !c.afuera && !c.filtrando && self.correo.is_some() {
+                let pagina = c.sigue_sin_leer.take().filter(|_| mas);
+                if !mas || pagina.is_some() {
+                    c.filtrando = true;
+                    v.push((c.id.clone(), c.cambios, pagina));
+                }
+            }
+        }
+        let (solo, vuelta) = (self.principal.get(), self.vuelta.get());
+        for (cuenta, desde, pagina) in v {
+            let a = cuenta.clone();
+            self.aparte(
+                move |c| c.no_leidos(&cuenta, solo, pagina.as_deref()),
+                move |yo, r| yo.llegaron_no_leidos(&a, (desde, vuelta), r),
+            );
+        }
+    }
+
+    /// `cuando`: los cambios y la eleccion que habia cuando se pidio.
+    fn llegaron_no_leidos(
+        self: &Rc<Self>,
+        cuenta: &str,
+        cuando: (u32, u32),
+        r: Result<Tanda, Fallo>,
+    ) {
+        let igual = {
+            let mut c = self.casillas.borrow_mut();
+            let Some(c) = c.iter_mut().find(|c| c.id == cuenta) else {
+                return;
+            };
+            c.filtrando = false;
+            if let Ok(t) = &r {
+                c.sigue_sin_leer = t.sigue.clone();
+            }
+            c.cambios == cuando.0 && c.en_curso == 0
+        };
+        match r {
+            _ if self.vuelta.get() != cuando.1 => {}
+            // Si se cambio algo en el medio, lo que ya estaba queda como se dejo aca
+            Ok(t) => self.sumar(cuenta, t.mails, igual),
+            Err(f) => self.fallo(cuenta, f),
+        }
+        self.repintar();
+    }
+
     /// Se llego abajo: siguen las de la cuenta que menos bajo.
     fn mas_viejos(&self) {
         let hay_busqueda = !buscado(&self.panel.invoke_escrito())
@@ -1973,6 +2052,9 @@ impl Bandeja {
             .is_empty();
         if self.correo.is_none() || hay_busqueda {
             return;
+        }
+        if self.solo_nuevos.get() {
+            return self.traer_no_leidos(true);
         }
         let v = self.a_mano();
         let cual = (self.casillas.borrow().iter())
@@ -2579,6 +2661,7 @@ fn nueva(
         hallados: RefCell::default(),
         buscando: Cell::new(0),
         busqueda: Cell::new(0),
+        solo_nuevos: Cell::new(false),
         entrando: Cell::new(false),
         pregunta: RefCell::default(),
         donde: Cell::new(None),
@@ -2612,6 +2695,8 @@ fn nueva(
     let p = &b.panel;
     let yo = b.clone();
     p.on_buscar(move |t| yo.buscar(&t));
+    let yo = b.clone();
+    p.on_filtrar(move |si| yo.filtrar(si));
     let yo = b.clone();
     p.on_elegir(move |id| {
         yo.elegir(id);
@@ -3058,6 +3143,40 @@ mod tests {
 
     #[test]
     #[ignore = "necesita el motor de dibujo, uno por proceso"]
+    fn muestra_solo_los_no_leidos() {
+        crate::pruebas::motor_de_dibujo();
+        let (a, z) = ("a@x.example", "z@x.example");
+        let b = de_gmail(&[a, z]);
+        b.sumar_tanda(a, false, tanda(1000, 5, true));
+        for m in b.mails.borrow_mut().iter_mut().take(2) {
+            m.nueva = false;
+        }
+        let cuantos = || b.vistos.borrow().len();
+        b.pintar();
+        assert_eq!(cuantos(), 5);
+        b.filtrar(true);
+        assert_eq!(cuantos(), 3);
+        // Al leer uno sigue ahi mientras esta abierto, y se va al pasar al otro
+        let v: Vec<i32> = b.vistos.borrow().iter().map(|f| f.0).collect();
+        b.elegir(v[0]);
+        b.leido(v[0]);
+        b.pintar();
+        assert_eq!(cuantos(), 3);
+        b.mover(1);
+        b.pintar();
+        assert_eq!((cuantos(), b.elegido.get()), (2, v[1]));
+        // Llegan otros mas viejos que lo que se habia bajado
+        let desde = b.casillas.borrow()[0].cambios;
+        b.llegaron_no_leidos(a, (desde, 0), Ok(tanda(10, 4, false)));
+        b.pintar();
+        assert_eq!(cuantos(), 6);
+        b.filtrar(false);
+        assert_eq!(cuantos(), 5, "sin el filtro, hasta donde se bajo");
+        assert!(!b.panel.get_solo_nuevos());
+    }
+
+    #[test]
+    #[ignore = "necesita el motor de dibujo, uno por proceso"]
     fn cambia_y_deshace() {
         crate::pruebas::motor_de_dibujo();
         let (a, z) = ("a@x.example", "z@x.example");
@@ -3390,6 +3509,8 @@ mod tests {
             "error",
             "busca",
             "vacio",
+            "nuevos",
+            "sin nuevos",
         ]
         .into_iter()
         .map(|n| {
@@ -3413,6 +3534,11 @@ mod tests {
                     b.panel.invoke_poner("/mail marina".into());
                     b.pintar();
                     b.preguntar("Sending from Studio", "Undo", Pregunta::Envio);
+                }
+                "nuevos" => b.filtrar(true),
+                "sin nuevos" => {
+                    (b.mails.borrow_mut().iter_mut()).for_each(|m| m.nueva = false);
+                    b.filtrar(true);
                 }
                 "vacio" => {
                     b.panel.invoke_poner("/mail zzz".into());

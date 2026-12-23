@@ -155,6 +155,31 @@ component Boton inherits Rectangle {
     }
 }
 
+// Una de las dos formas de ver la lista
+component Vista inherits Rectangle {
+    in property <string> texto;
+    in property <bool> elegida;
+    callback clic();
+    border-radius: 14px;
+    background: elegida ? TintaMini.realce : toque.has-hover ? TintaMini.contenedor-alto : transparent;
+    animate background { duration: 180ms; }
+    accessible-role: radio-button;
+    accessible-label: texto;
+    accessible-checkable: true;
+    accessible-checked: elegida;
+    accessible-action-default => { root.clic(); }
+    Text {
+        text: texto;
+        font-size: 13.5px;
+        font-weight: elegida ? 600 : 500;
+        color: elegida ? TintaMini.sobre-realce : TintaMini.texto-suave;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clic(); }
+    }
+}
+
 component Cuenta inherits Rectangle {
     in property <CuentaMail> datos;
     in property <bool> elegida;
@@ -396,6 +421,8 @@ export component PanelMails inherits Window {
     in property <length> largo;
     in property <int> elegido;
     in property <int> sin-leer;
+    // La lista muestra solo lo no leido
+    in property <bool> solo-nuevos;
     // El que pide entrar de nuevo, si es de lo que se esta viendo
     in property <string> afuera;
     // 0 nada elegido, 1 leer, 2 escribir
@@ -446,6 +473,7 @@ export component PanelMails inherits Window {
     in property <string> nada-detalle: @tr("Try the sender or a word of the subject");
 
     callback buscar(string);
+    callback filtrar(bool);
     callback elegir(int);
     callback mover(int);
     callback enter();
@@ -751,11 +779,29 @@ export component PanelMails inherits Window {
                             clic => { root.entrar(); }
                         }
                     }
-                    lista := Flickable {
+                    Vista {
                         x: 10px;
                         y: 10px + tapa;
+                        width: (parent.width - 24px) / 2;
+                        height: 34px;
+                        texto: @tr("All");
+                        elegida: !root.solo-nuevos;
+                        clic => { root.filtrar(false); }
+                    }
+                    Vista {
+                        x: 14px + self.width;
+                        y: 10px + tapa;
+                        width: (parent.width - 24px) / 2;
+                        height: 34px;
+                        texto: @tr("Unread only");
+                        elegida: root.solo-nuevos;
+                        clic => { root.filtrar(true); }
+                    }
+                    lista := Flickable {
+                        x: 10px;
+                        y: 50px + tapa;
                         width: parent.width - 20px;
-                        height: parent.height - 20px - tapa;
+                        height: parent.height - 60px - tapa;
                         interactive: false;
                         content-width: self.width;
                         content-height: max(self.height, root.largo);

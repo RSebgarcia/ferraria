@@ -1705,7 +1705,7 @@ impl Ventana {
                     _ => a.entreno = v,
                 });
                 ui_inicio::repasar();
-                ui_pendientes::repasar();
+                ui_pendientes::cambio_de_juntas();
             }
             "cab_linea" | "cab_cielo" | "cab_titulos" => {
                 ajustes::cambiar_encabezados(|e| match clave {
@@ -2287,8 +2287,8 @@ fn agenda() -> Vec<SeccionAjuste> {
         llave(
             "agenda_pendientes",
             "\u{e6b1}",
-            "Today, in my to-do list",
-            "What the agenda has for today, to tick off from Utilities too",
+            "Share with my to-do list",
+            "Today's agenda shows in Utilities, and your to-dos in the agenda. Tick them off from either",
         ),
         llave(
             "agenda_entreno",
