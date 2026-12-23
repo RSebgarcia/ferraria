@@ -283,9 +283,9 @@ impl Puntitos {
         let suyo = self.panel.window().scale_factor();
         let (ancho, alto) = ((TAMANO.0 * suyo) as i32, (TAMANO.1 * suyo) as i32);
         let (x, y) = ((p.0 + p.2 - ancho) / 2, p.1);
-        let (mx, my) = monitores::mouse();
+        let (mx, my) = mouse();
         let mia = monitores::ventana(TITULO);
-        let encima = monitores::bajo_el_mouse();
+        let encima = bajo(mouse());
         let en_ellos = self.visible.get().is_some()
             && (x..x + ancho).contains(&mx)
             && (y..y + alto).contains(&my)
@@ -331,14 +331,14 @@ impl Puntitos {
 
     fn tomar(&self) {
         let h = LA.load(Ordering::Relaxed);
-        self.mano.set(caja(h).map(|r| (monitores::mouse(), r)));
+        self.mano.set(caja(h).map(|r| (mouse(), r)));
     }
 
     fn llevar(&self) {
         let (h, Some((de, r))) = (LA.load(Ordering::Relaxed), self.mano.get()) else {
             return;
         };
-        let a = monitores::mouse();
+        let a = mouse();
         let (x, y) = (r.0 + a.0 - de.0, r.1 + a.1 - de.1);
         poner(h, (x, y, 0, 0), SWP_NOSIZE);
         // Los puntitos van con ella
@@ -438,6 +438,35 @@ pub fn armar() -> Result<slint::Weak<PanelPuntitos>, slint::PlatformError> {
     p.panel.show()?;
     LOS.set(Some(p));
     Ok(debil)
+}
+
+#[cfg(not(test))]
+fn mouse() -> (i32, i32) {
+    monitores::mouse()
+}
+
+#[cfg(not(test))]
+fn bajo(_: (i32, i32)) -> isize {
+    monitores::bajo_el_mouse()
+}
+
+/// En la prueba con Edge, uno de mentira: el lugar lo dice el archivo FERRARIA_MOUSE, si esta. No usa el de quien esta en la PC.
+#[cfg(test)]
+fn mouse() -> (i32, i32) {
+    let lee = || {
+        let t = std::fs::read_to_string(std::env::var("FERRARIA_MOUSE").ok()?).ok()?;
+        let (x, y) = t.trim().split_once(' ')?;
+        Some((x.parse().ok()?, y.parse().ok()?))
+    };
+    lee().unwrap_or_else(monitores::mouse)
+}
+
+#[cfg(test)]
+fn bajo((x, y): (i32, i32)) -> isize {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
+    // SAFETY: solo lee.
+    unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) as isize }
 }
 
 #[cfg(test)]
