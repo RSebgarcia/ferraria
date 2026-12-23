@@ -17,6 +17,7 @@ use crate::tamano;
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_lanzador::{self, LISTA_ATAJOS, VARIANTES};
 use crate::ui_notas::Pareja;
+use crate::videos::Musica;
 use crate::widgets::{self, Forma, Widget, DEL_TABLERO, UTILES};
 use crate::{
     actualizar, avisos, campanita, clima, estado, extras, fondos, inactividad, inicio, lanzador,
@@ -1770,6 +1771,7 @@ impl Ventana {
         match clave {
             "idioma" => ajustes::poner_idioma(id),
             "agenda_cierre" => ajustes::cambiar_agenda(|a| a.cierre = id.into()),
+            "agenda_musica" => ajustes::cambiar_agenda(|a| a.musica = id.into()),
             "modo" => tema::elegir(|a| a.modo = id.into()),
             "esquema" => tema::elegir(|a| a.esquema = id.into()),
             "variante" => tema::elegir(|a| {
@@ -2206,29 +2208,47 @@ fn agenda() -> Vec<SeccionAjuste> {
             ),
         ],
     ));
-    v.push(seccion(
-        "What it shows",
-        vec![
-            llave(
-                "agenda_inicio",
-                "\u{e871}",
-                "Home on the second screen",
-                "Today, the month and your notes, on the desktop",
+    let mut muestra = vec![
+        llave(
+            "agenda_inicio",
+            "\u{e871}",
+            "Home on the second screen",
+            "Today, the month and your notes, on the desktop",
+        ),
+        llave(
+            "agenda_pendientes",
+            "\u{e6b1}",
+            "Today, in my to-do list",
+            "What the agenda has for today, to tick off from Utilities too",
+        ),
+        llave(
+            "agenda_entreno",
+            "\u{eb43}",
+            "Workouts",
+            "Monday, Wednesday and Friday, to tick off",
+        ),
+    ];
+    // Con Spotify solo no hay nada que elegir
+    let programas = Musica::las_que_hay();
+    if programas.len() > 1 {
+        let cual = Musica::elegida();
+        muestra.insert(
+            1,
+            con_opciones(
+                fila(
+                    5,
+                    "agenda_musica",
+                    "\u{e405}",
+                    "Music button",
+                    "What it opens from Home",
+                ),
+                (programas.iter())
+                    .map(|m| opcion(m.id(), "", m.nombre(), *m == cual))
+                    .collect(),
             ),
-            llave(
-                "agenda_pendientes",
-                "\u{e6b1}",
-                "Today, in my to-do list",
-                "What the agenda has for today, to tick off from Utilities too",
-            ),
-            llave(
-                "agenda_entreno",
-                "\u{eb43}",
-                "Workouts",
-                "Monday, Wednesday and Friday, to tick off",
-            ),
-        ],
-    ));
+        );
+    }
+    v.push(seccion("What it shows", muestra));
     if ui_agenda::prendida() {
         v.push(seccion(
             "How it opens",

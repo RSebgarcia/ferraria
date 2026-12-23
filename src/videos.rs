@@ -1,4 +1,4 @@
-//! YouTube y Spotify en el Inicio de la agenda (CAE-90), como en la "Mesa de trabajo": una ventana de Edge sin
+//! YouTube y la musica (Spotify, o Spotifast o Aeri si se lo elige, CAE-167) en el Inicio de la agenda (CAE-90), como en la "Mesa de trabajo": una ventana de Edge sin
 //! pestanas y la app de Spotify, acomodadas en el lugar libre de abajo a la izquierda. Son sus ventanas de siempre: se
 //! las pone en su lugar al abrirlas y despues se pueden mover. Lo unico que se acomoda solo es la ventanita de "Imagen
 //! con imagen" de Edge, que ocupa ese lugar mientras la grande se minimiza.
@@ -6,7 +6,7 @@
 use crate::idioma::frase;
 use crate::monitores::Monitor;
 use crate::ui_avisos::{avisar, Tipo};
-use crate::{apps, sistema, ventanas};
+use crate::{ajustes, apps, musica, sistema, ventanas};
 use std::mem::{size_of, zeroed};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::thread::sleep;
@@ -24,14 +24,78 @@ const TAMANO: (i32, i32) = (1100, 616);
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sitio {
     YouTube,
-    Spotify,
+    Musica,
 }
 
 impl Sitio {
     fn nombre(self) -> &'static str {
         match self {
             Sitio::YouTube => "YouTube",
-            Sitio::Spotify => "Spotify",
+            Sitio::Musica => Musica::elegida().nombre(),
+        }
+    }
+}
+
+/// El programa del boton de musica.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Musica {
+    Spotify,
+    Spotifast,
+    Aeri,
+}
+
+impl Musica {
+    const TODAS: [Musica; 3] = [Musica::Spotify, Musica::Spotifast, Musica::Aeri];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Musica::Spotify => "spotify",
+            Musica::Spotifast => "spotifast",
+            Musica::Aeri => "aeri",
+        }
+    }
+
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Musica::Spotify => "Spotify",
+            Musica::Spotifast => "Spotifast",
+            Musica::Aeri => "Aeri",
+        }
+    }
+
+    /// Donde esta instalado. A Spotify lo encuentra Windows.
+    fn ruta(self) -> Option<String> {
+        match self {
+            Musica::Spotify => None,
+            Musica::Spotifast => {
+                let r = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+                let r = r.join("Programs\\Spotifast\\spotifast.exe");
+                r.is_file().then(|| r.to_string_lossy().into_owned())
+            }
+            Musica::Aeri => musica::aeri(),
+        }
+    }
+
+    /// Spotify, y los otros que esten en esta PC.
+    pub fn las_que_hay() -> Vec<Musica> {
+        let mut v = Musica::TODAS.to_vec();
+        v.retain(|m| *m == Musica::Spotify || m.ruta().is_some());
+        v
+    }
+
+    /// La de los ajustes; si la desinstalaron, Spotify.
+    pub fn elegida() -> Musica {
+        let id = ajustes::agenda().musica;
+        let m = Musica::TODAS.into_iter().find(|m| m.id() == id);
+        m.filter(|m| m.ruta().is_some()).unwrap_or(Musica::Spotify)
+    }
+
+    fn es(self, programa: &str) -> bool {
+        match self {
+            Musica::Spotify => programa == "spotify.exe",
+            Musica::Spotifast => programa == "spotifast.exe",
+            // El programa de Aeri se llama como su proyecto
+            Musica::Aeri => ["ytm-rs.exe", "aeri.exe"].contains(&programa),
         }
     }
 }
@@ -72,9 +136,9 @@ enum Quien {
     Ventanita,
 }
 
-fn quien(programa: &str, titulo: &str) -> Option<Quien> {
+fn quien(programa: &str, titulo: &str, musica: Musica) -> Option<Quien> {
     match programa {
-        "spotify.exe" => Some(Quien::Sitio(Sitio::Spotify)),
+        p if musica.es(p) => Some(Quien::Sitio(Sitio::Musica)),
         "msedge.exe" => {
             let t = titulo.to_lowercase();
             let ventanita = [
@@ -96,9 +160,13 @@ fn quien(programa: &str, titulo: &str) -> Option<Quien> {
 
 /// Las que estan abiertas, de adelante hacia atras.
 fn abiertas() -> Vec<(isize, Quien)> {
+    struct Juntadas {
+        v: Vec<(isize, Quien)>,
+        musica: Musica,
+    }
     unsafe extern "system" fn juntar(h: HWND, v: LPARAM) -> BOOL {
-        // SAFETY: `v` es el Vec de abajo, que vive mientras dura EnumWindows.
-        let v = unsafe { &mut *(v as *mut Vec<(isize, Quien)>) };
+        // SAFETY: `v` es lo de abajo, que vive mientras dura EnumWindows.
+        let j = unsafe { &mut *(v as *mut Juntadas) };
         let mut t = [0u16; 256];
         // SAFETY: los textos se copian en `t`, con su largo.
         let (visible, clase) = unsafe {
@@ -107,7 +175,7 @@ fn abiertas() -> Vec<(isize, Quien)> {
             (IsWindowVisible(h) != 0, clase)
         };
         // Edge y Spotify estan hechos con Chromium: asi no se pregunta por el programa de todas las demas
-        if !visible || clase != "Chrome_WidgetWin_1" {
+        if !visible || (clase != "Chrome_WidgetWin_1" && j.musica == Musica::Spotify) {
             return 1;
         }
         // SAFETY: idem.
@@ -116,16 +184,30 @@ fn abiertas() -> Vec<(isize, Quien)> {
             let titulo = String::from_utf16_lossy(&t[..n as usize]);
             let ruta = apps::ruta_del_exe(h).unwrap_or_default().to_lowercase();
             let programa = ruta.rsplit('\\').next().unwrap_or_default();
-            if let Some(q) = quien(programa, &titulo) {
-                v.push((h as isize, q));
+            if let Some(q) = quien(programa, &titulo, j.musica) {
+                j.v.push((h as isize, q));
             }
         }
         1
     }
-    let mut v: Vec<(isize, Quien)> = Vec::new();
-    // SAFETY: `juntar` solo usa el Vec mientras dura la llamada.
-    unsafe { EnumWindows(Some(juntar), &mut v as *mut _ as LPARAM) };
-    v
+    let mut j = Juntadas {
+        v: Vec::new(),
+        musica: Musica::elegida(),
+    };
+    // SAFETY: `juntar` solo usa `j` mientras dura la llamada.
+    unsafe { EnumWindows(Some(juntar), &mut j as *mut _ as LPARAM) };
+    // Aeri tiene ademas un reproductor chico: la suya es la mas grande
+    let area = |h: isize| {
+        // SAFETY: solo lee; si la ventana ya no existe, queda en cero.
+        let mut r: RECT = unsafe { zeroed() };
+        unsafe { GetWindowRect(h as HWND, &mut r) };
+        i64::from(r.right - r.left) * i64::from(r.bottom - r.top)
+    };
+    let de_musica = |x: &&(isize, Quien)| x.1 == Quien::Sitio(Sitio::Musica);
+    let grande = j.v.iter().filter(de_musica).max_by_key(|x| area(x.0));
+    let grande = grande.map(|x| x.0);
+    j.v.retain(|x| !de_musica(&x) || Some(x.0) == grande);
+    j.v
 }
 
 /// Si esta puesta en el lugar, a la vista.
@@ -223,7 +305,10 @@ fn abrir(s: Sitio, l: Lugar) -> bool {
     if h.is_none() {
         match s {
             Sitio::YouTube => sistema::abrir_con("msedge.exe", "--app=https://www.youtube.com/"),
-            Sitio::Spotify => sistema::abrir("spotify:"),
+            Sitio::Musica => match Musica::elegida().ruta() {
+                Some(exe) => sistema::abrir_con(&exe, ""),
+                None => sistema::abrir("spotify:"),
+            },
         }
         for _ in 0..80 {
             sleep(Duration::from_millis(250));
@@ -282,6 +367,7 @@ mod tests {
 
     #[test]
     fn de_quien_es() {
+        let quien = |p: &str, t: &str| super::quien(p, t, Musica::Spotify);
         let yt = Some(Quien::Sitio(Sitio::YouTube));
         assert_eq!(quien("msedge.exe", "YouTube"), yt);
         assert_eq!(quien("msedge.exe", "(3) Un video - YouTube"), yt);
@@ -294,8 +380,12 @@ mod tests {
         let ventanita = Some(Quien::Ventanita);
         assert_eq!(quien("msedge.exe", "Imagen con imagen"), ventanita);
         assert_eq!(quien("msedge.exe", "Picture in picture"), ventanita);
-        let spotify = Some(Quien::Sitio(Sitio::Spotify));
-        assert_eq!(quien("spotify.exe", "Spotify Premium"), spotify);
+        let musica = Some(Quien::Sitio(Sitio::Musica));
+        assert_eq!(quien("spotify.exe", "Spotify Premium"), musica);
+        assert_eq!(quien("spotifast.exe", "Spotifast"), None);
+        // Con otro elegido, ese es la musica y Spotify queda en paz (CAE-167)
+        let aeri = |p: &str| super::quien(p, "Una cancion", Musica::Aeri);
+        assert_eq!((aeri("ytm-rs.exe"), aeri("spotify.exe")), (musica, None));
     }
 
     #[test]

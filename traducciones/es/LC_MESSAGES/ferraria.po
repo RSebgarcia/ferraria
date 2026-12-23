@@ -616,6 +616,9 @@ msgstr "Cerrar la ventana"
 msgid "Close YouTube"
 msgstr "Cerrar YouTube"
 
+msgid "Close {}"
+msgstr "Cerrar {}"
+
 msgid "Code"
 msgstr "Código"
 
@@ -1773,6 +1776,9 @@ msgstr "Quedó en la papelera"
 
 msgid "Music"
 msgstr "Música"
+
+msgid "Music button"
+msgstr "Botón de música"
 
 msgid "Mute"
 msgstr "Silenciar"
@@ -3447,6 +3453,9 @@ msgstr "¿Para qué?"
 
 msgid "What is playing. Always on the left or on the right"
 msgstr "Lo que suena. Siempre a la izquierda o a la derecha"
+
+msgid "What it opens from Home"
+msgstr "Qué abre desde el Inicio"
 
 msgid "What it shows"
 msgstr "Qué muestra"

@@ -293,7 +293,9 @@ impl Inicio {
     fn mirar_videos(&self) {
         let v = videos::mirar(self.lugar);
         self.cabecera.set_youtube(v == Some(Sitio::YouTube));
-        self.cabecera.set_spotify(v == Some(Sitio::Spotify));
+        self.cabecera.set_musica(v == Some(Sitio::Musica));
+        self.cabecera
+            .set_musica_nombre(videos::Musica::elegida().nombre().into());
     }
 
     fn cambiar<T>(&self, f: impl FnOnce(&mut Agenda, &str) -> Result<T, String>) {
@@ -383,9 +385,9 @@ pub fn armar(
         yo.pintar_hora();
     });
     let yo = s.clone();
-    c.on_video(move |spotify| {
-        let sitio = if spotify {
-            Sitio::Spotify
+    c.on_video(move |musica| {
+        let sitio = if musica {
+            Sitio::Musica
         } else {
             Sitio::YouTube
         };

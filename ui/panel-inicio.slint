@@ -469,9 +469,10 @@ export component CabeceraInicio inherits Window {
     in property <string> foco-reloj;
     callback entrenar(int);
     callback foco();
-    // Abajo queda el lugar para los videos: cual de los dos se ve ahi, y sus botones (true = Spotify)
+    // Abajo queda el lugar para los videos: cual de los dos se ve ahi, y sus botones (true = la musica)
     in property <bool> youtube;
-    in property <bool> spotify;
+    in property <bool> musica;
+    in property <string> musica-nombre: "Spotify";
     callback video(bool);
 
     title: "ferraria-inicio-arriba";
@@ -595,9 +596,9 @@ export component CabeceraInicio inherits Window {
                     clic => { root.video(false); }
                 }
                 Pildora {
-                    texto: root.spotify ? @tr("Close Spotify") : "Spotify";
-                    icono: root.spotify ? "\u{e5cd}" : "\u{e405}";
-                    prendido: root.spotify;
+                    texto: root.musica ? @tr("Close {}", root.musica-nombre) : root.musica-nombre;
+                    icono: root.musica ? "\u{e5cd}" : "\u{e405}";
+                    prendido: root.musica;
                     clic => { root.video(true); }
                 }
             }

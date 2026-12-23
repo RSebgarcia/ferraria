@@ -118,6 +118,8 @@ pub struct DeAgenda {
     pub entreno: bool,
     /// Lo de hoy, tambien en la lista de pendientes (CAE-166). Lo prende quien lo quiera
     pub en_pendientes: bool,
+    /// Que abre el boton de musica del Inicio: "spotify", "spotifast" o "aeri" (CAE-167)
+    pub musica: String,
     /// Desde que hora se ofrece pasar a mañana lo que quedo; vacia, nunca
     pub cierre: String,
 }
@@ -136,6 +138,7 @@ impl Default for DeAgenda {
             avisos: true,
             entreno: true,
             en_pendientes: false,
+            musica: "spotify".into(),
             cierre: "20:00".into(),
         }
     }
