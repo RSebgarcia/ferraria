@@ -1141,7 +1141,7 @@ dependencies = [
 
 [[package]]
 name = "ferraria"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "image",
  "material-colors",
