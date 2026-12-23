@@ -3172,6 +3172,9 @@ msgstr "hoy y los próximos 14 días"
 msgid "Today {}"
 msgstr "Hoy {}"
 
+msgid "Today, in my to-do list"
+msgstr "Lo de hoy, en mis pendientes"
+
 msgid "Today, the month and your notes, on the desktop"
 msgstr "Hoy, el mes y tus notas, sobre el escritorio"
 
@@ -3456,6 +3459,9 @@ msgstr "Lo que se ve cuando nadie toca la PC."
 
 msgid "What tells you things, and when."
 msgstr "Qué te avisa, y cuándo."
+
+msgid "What the agenda has for today, to tick off from Utilities too"
+msgstr "Lo que la agenda tiene para hoy, para tildarlo también desde Utilidades"
 
 msgid "What the bar shows. Drag the parts to change their order."
 msgstr "Lo que muestra la barra. Arrastrá las partes para cambiarles el orden."

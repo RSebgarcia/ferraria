@@ -116,6 +116,8 @@ pub struct DeAgenda {
     /// Los carteles a la hora de cada recordatorio
     pub avisos: bool,
     pub entreno: bool,
+    /// Lo de hoy, tambien en la lista de pendientes (CAE-166). Lo prende quien lo quiera
+    pub en_pendientes: bool,
     /// Desde que hora se ofrece pasar a mañana lo que quedo; vacia, nunca
     pub cierre: String,
 }
@@ -133,6 +135,7 @@ impl Default for DeAgenda {
             fijo: false,
             avisos: true,
             entreno: true,
+            en_pendientes: false,
             cierre: "20:00".into(),
         }
     }
@@ -465,5 +468,6 @@ mod tests {
         let vieja: DeAgenda = serde_json::from_str(r#"{"prendida":true,"rincon":true}"#).unwrap();
         assert!(vieja.fijo && DeAgenda::nueva(true).fijo);
         assert!(!DeAgenda::default().fijo);
+        assert!(!vieja.en_pendientes && !DeAgenda::nueva(true).en_pendientes);
     }
 }

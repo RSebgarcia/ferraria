@@ -110,6 +110,15 @@ pub fn leer() -> Agenda {
         .unwrap_or_default()
 }
 
+/// Le cambia algo, y si no se puede lo avisa.
+pub fn cambiar(f: impl FnOnce(&mut Agenda, &str) -> Result<(), String>) {
+    let Some(ruta) = ruta() else { return };
+    let hoy = hoy();
+    if let Err(e) = agenda::cambiar(&ruta, |a| f(a, &hoy)) {
+        avisar("\u{e000}", "Agenda", &e, Tipo::Pedido);
+    }
+}
+
 /// "llamar al banco mañana 15:00" -> la tarea, con su fecha y su hora.
 pub fn entender(texto: &str, hoy: &str, ahora: &str) -> Nueva {
     let d = dicho::leer(texto, hoy, ahora);

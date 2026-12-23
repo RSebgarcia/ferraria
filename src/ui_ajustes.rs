@@ -21,8 +21,8 @@ use crate::widgets::{self, Forma, Widget, DEL_TABLERO, UTILES};
 use crate::{
     actualizar, avisos, campanita, clima, estado, extras, fondos, inactividad, inicio, lanzador,
     tema, ui_agenda, ui_agenda_completa, ui_bandeja, ui_inactividad, ui_inicio, ui_mails, ui_notas,
-    ui_osd, ui_reloj, ui_sesion, ui_tablero, ui_utilidades, ventanas, Barra, FilaAjuste,
-    OpcionAjuste, PanelAjustes, SeccionAjuste,
+    ui_osd, ui_pendientes, ui_reloj, ui_sesion, ui_tablero, ui_utilidades, ventanas, Barra,
+    FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -260,6 +260,7 @@ fn llave(clave: &str, icono: &str, titulo: &str, detalle: &str) -> FilaAjuste {
         "agenda_inicio" => ajustes::agenda().inicio,
         "agenda_avisos" => ajustes::agenda().avisos,
         "agenda_entreno" => ajustes::agenda().entreno,
+        "agenda_pendientes" => ajustes::agenda().en_pendientes,
         c => ajustes::por_nombre(c).is_some_and(si),
     };
     FilaAjuste {
@@ -1690,16 +1691,18 @@ impl Ventana {
             }
             "inactividad_musica" => ui_inactividad::cambiar(|d| d.con_musica = v),
             "agenda" | "agenda_prendida" | "agenda_fijo" | "agenda_inicio" | "agenda_avisos"
-            | "agenda_entreno" => {
+            | "agenda_entreno" | "agenda_pendientes" => {
                 ajustes::cambiar_agenda(|a| match clave {
                     "agenda" => a.rincon = v,
                     "agenda_prendida" => a.prendida = v,
                     "agenda_fijo" => a.fijo = v,
                     "agenda_inicio" => a.inicio = v,
                     "agenda_avisos" => a.avisos = v,
+                    "agenda_pendientes" => a.en_pendientes = v,
                     _ => a.entreno = v,
                 });
                 ui_inicio::repasar();
+                ui_pendientes::repasar();
             }
             "cab_linea" | "cab_cielo" | "cab_titulos" => {
                 ajustes::cambiar_encabezados(|e| match clave {
@@ -2211,6 +2214,12 @@ fn agenda() -> Vec<SeccionAjuste> {
                 "\u{e871}",
                 "Home on the second screen",
                 "Today, the month and your notes, on the desktop",
+            ),
+            llave(
+                "agenda_pendientes",
+                "\u{e6b1}",
+                "Today, in my to-do list",
+                "What the agenda has for today, to tick off from Utilities too",
             ),
             llave(
                 "agenda_entreno",
