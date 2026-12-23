@@ -28,6 +28,8 @@ const CONECTOR: &str = "ferraria-agenda.exe";
 /// Con esto abierta se da por buena.
 const A_PRUEBA: Duration = Duration::from_secs(60);
 const CADA: Duration = Duration::from_secs(6 * 60 * 60);
+/// Cuantos conectores viejos puede haber a un lado
+const VIEJOS: u32 = 20;
 const TOPE: usize = 200 * 1024 * 1024;
 
 /// Lo que se recuerda entre una version y la otra, en ferraria-estado.toml.
@@ -180,6 +182,7 @@ fn al_dia_el_conector() {
     let Some(exe) = instalado().map(|e| e.with_file_name(CONECTOR)) else {
         return;
     };
+    a_un_lado(&exe);
     if exe.is_file() && estado::leer().actualizacion.conector.as_deref() == Some(VERSION) {
         return;
     }
@@ -220,14 +223,25 @@ fn traer_conector(exe: &Path, version: &str) -> Result<bool, &'static str> {
     Ok(true)
 }
 
+/// Borra los conectores que quedaron a un lado y ya nadie usa, y devuelve el primer nombre libre: Claude puede tener
+/// abierto mas de uno (CAE-179).
+fn a_un_lado(exe: &Path) -> PathBuf {
+    let nombre = |n: u32| match n {
+        1 => exe.with_extension("viejo.exe"),
+        _ => exe.with_extension(format!("viejo{n}.exe")),
+    };
+    let quedan: Vec<_> = (1..=VIEJOS)
+        .map(nombre)
+        .filter(|v| std::fs::remove_file(v).is_err() && v.exists())
+        .collect();
+    (1..).map(nombre).find(|v| !quedan.contains(v)).unwrap()
+}
+
 /// Con Claude usandolo no se puede pisar, pero si correr a un lado: lo nuevo vale desde la proxima vez que lo abra.
 fn poner_conector(exe: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let (nuevo, viejo) = (
-        exe.with_extension("nuevo.exe"),
-        exe.with_extension("viejo.exe"),
-    );
+    let nuevo = exe.with_extension("nuevo.exe");
     std::fs::write(&nuevo, bytes)?;
-    let _ = std::fs::remove_file(&viejo);
+    let viejo = a_un_lado(exe);
     let habia = exe.is_file();
     if habia {
         std::fs::rename(exe, &viejo)?;
@@ -467,12 +481,16 @@ mod tests {
         assert!(std::fs::write(&exe, "pisado").is_err());
         poner_conector(&exe, b"cuatro").unwrap();
         assert_eq!(std::fs::read(&exe).unwrap(), b"cuatro");
-        // Y si sigue abierto el que quedo a un lado, no se pierde el que esta
-        assert!(poner_conector(&exe, b"cinco").is_err());
-        assert_eq!(std::fs::read(&exe).unwrap(), b"cuatro");
+        // Y si sigue abierto el que quedo a un lado, el siguiente va con otro nombre
+        poner_conector(&exe, b"cinco").unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"cinco");
+        assert!(exe.with_extension("viejo.exe").exists());
+        assert!(exe.with_extension("viejo2.exe").exists());
         abierto.kill().unwrap();
         abierto.wait().unwrap();
-        poner_conector(&exe, b"cinco").unwrap();
+        // Al soltarlos se van todos
+        a_un_lado(&exe);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
         std::fs::remove_dir_all(d).unwrap();
     }
 

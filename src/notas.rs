@@ -160,6 +160,10 @@ impl Cuaderno {
 
     /// Primero a un archivo aparte: si se corta la luz, no queda por la mitad.
     fn guardar(&self, l: &Libreta) -> Option<()> {
+        // Las pruebas de la red no lo escriben: sus hilos siguen vivos y nadie lo borraria (CAE-178)
+        if cfg!(test) && self.ruta.as_os_str().is_empty() {
+            return Some(());
+        }
         let b = red::tapar(&serde_json::to_vec(l).ok()?)?;
         let nuevo = self.ruta.with_extension("nuevo");
         std::fs::write(&nuevo, b).ok()?;

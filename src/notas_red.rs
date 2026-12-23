@@ -622,10 +622,8 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
-    fn pc(nombre: &str, escucha: bool, codigo: &str) -> Arc<Cuaderno> {
-        let n = u64::from_le_bytes(al_azar());
-        let ruta = std::env::temp_dir().join(format!("ferraria-prueba-{n}-{nombre}.dat"));
-        let c = Arc::new(Cuaderno::abrir(ruta, |_| {}));
+    fn pc(escucha: bool, codigo: &str) -> Arc<Cuaderno> {
+        let c = Arc::new(Cuaderno::abrir(Default::default(), |_| {}));
         c.cambiar(|l| {
             l.clave = clave_de(codigo);
             l.escucha = escucha;
@@ -685,7 +683,7 @@ mod tests {
     #[test]
     fn dos_pc_se_hablan() {
         let codigo = codigo_nuevo();
-        let (a, b) = (pc("ana", true, &codigo), pc("beto", false, &codigo));
+        let (a, b) = (pc(true, &codigo), pc(false, &codigo));
         // Escrita con la otra apagada: espera
         a.escribir("escrita antes");
         let ea = Enlace::nuevo(a.clone(), "Ana", 47631, true).unwrap();
@@ -731,13 +729,15 @@ mod tests {
     #[test]
     fn la_foto_y_la_llamada() {
         let codigo = codigo_nuevo();
-        let (a, b) = (pc("ana", true, &codigo), pc("beto", false, &codigo));
+        let (a, b) = (pc(true, &codigo), pc(false, &codigo));
         assert!(!a.llamar("estas?"), "no hay nadie del otro lado");
         let foto = std::env::temp_dir().join(format!("{}.png", codigo_nuevo()));
         image::RgbImage::from_pixel(300, 200, image::Rgb([200, 40, 40]))
             .save(&foto)
             .unwrap();
-        let foto = crate::retrato::de_archivo(&foto).unwrap();
+        let archivo = foto;
+        let foto = crate::retrato::de_archivo(&archivo).unwrap();
+        std::fs::remove_file(archivo).unwrap();
         a.poner_mi_foto(foto.clone());
         let ea = Enlace::nuevo(a.clone(), "Ana", 47633, true).unwrap();
         let eb = Enlace::nuevo(b.clone(), "Beto", 47633, true).unwrap();
@@ -805,10 +805,7 @@ mod tests {
 
     #[test]
     fn con_otro_codigo_no_entra() {
-        let (a, b) = (
-            pc("ana", true, &codigo_nuevo()),
-            pc("intruso", false, &codigo_nuevo()),
-        );
+        let (a, b) = (pc(true, &codigo_nuevo()), pc(false, &codigo_nuevo()));
         a.escribir("secreta");
         let _ea = Enlace::nuevo(a.clone(), "Ana", 47632, true).unwrap();
         let eb = Enlace::nuevo(b.clone(), "X", 47632, true).unwrap();
@@ -830,7 +827,7 @@ mod tests {
     fn otra_pc_de_mentira() {
         let codigo = std::env::var("NOTAS_CODIGO").unwrap();
         let segundos = std::env::var("NOTAS_SEGUNDOS").map_or(60, |s| s.parse().unwrap());
-        let a = pc("ana", std::env::var_os("NOTAS_BUSCA").is_none(), &codigo);
+        let a = pc(std::env::var_os("NOTAS_BUSCA").is_none(), &codigo);
         if let Some(f) = std::env::var_os("NOTAS_FOTO") {
             a.poner_mi_foto(crate::retrato::de_archivo(f.as_ref()).unwrap());
         }
