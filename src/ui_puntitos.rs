@@ -9,10 +9,15 @@ use crate::{ajustes, ventanas, PanelPuntitos};
 use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
 use std::mem::{size_of, zeroed};
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 use std::time::Duration;
 use windows_sys::w;
 use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Graphics::Dwm::{
+    DwmGetWindowAttribute, DwmSetWindowAttribute, DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE,
+    DWMSBT_NONE, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE,
+    DWMWA_NCRENDERING_POLICY, DWMWA_SYSTEMBACKDROP_TYPE,
+};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateRectRgn, CreateRoundRectRgn, GetMonitorInfoW, GetWindowRgnBox, MonitorFromWindow,
     SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST,
@@ -115,12 +120,47 @@ fn recorte(m: (Caja, Caja), escala: f32) -> Option<Caja> {
     (!completa(m, escala)).then_some((p.0 - r.0, p.1 - r.1, p.2 - r.0, p.3 - r.1))
 }
 
+/// El fondo que Edge le pide a Windows para su titulo, para devolverselo.
+static FONDO: AtomicI32 = AtomicI32::new(0);
+
+/// Windows dibuja el marco y el fondo del titulo aparte de la ventana: recortada, quedaba una franja en su lugar.
+fn con_marco(h: isize, con: bool) {
+    let poner = |cual: i32, v: u32| {
+        // SAFETY: lee un numero de 4 bytes; con una ventana que ya no existe, falla.
+        unsafe { DwmSetWindowAttribute(h as HWND, cual as u32, (&v as *const u32).cast(), 4) };
+    };
+    if con {
+        poner(DWMWA_NCRENDERING_POLICY, DWMNCRP_USEWINDOWSTYLE as u32);
+        poner(DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT);
+        poner(
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            FONDO.load(Ordering::Relaxed) as u32,
+        );
+        return;
+    }
+    let mut antes = DWMSBT_NONE;
+    // SAFETY: escribe un numero de 4 bytes.
+    let r = unsafe {
+        let a = (&mut antes as *mut i32).cast();
+        DwmGetWindowAttribute(h as HWND, DWMWA_SYSTEMBACKDROP_TYPE as u32, a, 4)
+    };
+    if r == 0 && antes != DWMSBT_NONE {
+        FONDO.store(antes, Ordering::Relaxed);
+    }
+    poner(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE as u32);
+    poner(DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
+    poner(DWMWA_NCRENDERING_POLICY, DWMNCRP_DISABLED as u32);
+}
+
 /// Espera a Edge: va en un hilo aparte.
 fn recortar(h: isize, c: Option<Caja>, escala: f32) {
     // SAFETY: con una ventana ajena; si ya no existe, falla. Windows se queda con la region.
     unsafe {
         if IsHungAppWindow(h as HWND) != 0 {
             return;
+        }
+        if c.is_some() {
+            con_marco(h, false);
         }
         let region = match c {
             Some(c) => {
@@ -143,6 +183,8 @@ fn esta(h: isize, c: Option<Caja>) -> bool {
     };
     match (tiene, c) {
         (None, None) => true,
+        // Sin el marco de Windows, Edge a veces se pone el suyo, del tamano de la ventana
+        (Some(a), None) => caja(h).is_none_or(|r| a == (0, 0, r.2 - r.0, r.3 - r.1)),
         (Some(a), Some(b)) => [a.0 - b.0, a.1 - b.1, a.2 - b.2, a.3 - b.3]
             .iter()
             .all(|d| d.abs() <= 1),
@@ -201,7 +243,10 @@ impl Puntitos {
         let queda = ajustes::agenda().sin_bordes;
         if h == 0 || !ventanas::existe(h) || !queda {
             if h != 0 && !queda {
-                std::thread::spawn(move || recortar(h, None, 1.0));
+                std::thread::spawn(move || {
+                    recortar(h, None, 1.0);
+                    con_marco(h, true);
+                });
             }
             LA.store(0, Ordering::Relaxed);
             self.mano.set(None);
