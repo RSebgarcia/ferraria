@@ -462,6 +462,21 @@ impl Correo {
         Ok(t)
     }
 
+    /// Solo los sin leer de la bandeja de entrada, desde esa pagina (CAE-176).
+    pub fn no_leidos(
+        &self,
+        correo: &str,
+        principal: bool,
+        pagina: Option<&str>,
+    ) -> Result<Tanda, Fallo> {
+        let q = if principal { PRINCIPAL } else { "" };
+        self.tanda(
+            correo,
+            &format!("labelIds=INBOX&labelIds=UNREAD{q}"),
+            pagina,
+        )
+    }
+
     /// Cuantos hay sin leer, las claves de los primeros 500 y si son todas.
     fn contar(&self, correo: &str, principal: bool) -> Result<(i32, Vec<String>, bool), Fallo> {
         let q = if principal { PRINCIPAL } else { "" };

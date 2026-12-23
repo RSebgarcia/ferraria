@@ -187,6 +187,9 @@ msgstr "Después de apretar Enviar"
 msgid "Agenda"
 msgstr "Agenda"
 
+msgid "All"
+msgstr "Todos"
+
 msgid "All caught up"
 msgstr "Estás al día"
 
@@ -2032,6 +2035,9 @@ msgstr "No suena nada"
 msgid "Nothing to show. Choose the widgets in the settings, Panels"
 msgstr "No hay nada para mostrar. Elegí los widgets en los ajustes, Paneles"
 
+msgid "Nothing unread"
+msgstr "Nada sin leer"
+
 msgid "Nothing yet. Write the first one."
 msgstr "Todavía no hay nada. Escribí la primera."
 
@@ -3345,6 +3351,9 @@ msgstr "Sacarla de arriba del lanzador"
 
 msgid "Unread"
 msgstr "No leído"
+
+msgid "Unread only"
+msgstr "No leídos"
 
 msgid "Until you click somewhere else. Off, it leaves with the mouse"
 msgstr "Hasta que hagas clic en otro lado. Apagado, se va con el mouse"
