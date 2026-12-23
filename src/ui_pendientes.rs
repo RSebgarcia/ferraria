@@ -1,11 +1,13 @@
 //! La tarjeta de pendientes de las utilidades y los avisos de los que tienen hora (CAE-102).
 
-use crate::agenda::{self, Agenda, Tarea};
+use crate::agenda::{self, Agenda, Proyecto, Tarea};
 use crate::idioma::{frase, tr};
 use crate::pendientes::{self, Lista, Pendiente};
 use crate::ui_avisos::{self, avisar, Tipo};
-use crate::{ajustes, config, ui_agenda, ui_utilidades, PanelUtilidades, PendienteFila};
+use crate::{ajustes, config, ui_agenda, ui_agenda_completa, ui_inicio, ui_utilidades};
+use crate::{PanelUtilidades, PendienteFila};
 use slint::{ComponentHandle, ModelRc, VecModel};
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
@@ -121,14 +123,92 @@ fn de_la_agenda(a: &Agenda, hoy: &str, ahora: i64) -> Vec<Fila> {
     a.de_hoy(hoy).into_iter().chain(hechas).map(fila).collect()
 }
 
+/// Con que empieza el id de uno de aca cuando se lo muestra en la agenda.
+const DE_ACA: &str = "pendiente:";
+
+/// Si las dos listas se ven juntas (CAE-166). Es una opcion, apagada de fabrica.
+fn juntas() -> bool {
+    let o = ajustes::agenda();
+    o.prendida && o.en_pendientes && ui_agenda::hay_archivo()
+}
+
+/// La agenda con los pendientes sin hacer sumados, para dibujarla: no se guardan ahi. El que no tiene hora va en hoy,
+/// que es donde se ve en su lista.
+pub fn con_pendientes<'a>(a: Cow<'a, Agenda>, hoy: &str) -> Cow<'a, Agenda> {
+    match ELLOS.with_borrow(|p| p.clone()) {
+        Some(p) if juntas() => sumados(a, p.lista.borrow().ver(), hoy),
+        _ => a,
+    }
+}
+
+fn sumados<'a>(a: Cow<'a, Agenda>, v: Vec<Pendiente>, hoy: &str) -> Cow<'a, Agenda> {
+    let v: Vec<_> = v.into_iter().filter(|p| !p.hecho).collect();
+    if v.is_empty() {
+        return a;
+    }
+    let mut a = a.into_owned();
+    a.proyectos.push(Proyecto {
+        id: DE_ACA.into(),
+        nombre: tr("To-do").into(),
+        color: "#9aa5b1".into(),
+        pos: f64::MAX,
+        ..Default::default()
+    });
+    a.tareas.extend(v.into_iter().map(|p| {
+        let min = p.hora.map(|h| h.rem_euclid(1440));
+        Tarea {
+            id: format!("{DE_ACA}{}", p.id),
+            titulo: p.texto,
+            proyecto: DE_ACA.into(),
+            fecha: Some(match p.hora {
+                Some(h) => agenda::fecha(h.div_euclid(1440)),
+                None => hoy.into(),
+            }),
+            hora: min.map(|m| format!("{:02}:{:02}", m / 60, m % 60)),
+            ..Default::default()
+        }
+    }));
+    Cow::Owned(a)
+}
+
+/// Lo que se puede hacer desde la agenda con uno de aca.
+#[derive(Clone, Copy)]
+pub enum Que {
+    Tildar,
+    Borrar,
+    Abrir,
+}
+
+/// Si es uno de aca lo hace; si es de la agenda, false.
+pub fn hacer(id: &str, que: Que) -> bool {
+    let Some(id) = id.strip_prefix(DE_ACA) else {
+        return false;
+    };
+    let (Ok(id), Some(p)) = (id.parse(), ELLOS.with_borrow(|p| p.clone())) else {
+        return true;
+    };
+    let bien = match que {
+        Que::Tildar => p.lista.borrow_mut().tildar(id),
+        Que::Borrar => p.lista.borrow_mut().borrar(id),
+        // Se cambia en su lista
+        Que::Abrir => {
+            if !ui_utilidades::abierto() {
+                ui_utilidades::alternar(None);
+            }
+            return true;
+        }
+    };
+    p.cambio(bien);
+    true
+}
+
 /// Todo lo que hay que mostrar, en orden: lo que tiene hora, lo demas, y al final lo hecho.
 fn todas(lista: &Lista) -> Vec<Fila> {
     let ahora = ahora();
     let mut v: Vec<Fila> = (lista.ver().into_iter())
         .map(|p| propia(p, ahora))
         .collect();
-    let o = ajustes::agenda();
-    if o.prendida && o.en_pendientes && ui_agenda::hay_archivo() {
+    if juntas() {
         v.extend(de_la_agenda(&ui_agenda::leer(), &ui_agenda::hoy(), ahora));
         v.sort_by_key(|f| (f.hecho, f.momento.is_none(), f.momento));
     }
@@ -143,6 +223,9 @@ impl Pendientes {
             avisar("\u{e6b1}", "To-do", que, Tipo::Alerta);
         }
         self.pintar();
+        if juntas() {
+            repintar_agenda();
+        }
         if !self.lista.borrow().esperando() {
             return self.reloj.stop();
         }
@@ -258,6 +341,18 @@ thread_local! {
     static ELLOS: RefCell<Option<Rc<Pendientes>>> = const { RefCell::new(None) };
 }
 
+fn repintar_agenda() {
+    ui_agenda::repintar();
+    ui_agenda_completa::repintar();
+    ui_inicio::repasar();
+}
+
+/// Se prendio o se apago que se vean juntas.
+pub fn cambio_de_juntas() {
+    repasar();
+    repintar_agenda();
+}
+
 /// Al abrir el panel: "Today" pudo pasar a "Yesterday".
 pub fn repasar() {
     if let Some(p) = ELLOS.with_borrow(|p| p.clone()) {
@@ -274,10 +369,13 @@ pub fn proximo() -> Option<(String, String)> {
 }
 
 pub fn armar(panel: &PanelUtilidades) {
-    let ruta = config::carpeta().join("ferraria-pendientes.json");
+    armar_en(panel, &config::carpeta().join("ferraria-pendientes.json"));
+}
+
+fn armar_en(panel: &PanelUtilidades, ruta: &std::path::Path) {
     let yo = Rc::new(Pendientes {
         panel: panel.as_weak(),
-        lista: RefCell::new(Lista::abrir(&ruta)),
+        lista: RefCell::new(Lista::abrir(ruta)),
         elegida: Cell::new(None),
         texto: RefCell::default(),
         de_agenda: RefCell::default(),
@@ -315,6 +413,23 @@ pub fn armar(panel: &PanelUtilidades) {
     });
     yo.cambio(true);
     ELLOS.set(Some(yo));
+}
+
+/// Unos inventados, con las dos listas juntas, para dibujarlas.
+#[cfg(test)]
+pub fn de_prueba() -> PanelUtilidades {
+    let panel = PanelUtilidades::new().unwrap();
+    let ruta = std::env::temp_dir().join(format!("ferraria-pend-{}.json", std::process::id()));
+    let _ = std::fs::remove_file(&ruta);
+    armar_en(&panel, &ruta);
+    ajustes::agenda_de_prueba(|a| (a.prendida, a.en_pendientes) = (true, true));
+    ELLOS.with_borrow(|p| {
+        let mut l = p.as_ref().unwrap().lista.borrow_mut();
+        l.anotar("comprar pilas", None);
+        l.anotar("llamar al banco", Some(pendientes::manana(ahora())));
+    });
+    let _ = std::fs::remove_file(&ruta);
+    panel
 }
 
 #[cfg(test)]
@@ -364,6 +479,47 @@ mod tests {
         assert_eq!((v.len(), v[3].texto.as_str()), (4, "a las seis"));
         assert!(v[3].hecho && !v[3].vencido);
         assert_eq!(de_la_agenda(&a, "2026-12-16", ahora + 1440).len(), 4);
+    }
+
+    #[test]
+    fn se_suman_a_la_agenda() {
+        let hoy = "2026-12-15";
+        let p = |id, texto: &str, hecho, hora| Pendiente {
+            id,
+            texto: texto.into(),
+            hecho,
+            hora,
+            avisado: false,
+        };
+        let a = Agenda::default();
+        let hora = |d, h| Some(pendientes::momento(2026, 12, d, h, 5));
+        let v = vec![
+            p(1, "sin hora", false, None),
+            p(2, "ya hecho", true, None),
+            p(3, "a las seis", false, hora(15, 18)),
+            p(4, "de ayer", false, hora(14, 9)),
+            p(5, "del jueves", false, hora(17, 9)),
+        ];
+        let con = sumados(Cow::Borrowed(&a), v, hoy);
+        let textos = |v: Vec<&Tarea>| v.iter().map(|t| t.titulo.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            textos(con.de_hoy(hoy)),
+            ["a las seis", "sin hora", "de ayer"]
+        );
+        assert_eq!(textos(con.proximos(hoy, 7)), ["del jueves"]);
+        let t = con.de_hoy(hoy)[0];
+        assert_eq!(
+            (t.id.as_str(), t.hora.as_deref()),
+            ("pendiente:3", Some("18:05"))
+        );
+        assert_eq!(con.nombre_de(&t.proyecto), Some("To-do"));
+        // La de verdad queda como estaba, y sin pendientes no se copia nada
+        assert!(a.tareas.is_empty() && a.proyectos.is_empty());
+        assert!(matches!(
+            sumados(Cow::Borrowed(&a), vec![], hoy),
+            Cow::Borrowed(_)
+        ));
+        assert!(!hacer("google:x", Que::Tildar) && hacer("pendiente:3", Que::Tildar));
     }
 
     /// `FERRARIA_VOLCAR=carpeta cargo test dibuja_los_pendientes -- --ignored`

@@ -12,6 +12,7 @@ use crate::config::{Config, Medidas};
 use crate::idioma::{frase, mayuscula, tr, DIAS, MESES};
 use crate::monitores::{self, Monitor};
 use crate::ui_avisos::{avisar, Tipo};
+use crate::ui_pendientes::{self, Que};
 use crate::{ajustes, calendario, dicho, lugares};
 use crate::{ChipAgenda, FilaAgenda, PanelAgenda};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -203,6 +204,11 @@ pub fn repintar() {
     if let Some(a) = LA_AGENDA.with_borrow(|a| a.clone()) {
         a.pintar();
     }
+}
+
+/// La agenda con lo que se ve en ella y vive en otro lado: Google Calendar y los pendientes de Ferraria.
+pub fn con_todo<'a>(a: &'a Agenda, desde: &str) -> std::borrow::Cow<'a, Agenda> {
+    ui_pendientes::con_pendientes(calendario::con_eventos(a, desde), &hoy())
 }
 
 /// La abre en el monitor del mouse, o la cierra si estaba abierta.
@@ -458,7 +464,7 @@ impl Panel {
             p.set_proyecto_elegido("".into());
         }
         p.set_proyectos(ModelRc::new(VecModel::from(chips)));
-        let a = calendario::con_eventos(&a, &hoy);
+        let a = con_todo(&a, &hoy);
         p.set_filas(ModelRc::new(VecModel::from(filas(
             &a,
             &hoy,
@@ -495,7 +501,7 @@ impl Panel {
     }
 
     fn editar(&self, id: &str) {
-        if calendario::abrir(id) {
+        if calendario::abrir(id) || ui_pendientes::hacer(id, Que::Abrir) {
             return;
         }
         let a = self.agenda.borrow();
@@ -682,11 +688,15 @@ pub fn armar(
     p.on_anotar(move |t| yo.anotar(&t));
     let yo = a.clone();
     p.on_tildar(move |id| {
-        yo.cambiar(|a, hoy| a.tildar(&id, true, hoy));
+        if !ui_pendientes::hacer(&id, Que::Tildar) {
+            yo.cambiar(|a, hoy| a.tildar(&id, true, hoy));
+        }
     });
     let yo = a.clone();
     p.on_borrar(move |id| {
-        yo.cambiar(|a, _| a.borrar_tarea(&id));
+        if !ui_pendientes::hacer(&id, Que::Borrar) {
+            yo.cambiar(|a, _| a.borrar_tarea(&id));
+        }
     });
     let yo = a.clone();
     p.on_editar(move |id| yo.editar(&id));

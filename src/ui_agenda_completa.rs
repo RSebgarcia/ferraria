@@ -8,9 +8,11 @@ use crate::agenda::{self, Agenda, CambiosProyecto, Estado, Nueva, Tarea, COLORES
 use crate::config::{Config, Medidas};
 use crate::idioma::{corto, frase, mayuscula, tr, DIAS, MESES};
 use crate::monitores::{self, Monitor};
-use crate::ui_agenda::{self, arriba, cambios_de, color, fila, hoy, para_escribir, REPETIR};
+use crate::ui_agenda::{self, arriba, cambios_de, color, con_todo, fila, hoy};
+use crate::ui_agenda::{para_escribir, REPETIR};
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_inicio::{mes_y_anio, otro_mes, primero_del_mes};
+use crate::ui_pendientes::{self, Que};
 use crate::{calendario, jira, sistema, ui_reloj};
 use crate::{ChipAgenda, CosaDia, DiaAgenda, FilaAgenda, PanelAgendaCompleta, ProyectoAgenda};
 use crate::{ProyectoJira, SitioJira};
@@ -392,7 +394,7 @@ impl Completa {
         }
         p.set_chips(ModelRc::new(VecModel::from(chips)));
         p.set_viene(ModelRc::new(VecModel::from(lo_que_viene(
-            &calendario::con_eventos(&a, &hoy),
+            &con_todo(&a, &hoy),
             &hoy,
         ))));
         let abiertos = self.abiertos.borrow();
@@ -407,7 +409,7 @@ impl Completa {
         let aparte: Vec<_> = aparte.iter().map(|x| tarjeta(&a, x, &hoy, false)).collect();
         p.set_aparte(ModelRc::new(VecModel::from(aparte)));
         // El calendario
-        let con = calendario::con_eventos(&a, "");
+        let con = con_todo(&a, "");
         let mes = self.mes.borrow().clone();
         p.set_mes(mes_y_anio(&mes).into());
         p.set_dias(ModelRc::new(VecModel::from(mes_grande(&con, &mes, &hoy))));
@@ -485,7 +487,7 @@ impl Completa {
     }
 
     fn editar(&self, id: &str) {
-        if calendario::abrir(id) {
+        if calendario::abrir(id) || ui_pendientes::hacer(id, Que::Abrir) {
             return;
         }
         let a = self.agenda.borrow();
@@ -764,6 +766,9 @@ pub fn armar(
     p.on_anotar(move |t| yo.anotar(&t));
     let yo = c.clone();
     p.on_tildar(move |id| {
+        if ui_pendientes::hacer(&id, Que::Tildar) {
+            return;
+        }
         let r = yo.cambiar(|a, hoy| a.tildar(&id, true, hoy));
         yo.avisar_si(r);
     });
@@ -774,6 +779,9 @@ pub fn armar(
     });
     let yo = c.clone();
     p.on_borrar(move |id| {
+        if ui_pendientes::hacer(&id, Que::Borrar) {
+            return;
+        }
         let r = yo.cambiar(|a, _| a.borrar_tarea(&id));
         yo.avisar_si(r);
     });
@@ -889,6 +897,7 @@ mod tests {
     fn dibuja_la_agenda_completa() {
         crate::pruebas::motor_de_dibujo();
         calendario::de_prueba(&hoy());
+        let _utiles = ui_pendientes::de_prueba();
         let ruta = agenda::carpeta_personal()
             .map(|c| agenda::ruta(&c))
             .filter(|r| r.is_file())
