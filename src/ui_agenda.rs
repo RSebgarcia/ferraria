@@ -52,6 +52,19 @@ pub fn hay_archivo() -> bool {
     ruta().is_some_and(|r| r.is_file())
 }
 
+/// Le deja dicho al conector donde esta (CAE-165).
+pub fn anotar_donde() {
+    if let (true, Some(c), Ok(exe)) = (
+        hay_archivo(),
+        agenda::carpeta_personal(),
+        std::env::current_exe(),
+    ) {
+        if let Some(del_programa) = exe.parent() {
+            agenda::anotar_carpeta(del_programa, &c);
+        }
+    }
+}
+
 /// La crea, o prende la que habia, y reinicia Ferraria, que vuelve con la agenda abierta.
 pub fn crear() {
     let hecho = (|| {

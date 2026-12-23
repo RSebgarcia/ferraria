@@ -3,6 +3,7 @@
 //! las pone en su lugar al abrirlas y despues se pueden mover. Lo unico que se acomoda solo es la ventanita de "Imagen
 //! con imagen" de Edge, que ocupa ese lugar mientras la grande se minimiza.
 
+use crate::idioma::frase;
 use crate::monitores::Monitor;
 use crate::ui_avisos::{avisar, Tipo};
 use crate::{apps, sistema, ventanas};
@@ -197,7 +198,7 @@ pub fn tocar(s: Sitio, l: Lugar) {
         if a_la_vista(&abiertas(), l) == Some(s) {
             cerrar(s);
         } else if !abrir(s, l) {
-            let que = format!("No se pudo abrir {}", s.nombre());
+            let que = frase("{} could not be opened", &[&s.nombre()]);
             avisar("\u{e000}", "Agenda", &que, Tipo::Alerta);
         }
         OCUPADO.store(false, Ordering::Relaxed);

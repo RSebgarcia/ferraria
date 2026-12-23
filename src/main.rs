@@ -148,6 +148,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     let (mut cfg, aviso) = config::cargar();
     ajustes::arrancar(&mut cfg);
     ajustes::la_agenda_de_antes(ui_agenda::hay_archivo());
+    ui_agenda::anotar_donde();
     idioma::arrancar(ajustes::idioma());
     // La barra y el marco van a un tamano y lo que se despliega, a otro (CAE-92)
     let (interfaz, popups) = tamano::grupos(&monitores::lista(), cfg.medidas, cfg.tamano);

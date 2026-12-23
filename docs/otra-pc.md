@@ -193,10 +193,13 @@ Inicio del segundo monitor y la agenda entera.
   las 20, si quedó algo de hoy, otro ofrece pasarlo a mañana. Lo ya atendido queda en `ferraria-agenda-avisos.json`.
 - **En el Inicio** también están el ojo, que muestra u oculta los iconos del escritorio, y los botones de YouTube (en una
   ventana de Edge) y Spotify.
-- **Jira.** Aparece solo si al lado de la agenda está `ferraria-agenda-jira.json`, con `sitio` ("algo.atlassian.net"), `jql`
-  (qué historias traer) y `proyecto` (el id del proyecto de la agenda donde van las nuevas). La clave de Atlassian la pega
-  ella en la agenda, nunca el agente, y queda cifrada en `ferraria-agenda-jira.dat`. Trae cada media hora y en Jira no
-  cambia nada. Ninguno de los dos archivos va al repo.
+- **Jira (CAE-164).** Se conecta desde la agenda entera, en la sección Jira: la dirección, el mail y el token, y después se
+  eligen los proyectos. Cada uno va a un proyecto de la agenda con su nombre. Puede haber varios sitios. Queda en
+  `ferraria-agenda-jira.json`, al lado de la agenda; el que se escribió a mano antes (con `sitio`, `jql` y `proyecto`)
+  sigue andando igual. El token lo pega la persona, nunca el agente, y queda cifrado en `ferraria-agenda-jira.dat`. Trae
+  cada media hora y en Jira no cambia nada. Ninguno de los dos archivos va al repo.
+- **Dónde está la agenda, para el conector (CAE-165).** Ferraria lo deja anotado en `ferraria-agenda.ruta`, al lado del
+  programa, y el conector lo mira primero: la app de Claude puede ver otra carpeta Documentos.
 - **Solo en esta PC:** Ferraria arma todo esto y toma Win+Alt+H solo si existe ese archivo. En la PC
   de Rodrigo no hay archivo, así que no aparece nada.
 - **Pasar la Mesa de nuevo:** Claude exporta las colecciones de la Mesa (projects, tasks, notes, training) y

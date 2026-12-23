@@ -2,9 +2,10 @@
 //! "hecha" cuando cambian alla. Solo lee: en Jira no cambia nada, y los titulos de la agenda no se tocan (se pueden
 //! reescribir a mano).
 //!
-//! - Que historias, en ferraria-agenda-jira.json, al lado de la agenda. Sin ese archivo, Jira no aparece.
-//! - La clave (un token de Atlassian) la escribe la persona en la agenda y queda en ferraria-agenda-jira.dat, cifrada
-//!   con la cuenta de Windows. Nunca va a un registro ni a un aviso.
+//! - Que sitios y que proyectos, en ferraria-agenda-jira.json, al lado de la agenda. Se eligen en la agenda (CAE-164);
+//!   el archivo escrito a mano de antes, con un solo sitio y su busqueda, sigue valiendo.
+//! - Las claves (un token de Atlassian por sitio) las escribe la persona en la agenda y quedan en
+//!   ferraria-agenda-jira.dat, cifradas con la cuenta de Windows. Nunca van a un registro ni a un aviso.
 
 use crate::agenda::{self, Agenda, Tarea};
 use crate::idioma::{frase, tr};
@@ -20,21 +21,94 @@ pub const PAGINA: &str = "https://id.atlassian.com/manage-profile/security/api-t
 /// Cuantas paginas de 100 historias se piden, como mucho.
 const PAGINAS: usize = 10;
 
-/// Que se trae y a donde va.
-#[derive(Clone, Debug, Deserialize)]
+/// Cuantos dias para atras se mira lo que cambio.
+const DIAS: u32 = 30;
+
+/// Un sitio de Jira: que se trae y a donde va.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 struct Pedido {
     /// "algo.atlassian.net"
     sitio: String,
+    /// La busqueda escrita a mano; si esta, manda sobre los proyectos
+    #[serde(skip_serializing_if = "String::is_empty")]
     jql: String,
-    /// El id del proyecto de la agenda donde van las nuevas
-    #[serde(default)]
+    /// El id del proyecto de la agenda donde van las nuevas, con la busqueda a mano
+    #[serde(skip_serializing_if = "String::is_empty")]
+    proyecto: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    proyectos: Vec<DeJira>,
+    /// Solo las asignadas a la persona
+    solo_mias: bool,
+}
+
+/// Un proyecto de Jira, y el de la agenda donde van sus historias.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct DeJira {
+    clave: String,
+    nombre: String,
     proyecto: String,
 }
 
-#[derive(Serialize, Deserialize)]
+impl Pedido {
+    fn sirve(&self) -> bool {
+        sitio_valido(&self.sitio) && !(self.jql.is_empty() && self.proyectos.is_empty())
+    }
+
+    fn a_mano(&self) -> bool {
+        !self.jql.is_empty()
+    }
+
+    /// Lo terminado tambien se pide: asi se marca hecho aca.
+    fn busqueda(&self) -> String {
+        if self.a_mano() {
+            return self.jql.clone();
+        }
+        let claves: Vec<String> = (self.proyectos.iter())
+            .map(|p| format!("\"{}\"", p.clave))
+            .collect();
+        let mias = if self.solo_mias {
+            " AND assignee = currentUser()"
+        } else {
+            ""
+        };
+        let claves = claves.join(", ");
+        format!("project in ({claves}) AND updated >= -{DIAS}d{mias} ORDER BY updated DESC")
+    }
+
+    /// El proyecto de la agenda donde va esa historia.
+    fn donde(&self, clave: &str) -> &str {
+        let de = clave.rsplit_once('-').map_or("", |c| c.0);
+        let suyo = self.proyectos.iter().find(|p| p.clave == de);
+        suyo.map_or(&self.proyecto, |p| &p.proyecto)
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Cuenta {
+    /// Vacio en la de antes, que era una sola
+    sitio: String,
     correo: String,
     clave: String,
+}
+
+/// Los dos archivos guardaban uno solo; ahora, los que haya.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Guardado<T> {
+    Varios(Vec<T>),
+    Uno(T),
+}
+
+impl<T> Guardado<T> {
+    fn todos(self) -> Vec<T> {
+        match self {
+            Guardado::Varios(v) => v,
+            Guardado::Uno(x) => vec![x],
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,6 +118,8 @@ enum Fallo {
     Clave,
     /// No entiende la busqueda de ferraria-agenda-jira.json
     Busqueda,
+    /// En esa direccion no hay un Jira
+    Sitio,
     Otro(u32),
 }
 
@@ -56,6 +132,7 @@ impl Fallo {
                     .into()
             }
             Fallo::Busqueda => tr("Jira didn't get which stories to bring.").into(),
+            Fallo::Sitio => tr("There is no Jira at that address.").into(),
             Fallo::Otro(c) => frase("Jira answered with an error ({}).", &[&c]),
         }
     }
@@ -72,15 +149,42 @@ struct Historia {
 /// Lo que muestra la agenda.
 #[derive(Clone, Default)]
 pub struct Estado {
-    /// Hay algo para traer en esta PC
-    pub disponible: bool,
-    pub conectada: bool,
     pub ocupada: bool,
     pub mensaje: String,
     pub error: bool,
 }
 
+/// Un sitio, como se muestra.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Conexion {
+    pub sitio: String,
+    /// "Ferraria, Tilko"
+    pub detalle: String,
+    /// Tiene su clave en esta PC
+    pub conectada: bool,
+    /// Con la busqueda escrita a mano: no se eligen proyectos
+    pub a_mano: bool,
+}
+
+/// Un proyecto de Jira para elegir.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Elegible {
+    pub clave: String,
+    pub nombre: String,
+    pub elegido: bool,
+}
+
+/// Lo que se puede elegir en un sitio.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Opciones {
+    pub sitio: String,
+    pub proyectos: Vec<Elegible>,
+    pub solo_mias: bool,
+}
+
 static ESTADO: Mutex<Option<Estado>> = Mutex::new(None);
+/// La que se acaba de escribir y anda: se guarda recien al elegir los proyectos.
+static POR_GUARDAR: Mutex<Option<Cuenta>> = Mutex::new(None);
 
 fn cerrojo() -> MutexGuard<'static, Option<Estado>> {
     ESTADO.lock().unwrap_or_else(PoisonError::into_inner)
@@ -96,33 +200,117 @@ fn sitio_valido(s: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
 }
 
-fn pedido() -> Option<Pedido> {
-    let b = std::fs::read(archivo("json")?).ok()?;
-    // El Bloc de notas puede dejarle una marca adelante
-    let b = b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&b);
-    let p: Pedido = serde_json::from_slice(b).ok()?;
-    (sitio_valido(&p.sitio) && !p.jql.is_empty()).then_some(p)
+/// "https://Algo.atlassian.net/jira/..." y "algo" son "algo.atlassian.net". None si no es de Atlassian.
+pub fn sitio_de(escrito: &str) -> Option<String> {
+    let t = escrito.trim().to_lowercase();
+    let t = t.strip_prefix("https://").unwrap_or(&t);
+    let t = t.split('/').next().unwrap_or_default();
+    let t = if t.contains('.') {
+        t.to_string()
+    } else {
+        format!("{t}.atlassian.net")
+    };
+    sitio_valido(&t).then_some(t)
 }
 
-fn cuenta() -> Option<Cuenta> {
-    serde_json::from_slice(&destapar(&std::fs::read(archivo("dat")?).ok()?)?).ok()
+fn leer_pedidos(b: &[u8]) -> Option<Vec<Pedido>> {
+    // El Bloc de notas puede dejarle una marca adelante
+    let b = b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(b);
+    Some(serde_json::from_slice::<Guardado<Pedido>>(b).ok()?.todos())
+}
+
+fn pedidos() -> Vec<Pedido> {
+    let b = archivo("json").and_then(|r| std::fs::read(r).ok());
+    let mut v = b.and_then(|b| leer_pedidos(&b)).unwrap_or_default();
+    v.retain(Pedido::sirve);
+    v
+}
+
+/// Cambia lo guardado. Un archivo que no se entiende no se pisa.
+fn cambiar_pedidos(f: impl FnOnce(&mut Vec<Pedido>)) -> Result<(), String> {
+    let mal = || tr("The Jira settings could not be saved.").to_string();
+    let ruta = archivo("json").ok_or_else(mal)?;
+    let mut v = match std::fs::read(&ruta) {
+        Ok(b) => leer_pedidos(&b).ok_or_else(mal)?,
+        Err(_) => Vec::new(),
+    };
+    f(&mut v);
+    if v.is_empty() {
+        return match std::fs::remove_file(&ruta) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(mal()),
+            _ => Ok(()),
+        };
+    }
+    let nuevo = ruta.with_extension("json.nuevo");
+    let b = serde_json::to_vec_pretty(&v).map_err(|_| mal())?;
+    std::fs::write(&nuevo, b)
+        .and_then(|_| std::fs::rename(&nuevo, &ruta))
+        .map_err(|_| mal())
+}
+
+fn cuentas() -> Vec<Cuenta> {
+    let leer = || {
+        let b = destapar(&std::fs::read(archivo("dat")?).ok()?)?;
+        Some(serde_json::from_slice::<Guardado<Cuenta>>(&b).ok()?.todos())
+    };
+    leer().unwrap_or_default()
+}
+
+/// La de ese sitio. La de antes no decia de cual era: es del que estaba escrito a mano.
+fn cuenta_de<'a>(v: &'a [Cuenta], p: &Pedido) -> Option<&'a Cuenta> {
+    (v.iter().find(|c| c.sitio == p.sitio))
+        .or_else(|| v.iter().find(|c| c.sitio.is_empty() && p.a_mano()))
+}
+
+fn guardar_cuentas(v: &[Cuenta]) -> bool {
+    let Some(ruta) = archivo("dat") else {
+        return false;
+    };
+    if v.is_empty() {
+        return match std::fs::remove_file(ruta) {
+            Ok(()) => true,
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        };
+    }
+    let tapada = serde_json::to_vec(v).ok().and_then(|t| tapar(&t));
+    tapada.is_some_and(|b| std::fs::write(ruta, b).is_ok())
+}
+
+/// Suma o cambia la de un sitio.
+fn guardar_cuenta(c: &Cuenta) -> bool {
+    let mut v = cuentas();
+    let a_mano = pedidos().iter().any(|p| p.a_mano() && p.sitio == c.sitio);
+    v.retain(|x| x.sitio != c.sitio && !(a_mano && x.sitio.is_empty()));
+    v.push(c.clone());
+    guardar_cuentas(&v)
+}
+
+/// Los sitios que hay, tengan o no su clave en esta PC.
+pub fn conexiones() -> Vec<Conexion> {
+    let v = cuentas();
+    (pedidos().iter())
+        .map(|p| {
+            let nombres: Vec<&str> = p.proyectos.iter().map(|x| x.nombre.as_str()).collect();
+            Conexion {
+                sitio: p.sitio.clone(),
+                detalle: match (p.a_mano(), p.solo_mias) {
+                    (true, _) => tr("With your own search").into(),
+                    (_, true) => frase("{}, only yours", &[&nombres.join(", ")]),
+                    _ => nombres.join(", "),
+                },
+                conectada: cuenta_de(&v, p).is_some(),
+                a_mano: p.a_mano(),
+            }
+        })
+        .collect()
 }
 
 pub fn estado() -> Estado {
-    cerrojo()
-        .get_or_insert_with(|| Estado {
-            disponible: pedido().is_some(),
-            conectada: cuenta().is_some(),
-            ..Estado::default()
-        })
-        .clone()
+    cerrojo().get_or_insert_with(Estado::default).clone()
 }
 
 fn anotar_estado(f: impl FnOnce(&mut Estado)) {
-    estado();
-    if let Some(e) = cerrojo().as_mut() {
-        f(e);
-    }
+    f(cerrojo().get_or_insert_with(Estado::default));
 }
 
 fn base64(b: &[u8]) -> String {
@@ -161,42 +349,91 @@ fn entender(v: &Value) -> (Vec<Historia>, Option<String>) {
     (historias, v["nextPageToken"].as_str().map(Into::into))
 }
 
-fn traer(p: &Pedido, c: &Cuenta) -> Result<Vec<Historia>, Fallo> {
-    let ancho: Vec<u16> = p.sitio.encode_utf16().chain([0]).collect();
-    let s = Servidor::nuevo(ancho.as_ptr()).ok_or(Fallo::SinRed)?;
-    let quien = base64(format!("{}:{}", c.correo, c.clave).as_bytes());
-    let encabezados = format!("Authorization: Basic {quien}\r\nAccept: application/json\r\n");
-    let pedir = |ruta: &str| -> Result<Value, Fallo> {
-        let r = s
-            .pedir(ruta, &encabezados, None, 8 * 1024 * 1024)
+/// Un sitio, con la cuenta que le pregunta.
+struct Sitio {
+    servidor: Servidor,
+    encabezados: String,
+}
+
+impl Sitio {
+    fn nuevo(sitio: &str, c: &Cuenta) -> Result<Sitio, Fallo> {
+        let ancho: Vec<u16> = sitio.encode_utf16().chain([0]).collect();
+        let quien = base64(format!("{}:{}", c.correo, c.clave).as_bytes());
+        let s = Sitio {
+            servidor: Servidor::nuevo(ancho.as_ptr()).ok_or(Fallo::SinRed)?,
+            encabezados: format!("Authorization: Basic {quien}\r\nAccept: application/json\r\n"),
+        };
+        // Con una clave mala, lo demas contesta bien pero sin nada: primero, quien es
+        s.pedir("/rest/api/3/myself")?;
+        Ok(s)
+    }
+
+    fn pedir(&self, ruta: &str) -> Result<Value, Fallo> {
+        let tope = 8 * 1024 * 1024;
+        let r = (self.servidor)
+            .pedir(ruta, &self.encabezados, None, tope)
             .ok_or(Fallo::SinRed)?;
         match r.0 {
             200 => serde_json::from_slice(&r.1).map_err(|_| Fallo::Otro(200)),
             400 => Err(Fallo::Busqueda),
             401 | 403 => Err(Fallo::Clave),
+            404 => Err(Fallo::Sitio),
             n => Err(Fallo::Otro(n)),
         }
-    };
-    // Con una clave mala, la busqueda contesta bien pero sin nada: primero, quien es
-    pedir("/rest/api/3/myself")?;
-    let mut todas = Vec::new();
-    let mut sigue = None::<String>;
-    for _ in 0..PAGINAS {
-        let mut ruta = format!(
-            "/rest/api/3/search/jql?maxResults=100&fields=summary,status&jql={}",
-            escapar(&p.jql)
-        );
-        if let Some(t) = &sigue {
-            ruta += &format!("&nextPageToken={}", escapar(t));
-        }
-        let (v, otra) = entender(&pedir(&ruta)?);
-        todas.extend(v);
-        sigue = otra;
-        if sigue.is_none() {
-            break;
-        }
     }
-    Ok(todas)
+
+    /// Los proyectos que ve la persona, el que se movio ultimo primero: (clave, nombre).
+    fn proyectos(&self) -> Result<Vec<(String, String)>, Fallo> {
+        let mut todos = Vec::new();
+        for i in 0..4 {
+            let desde = i * 50;
+            let ruta = format!(
+                "/rest/api/3/project/search?maxResults=50&startAt={desde}&orderBy=-lastIssueUpdatedTime"
+            );
+            let v = self.pedir(&ruta)?;
+            todos.extend(entender_proyectos(&v));
+            if v["isLast"].as_bool() != Some(false) {
+                break;
+            }
+        }
+        Ok(todos)
+    }
+
+    fn historias(&self, jql: &str) -> Result<Vec<Historia>, Fallo> {
+        let mut todas = Vec::new();
+        let mut sigue = None::<String>;
+        for _ in 0..PAGINAS {
+            let mut ruta = format!(
+                "/rest/api/3/search/jql?maxResults=100&fields=summary,status&jql={}",
+                escapar(jql)
+            );
+            if let Some(t) = &sigue {
+                ruta += &format!("&nextPageToken={}", escapar(t));
+            }
+            let (v, otra) = entender(&self.pedir(&ruta)?);
+            todas.extend(v);
+            sigue = otra;
+            if sigue.is_none() {
+                break;
+            }
+        }
+        Ok(todas)
+    }
+}
+
+/// La clave de un proyecto va en la busqueda: solo letras, numeros y guion bajo, como las hace Jira.
+fn entender_proyectos(v: &Value) -> Vec<(String, String)> {
+    (v["values"].as_array().into_iter().flatten())
+        .filter_map(|p| {
+            let clave = p["key"].as_str()?;
+            let bien = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+            if clave.is_empty() || !clave.bytes().all(bien) {
+                return None;
+            }
+            let nombre = p["name"].as_str().unwrap_or(clave).trim();
+            Some((clave.into(), nombre.chars().take(80).collect()))
+        })
+        .collect()
 }
 
 /// Lo que cambio en Jira pasa a la agenda. Si alla no cambio, queda lo que se marco aca. Devuelve cuantas se anotaron
@@ -205,8 +442,12 @@ fn reflejar(a: &mut Agenda, v: &[Historia], p: &Pedido, hoy: &str) -> (usize, us
     let (mut cambios, mut a_la_vista) = (0, 0);
     for h in v {
         let (hecha, en_curso) = (h.categoria == "done", h.categoria == "indeterminate");
-        let esta =
-            (a.tareas.iter_mut()).find(|t| t.jira.as_ref().is_some_and(|j| j.clave == h.clave));
+        // Dos sitios pueden tener la misma clave. Las que se pasaron de la Mesa no traen la direccion
+        let sitio = format!("https://{}/", p.sitio);
+        let es = |j: &agenda::Jira| {
+            j.clave == h.clave && (j.url.is_empty() || j.url.starts_with(&sitio))
+        };
+        let esta = (a.tareas.iter_mut()).find(|t| t.jira.as_ref().is_some_and(es));
         if let Some(t) = esta {
             let j = t.jira.get_or_insert_default();
             if j.categoria == h.categoria {
@@ -226,12 +467,17 @@ fn reflejar(a: &mut Agenda, v: &[Historia], p: &Pedido, hoy: &str) -> (usize, us
             }
             a_la_vista += usize::from(antes != (t.hecha, t.en_curso));
         } else if !hecha {
-            let hay = a.proyectos.iter().any(|x| x.id == p.proyecto);
+            let proyecto = p.donde(&h.clave);
+            let hay = a.proyectos.iter().any(|x| x.id == proyecto);
+            let mut id = format!("jira-{}", h.clave);
+            if a.tareas.iter().any(|t| t.id == id) {
+                id = format!("jira-{}-{}", p.sitio, h.clave);
+            }
             a.tareas.push(Tarea {
-                id: format!("jira-{}", h.clave),
+                id,
                 titulo: h.titulo.clone(),
                 proyecto: if hay {
-                    p.proyecto.clone()
+                    proyecto.to_string()
                 } else {
                     String::new()
                 },
@@ -253,7 +499,8 @@ fn reflejar(a: &mut Agenda, v: &[Historia], p: &Pedido, hoy: &str) -> (usize, us
 
 /// Trae y anota. Devuelve en cuantas se nota.
 fn poner_al_dia(p: &Pedido, c: &Cuenta, ruta: &Path, hoy: &str) -> Result<usize, String> {
-    let v = traer(p, c).map_err(Fallo::decir)?;
+    let v = (Sitio::nuevo(&p.sitio, c).and_then(|s| s.historias(&p.busqueda())))
+        .map_err(Fallo::decir)?;
     // Primero en una copia: si no cambio nada, el archivo no se toca
     if reflejar(&mut agenda::leer(ruta)?, &v, p, hoy).0 == 0 {
         return Ok(0);
@@ -269,42 +516,180 @@ fn cuantas(n: usize) -> String {
     }
 }
 
-/// En un hilo aparte: trae lo que cambio. `nueva`, el correo y la clave recien escritos: se guardan solo si andan.
-/// Al terminar llama a `listo` con lo que hay para decir (si algo cambio) o el error.
-pub fn actualizar(
+/// Prueba la clave recien escrita y trae los proyectos para elegir. Con la busqueda a mano no hay que elegir: la guarda
+/// y listo (None). Tarda: va en un hilo aparte.
+fn probar(c: Cuenta) -> Result<Option<Opciones>, String> {
+    let s = Sitio::nuevo(&c.sitio, &c).map_err(Fallo::decir)?;
+    let antes = pedidos().into_iter().find(|p| p.sitio == c.sitio);
+    if antes.as_ref().is_some_and(Pedido::a_mano) {
+        return match guardar_cuenta(&c) {
+            true => Ok(None),
+            false => Err(tr("Jira answered, but the token could not be saved.").into()),
+        };
+    }
+    let antes = antes.unwrap_or_default();
+    let v = s.proyectos().map_err(Fallo::decir)?;
+    if v.is_empty() {
+        return Err(tr("That account doesn't see any project there.").into());
+    }
+    let mut proyectos: Vec<Elegible> = (v.into_iter())
+        .map(|(clave, nombre)| Elegible {
+            elegido: antes.proyectos.iter().any(|x| x.clave == clave),
+            clave,
+            nombre,
+        })
+        .collect();
+    // Los elegidos, primero
+    proyectos.sort_by_key(|p| !p.elegido);
+    let o = Opciones {
+        sitio: c.sitio.clone(),
+        proyectos,
+        solo_mias: antes.solo_mias,
+    };
+    *POR_GUARDAR.lock().unwrap_or_else(PoisonError::into_inner) = Some(c);
+    Ok(Some(o))
+}
+
+/// Conecta un sitio con lo que se escribio, o vuelve a elegir en uno que ya esta (`nueva` = None).
+pub fn elegir(
+    sitio: String,
     nueva: Option<(String, String)>,
-    hoy: String,
-    hora: String,
-    listo: impl FnOnce(Result<Option<String>, String>) + Send + 'static,
+    listo: impl FnOnce(Result<Option<Opciones>, String>) + Send + 'static,
 ) {
-    let e = estado();
-    if !e.disponible || e.ocupada || (nueva.is_none() && !e.conectada) {
+    if estado().ocupada {
         return;
     }
+    empezar();
+    std::thread::spawn(move || {
+        let c = match nueva {
+            Some((correo, clave)) => Some(Cuenta {
+                sitio,
+                correo,
+                clave,
+            }),
+            None => (cuentas().into_iter()).find(|c| c.sitio == sitio),
+        };
+        let r = c
+            .ok_or_else(|| tr("Couldn't read the saved token: paste it again.").to_string())
+            .and_then(probar);
+        anotar_estado(|e| {
+            e.ocupada = false;
+            e.error = r.is_err();
+            e.mensaje = r.as_ref().err().cloned().unwrap_or_default();
+        });
+        listo(r);
+    });
+}
+
+/// Guarda lo elegido en el sitio que se acaba de probar. Cada proyecto de Jira va a uno de la agenda con su nombre, que
+/// se crea si no esta.
+pub fn guardar(elegidos: &[(String, String)], solo_mias: bool, hoy: &str) -> Result<(), String> {
+    let c = (POR_GUARDAR.lock().unwrap_or_else(PoisonError::into_inner)).clone();
+    let (Some(c), Some(carpeta)) = (c, agenda::carpeta_personal()) else {
+        return Err(tr("Couldn't read the saved token: paste it again.").into());
+    };
+    let antes = pedidos().into_iter().find(|p| p.sitio == c.sitio);
+    let antes = antes.unwrap_or_default().proyectos;
+    let proyectos = agenda::cambiar(&agenda::ruta(&carpeta), |a| {
+        en_la_agenda(a, elegidos, &antes, hoy)
+    })?;
+    if !guardar_cuenta(&c) {
+        return Err(tr("Jira answered, but the token could not be saved.").into());
+    }
+    cambiar_pedidos(|v| {
+        let nuevo = Pedido {
+            sitio: c.sitio.clone(),
+            proyectos,
+            solo_mias,
+            ..Pedido::default()
+        };
+        match v.iter_mut().find(|p| p.sitio == c.sitio) {
+            Some(p) => *p = nuevo,
+            None => v.push(nuevo),
+        }
+    })?;
+    soltar();
+    Ok(())
+}
+
+/// Se cerro sin elegir: la clave escrita no queda en la memoria.
+pub fn soltar() {
+    *POR_GUARDAR.lock().unwrap_or_else(PoisonError::into_inner) = None;
+}
+
+/// En que proyecto de la agenda va cada uno. Los que ya estaban quedan donde estaban, aunque se les haya cambiado el
+/// nombre.
+fn en_la_agenda(
+    a: &mut Agenda,
+    elegidos: &[(String, String)],
+    antes: &[DeJira],
+    hoy: &str,
+) -> Result<Vec<DeJira>, String> {
+    let mut v = Vec::new();
+    for (clave, nombre) in elegidos {
+        let viejo = (antes.iter())
+            .find(|x| x.clave == *clave)
+            .filter(|x| a.proyectos.iter().any(|p| p.id == x.proyecto))
+            .map(|x| x.proyecto.clone());
+        let igual = (a.proyectos.iter())
+            .find(|p| p.nombre.to_lowercase() == nombre.to_lowercase())
+            .map(|p| p.id.clone());
+        let proyecto = match viejo.or(igual) {
+            Some(id) => id,
+            None => a.crear_proyecto(nombre, "", hoy)?,
+        };
+        v.push(DeJira {
+            clave: clave.clone(),
+            nombre: nombre.clone(),
+            proyecto,
+        });
+    }
+    Ok(v)
+}
+
+fn empezar() {
     anotar_estado(|e| {
         e.ocupada = true;
         e.error = false;
         e.mensaje = tr("Talking to Jira…").into();
     });
+}
+
+/// En un hilo aparte: trae lo que cambio en todos los sitios. Al terminar llama a `listo` con lo que hay para decir (si
+/// algo cambio) o el error. Uno que falla no frena a los demas.
+pub fn actualizar(
+    hoy: String,
+    hora: String,
+    listo: impl FnOnce(Result<Option<String>, String>) + Send + 'static,
+) {
+    if estado().ocupada || !conexiones().iter().any(|c| c.conectada) {
+        return;
+    }
+    empezar();
     std::thread::spawn(move || {
         let r = (|| {
-            let p = pedido().ok_or(tr("Which stories to bring is missing."))?;
             let ruta = agenda::carpeta_personal().ok_or(tr("The agenda was not found."))?;
-            let recien = nueva.is_some();
-            let c = match nueva {
-                Some((correo, clave)) => Cuenta { correo, clave },
-                None => cuenta().ok_or(tr("Couldn't read the saved token: paste it again."))?,
-            };
-            let n = poner_al_dia(&p, &c, &agenda::ruta(&ruta), &hoy)?;
-            if recien && !guardar(&c) {
-                return Err(tr("Jira answered, but the token could not be saved.").to_string());
+            let (cuentas, pedidos) = (cuentas(), pedidos());
+            let (mut n, mut fallas) = (0, Vec::new());
+            for p in &pedidos {
+                let Some(c) = cuenta_de(&cuentas, p) else {
+                    continue;
+                };
+                match poner_al_dia(p, c, &agenda::ruta(&ruta), &hoy) {
+                    Ok(x) => n += x,
+                    // Con uno solo no hace falta decir cual
+                    Err(e) if pedidos.len() == 1 => fallas.push(e),
+                    Err(e) => fallas.push(format!("{}: {e}", p.sitio)),
+                }
             }
-            Ok(n)
+            match fallas.is_empty() {
+                true => Ok(n),
+                false => Err(fallas.join("\n")),
+            }
         })();
         anotar_estado(|e| {
             e.ocupada = false;
             e.error = r.is_err();
-            e.conectada = cuenta().is_some();
             e.mensaje = match &r {
                 Ok(n) => frase("{} (at {}).", &[&cuantas(*n), &hora]),
                 Err(m) => m.clone(),
@@ -314,26 +699,25 @@ pub fn actualizar(
     });
 }
 
-fn guardar(c: &Cuenta) -> bool {
-    let tapada = serde_json::to_vec(c).ok().and_then(|t| tapar(&t));
-    match (tapada, archivo("dat")) {
-        (Some(b), Some(r)) => std::fs::write(r, b).is_ok(),
-        _ => false,
-    }
-}
-
-/// Borra la clave de esta PC. Las historias quedan en la agenda como estan.
-pub fn olvidar() {
-    if let Some(r) = archivo("dat") {
-        let _ = std::fs::remove_file(r);
-    }
+/// Desconecta un sitio: borra su clave de esta PC. Las historias quedan en la agenda como estan, y la busqueda escrita a
+/// mano, tambien.
+pub fn olvidar(sitio: &str) {
+    let pedido = pedidos().into_iter().find(|p| p.sitio == sitio);
+    let a_mano = pedido.is_some_and(|p| p.a_mano());
+    let mut v = cuentas();
+    v.retain(|c| c.sitio != sitio && !(a_mano && c.sitio.is_empty()));
+    let bien = guardar_cuentas(&v);
+    let otro = if a_mano || !bien {
+        Ok(())
+    } else {
+        cambiar_pedidos(|v| v.retain(|p| p.sitio != sitio))
+    };
     anotar_estado(|e| {
-        e.conectada = cuenta().is_some();
-        e.error = e.conectada;
-        e.mensaje = if e.conectada {
-            tr("The key could not be deleted.").into()
-        } else {
-            String::new()
+        e.error = !bien || otro.is_err();
+        e.mensaje = match (bien, otro) {
+            (false, _) => tr("The key could not be deleted.").into(),
+            (_, Err(m)) => m,
+            _ => String::new(),
         };
     });
 }
@@ -349,6 +733,7 @@ mod tests {
             sitio: "ejemplo.atlassian.net".into(),
             jql: "project = ABC".into(),
             proyecto: "tienda".into(),
+            ..Pedido::default()
         }
     }
 
@@ -372,6 +757,100 @@ mod tests {
         ] {
             assert!(!sitio_valido(malo), "{malo}");
         }
+    }
+
+    #[test]
+    fn entiende_la_direccion() {
+        for t in [
+            "ejemplo",
+            " Ejemplo.atlassian.net ",
+            "https://ejemplo.atlassian.net/jira/software/projects/ABC",
+        ] {
+            assert_eq!(sitio_de(t).as_deref(), Some("ejemplo.atlassian.net"), "{t}");
+        }
+        for t in ["", "ejemplo.com", "http://ejemplo.atlassian.net", "a b"] {
+            assert_eq!(sitio_de(t), None, "{t}");
+        }
+    }
+
+    #[test]
+    fn lee_lo_de_antes_y_lo_de_ahora() {
+        // El archivo escrito a mano de la otra PC, con la marca del Bloc de notas
+        let viejo =
+            "\u{feff}{\"sitio\":\"ejemplo.atlassian.net\",\"jql\":\"project = ABC\",\"proyecto\":\"tienda\"}";
+        let v = leer_pedidos(viejo.as_bytes()).unwrap();
+        assert_eq!(v, [pedido_de_prueba()]);
+        assert_eq!(v[0].busqueda(), "project = ABC");
+        // Su clave no decia de que sitio era
+        let c: Guardado<Cuenta> =
+            serde_json::from_str(r#"{"correo":"a@b.example","clave":"x"}"#).unwrap();
+        let mut c = c.todos();
+        assert_eq!(cuenta_de(&c, &v[0]).unwrap().clave, "x");
+        let nuevo = Pedido {
+            sitio: "otro.atlassian.net".into(),
+            proyectos: vec![DeJira {
+                clave: "XY".into(),
+                nombre: "Equis".into(),
+                proyecto: "p1".into(),
+            }],
+            solo_mias: true,
+            ..Pedido::default()
+        };
+        // Y no vale para otro
+        assert!(cuenta_de(&c, &nuevo).is_none());
+        c.push(Cuenta {
+            sitio: nuevo.sitio.clone(),
+            clave: "y".into(),
+            ..Cuenta::default()
+        });
+        assert_eq!(cuenta_de(&c, &nuevo).unwrap().clave, "y");
+        assert_eq!(cuenta_de(&c, &v[0]).unwrap().clave, "x");
+        let dos = vec![v[0].clone(), nuevo.clone()];
+        let t = serde_json::to_vec(&dos).unwrap();
+        assert_eq!(leer_pedidos(&t).unwrap(), dos);
+        assert_eq!(
+            nuevo.busqueda(),
+            "project in (\"XY\") AND updated >= -30d AND assignee = currentUser() ORDER BY updated DESC"
+        );
+        assert!(leer_pedidos(b"{").is_none() && !Pedido::default().sirve());
+    }
+
+    #[test]
+    fn cada_proyecto_va_al_suyo() {
+        let mut a = Agenda::default();
+        let mio = a.crear_proyecto("Tienda", "", HOY).unwrap();
+        let elegidos = [("TI", "TIENDA"), ("OB", "Obra")].map(|(c, n)| (c.into(), n.into()));
+        let v = en_la_agenda(&mut a, &elegidos, &[], HOY).unwrap();
+        assert_eq!(
+            (v[0].proyecto.as_str(), a.proyectos.len()),
+            (mio.as_str(), 2)
+        );
+        // Con otro nombre en la agenda, sigue siendo el mismo
+        a.proyectos[1].nombre = "La casa".into();
+        let otra = en_la_agenda(&mut a, &elegidos, &v, HOY).unwrap();
+        assert_eq!((&otra, a.proyectos.len()), (&v, 2));
+        let p = |sitio: &str| Pedido {
+            sitio: sitio.into(),
+            proyectos: v.clone(),
+            ..Pedido::default()
+        };
+        // La misma clave en dos sitios son dos historias
+        reflejar(&mut a, &[una("OB-1", "new")], &p("uno.atlassian.net"), HOY);
+        reflejar(&mut a, &[una("OB-1", "new")], &p("dos.atlassian.net"), HOY);
+        assert_eq!(a.tareas.len(), 2);
+        assert!(a.tareas[0].id != a.tareas[1].id && a.tareas[0].proyecto == v[1].proyecto);
+        reflejar(&mut a, &[una("OB-1", "done")], &p("dos.atlassian.net"), HOY);
+        assert!(!a.tareas[0].hecha && a.tareas[1].hecha);
+    }
+
+    #[test]
+    fn entiende_los_proyectos() {
+        let v = serde_json::json!({ "values": [
+            { "key": "ABC", "name": " Tienda " },
+            { "key": "A\") OR (\"B", "name": "No" },
+            { "name": "Sin clave" }
+        ] });
+        assert_eq!(entender_proyectos(&v), [("ABC".into(), "Tienda".into())]);
     }
 
     #[test]

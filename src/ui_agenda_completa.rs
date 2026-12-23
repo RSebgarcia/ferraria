@@ -13,7 +13,8 @@ use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_inicio::{mes_y_anio, otro_mes, primero_del_mes};
 use crate::{jira, sistema, ui_reloj};
 use crate::{ChipAgenda, CosaDia, DiaAgenda, FilaAgenda, PanelAgendaCompleta, ProyectoAgenda};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use crate::{ProyectoJira, SitioJira};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -47,26 +48,31 @@ struct Completa {
 /// Como viene Jira, en su ventanita.
 fn pintar_jira(p: &PanelAgendaCompleta) {
     let e = jira::estado();
-    p.set_jira(e.disponible);
-    p.set_jira_conectada(e.conectada);
+    let v = jira::conexiones();
+    p.set_jira_conectada(v.iter().any(|c| c.conectada));
+    let v: Vec<_> = (v.into_iter())
+        .map(|c| SitioJira {
+            sitio: c.sitio.into(),
+            detalle: c.detalle.into(),
+            conectada: c.conectada,
+            a_mano: c.a_mano,
+        })
+        .collect();
+    p.set_jira_sitios(ModelRc::new(VecModel::from(v)));
     p.set_jira_ocupada(e.ocupada);
     p.set_jira_error(e.error);
     p.set_jira_mensaje(e.mensaje.into());
 }
 
 /// `sola`: la de cada media hora. Esa avisa solo si algo cambio; un error queda dicho en la ventanita.
-fn traer_jira(nueva: Option<(String, String)>, sola: bool) {
+fn traer_jira(sola: bool) {
     let (h, m) = ui_reloj::horas_y_minutos();
-    jira::actualizar(nueva, hoy(), format!("{h}:{m}"), move |r| {
+    jira::actualizar(hoy(), format!("{h}:{m}"), move |r| {
         if let (true, Ok(Some(que))) = (sola, &r) {
             avisar("\u{e627}", "Jira", que, Tipo::Comun);
         }
-        let bien = r.is_ok();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(c) = LA_COMPLETA.with_borrow(|c| c.clone()) {
-                if bien {
-                    c.panel.set_jira_clave("".into());
-                }
                 pintar_jira(&c.panel);
             }
         });
@@ -74,6 +80,68 @@ fn traer_jira(nueva: Option<(String, String)>, sola: bool) {
     if let Some(c) = LA_COMPLETA.with_borrow(|c| c.clone()) {
         pintar_jira(&c.panel);
     }
+}
+
+/// Prueba la clave (la recien escrita, o la guardada si `nueva` es None) y muestra los proyectos para elegir.
+fn elegir_jira(p: &PanelAgendaCompleta, sitio: String, nueva: Option<(String, String)>) {
+    jira::elegir(sitio, nueva, |r| {
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(c) = LA_COMPLETA.with_borrow(|c| c.clone()) else {
+                return;
+            };
+            let p = &c.panel;
+            pintar_jira(p);
+            // La cerraron mientras contestaba
+            if !p.get_jira_abierta() {
+                return jira::soltar();
+            }
+            match r {
+                Ok(Some(o)) => {
+                    p.set_jira_clave("".into());
+                    poner_opciones(p, o);
+                }
+                // Con la busqueda a mano no hay nada que elegir
+                Ok(None) => {
+                    p.set_jira_clave("".into());
+                    p.set_jira_vista(0);
+                    traer_jira(false);
+                }
+                Err(_) => {}
+            }
+        });
+    });
+    pintar_jira(p);
+}
+
+fn poner_opciones(p: &PanelAgendaCompleta, o: jira::Opciones) {
+    let v: Vec<_> = (o.proyectos.into_iter())
+        .map(|x| ProyectoJira {
+            clave: x.clave.into(),
+            nombre: x.nombre.into(),
+            elegido: x.elegido,
+        })
+        .collect();
+    p.set_jira_proyectos(ModelRc::new(VecModel::from(v)));
+    p.set_jira_solo_mias(o.solo_mias);
+    p.set_jira_vista(2);
+}
+
+fn guardar_jira(p: &PanelAgendaCompleta) {
+    let v: Vec<_> = (p.get_jira_proyectos().iter())
+        .filter(|x| x.elegido)
+        .map(|x| (x.clave.to_string(), x.nombre.to_string()))
+        .collect();
+    let r = match v.is_empty() {
+        true => Err(tr("Pick at least one project.").to_string()),
+        false => jira::guardar(&v, p.get_jira_solo_mias(), &hoy()),
+    };
+    if let Err(m) = r {
+        p.set_jira_error(true);
+        return p.set_jira_mensaje(m.into());
+    }
+    p.set_jira_vista(0);
+    pintar_jira(p);
+    traer_jira(false);
 }
 
 thread_local! {
@@ -535,6 +603,7 @@ impl Completa {
             p.set_proyecto_editando("".into());
             p.set_jira_abierta(false);
             p.set_jira_clave("".into());
+            jira::soltar();
             self.abiertos.borrow_mut().clear();
         }
         self.repasar(true);
@@ -602,24 +671,44 @@ pub fn armar(
         let p = &yo.panel;
         let dato = |t: slint::SharedString| t.trim().to_string();
         let (correo, clave) = (dato(p.get_jira_correo()), dato(p.get_jira_clave()));
-        if correo.is_empty() || clave.is_empty() {
+        let falta = |que: &str| {
             p.set_jira_error(true);
-            return p.set_jira_mensaje(tr("The email or the token is missing.").into());
+            p.set_jira_mensaje(que.into());
+        };
+        let Some(sitio) = jira::sitio_de(&p.get_jira_sitio()) else {
+            return falta(tr(
+                "That is not a Jira address: it looks like yours.atlassian.net.",
+            ));
+        };
+        if correo.is_empty() || clave.is_empty() {
+            return falta(tr("The email or the token is missing."));
         }
-        traer_jira(Some((correo, clave)), false);
+        elegir_jira(p, sitio, Some((correo, clave)));
     });
-    p.on_jira_actualizar(|| traer_jira(None, false));
     let yo = c.clone();
-    p.on_jira_olvidar(move || {
-        jira::olvidar();
+    p.on_jira_elegir(move |s| elegir_jira(&yo.panel, s.into(), None));
+    let yo = c.clone();
+    p.on_jira_tildar(move |i| {
+        let v = yo.panel.get_jira_proyectos();
+        if let Some(mut x) = v.row_data(i as usize) {
+            x.elegido = !x.elegido;
+            v.set_row_data(i as usize, x);
+        }
+    });
+    let yo = c.clone();
+    p.on_jira_guardar(move || guardar_jira(&yo.panel));
+    p.on_jira_soltar(jira::soltar);
+    p.on_jira_actualizar(|| traer_jira(false));
+    let yo = c.clone();
+    p.on_jira_olvidar(move |s| {
+        jira::olvidar(&s);
         pintar_jira(&yo.panel);
     });
     p.on_jira_pagina(|| sistema::abrir(jira::PAGINA));
-    if jira::estado().disponible {
-        slint::Timer::single_shot(JIRA_AL_ABRIR, || traer_jira(None, true));
-        c.de_jira
-            .start(slint::TimerMode::Repeated, JIRA, || traer_jira(None, true));
-    }
+    // Sin nada conectado no pide nada
+    slint::Timer::single_shot(JIRA_AL_ABRIR, || traer_jira(true));
+    c.de_jira
+        .start(slint::TimerMode::Repeated, JIRA, || traer_jira(true));
     let yo = c.clone();
     p.on_cerrar(move || yo.cerrar());
     let yo = c.clone();
@@ -756,7 +845,7 @@ mod tests {
             .map(|c| agenda::ruta(&c))
             .filter(|r| r.is_file())
             .unwrap_or_else(|| agenda::ruta(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))));
-        let paneles: Vec<_> = (0..5)
+        let paneles: Vec<_> = (0..8)
             .map(|i| {
                 let p = PanelAgendaCompleta::new().unwrap();
                 let hoy = hoy();
@@ -778,10 +867,48 @@ mod tests {
                     de_jira: slint::Timer::default(),
                 };
                 c.repasar(true);
-                // La ultima, con la ventanita de Jira
+                // Las ultimas, con la ventanita de Jira: los sitios, conectar, y que proyectos
                 c.panel.set_seccion(i % 4);
-                c.panel.set_jira(true);
-                c.panel.set_jira_abierta(i == 4);
+                c.panel.set_jira_abierta((4..7).contains(&i));
+                match i {
+                    4 => {
+                        let uno = |sitio: &str, detalle: &str, conectada| SitioJira {
+                            sitio: sitio.into(),
+                            detalle: detalle.into(),
+                            conectada,
+                            a_mano: !conectada,
+                        };
+                        c.panel.set_jira_sitios(ModelRc::new(VecModel::from(vec![
+                            uno("ejemplo.atlassian.net", "Tienda, Obra nueva", true),
+                            uno("otro.atlassian.net", "", false),
+                        ])));
+                    }
+                    5 => c.panel.set_jira_vista(1),
+                    6 => {
+                        let nombres = ["Tienda", "Obra nueva", "Soporte", "Sitio web", "Compras"];
+                        let proyectos = (0..12).map(|n| jira::Elegible {
+                            clave: format!("P{n}"),
+                            nombre: nombres[n % 5].into(),
+                            elegido: n < 2,
+                        });
+                        poner_opciones(
+                            &c.panel,
+                            jira::Opciones {
+                                sitio: String::new(),
+                                proyectos: proyectos.collect(),
+                                solo_mias: true,
+                            },
+                        );
+                        c.panel.set_jira_mensaje("Mensaje de prueba".into());
+                    }
+                    // Con el tema vidrio, igual de opaca
+                    7 => {
+                        let t = c.panel.global::<crate::TintaMini>();
+                        let s = t.get_superficie();
+                        t.set_superficie(s.with_alpha(0.5));
+                    }
+                    _ => {}
+                }
                 c.panel.set_abierto(true);
                 let w = c.panel.window();
                 w.set_position(slint::PhysicalPosition::new(-30000, -30000));

@@ -55,9 +55,6 @@ msgstr "1 pendiente: {}"
 msgid "1 window"
 msgstr "1 ventana"
 
-msgid "1. Create a token in your Atlassian account with the button below (pick the regular Create API token).\n2. Copy it and paste it here. It is stored only on this PC, encrypted."
-msgstr "1. Creá una clave en tu cuenta de Atlassian con el botón de abajo (elegí «Create API token», el común).\n2. Copiala y pegala acá. Queda guardada solo en esta PC, cifrada."
-
 msgid "10 min"
 msgstr "10 min"
 
@@ -147,6 +144,9 @@ msgstr "Adaptador"
 
 msgid "Add"
 msgstr "Agregar"
+
+msgid "Add a site"
+msgstr "Agregar un sitio"
 
 msgid "Add a to-do"
 msgstr "Anotar un pendiente"
@@ -287,7 +287,7 @@ msgid "Atlassian email"
 msgstr "Correo de Atlassian"
 
 msgid "Atlassian token"
-msgstr "Clave de Atlassian"
+msgstr "Token de Atlassian"
 
 msgid "Attach"
 msgstr "Adjuntar"
@@ -396,6 +396,9 @@ msgstr "Brillo"
 
 msgid "Bring it from Gmail"
 msgstr "Traerla de Gmail"
+
+msgid "Bring them"
+msgstr "Traer"
 
 msgid "Browser"
 msgstr "Web"
@@ -664,6 +667,9 @@ msgstr "Conectar"
 msgid "Connect Gmail"
 msgstr "Conectar Gmail"
 
+msgid "Connect Jira"
+msgstr "Conectar Jira"
+
 msgid "Connected. Stories update by themselves every half hour while Ferraria is open. Nothing changes in Jira."
 msgstr "Conectada. Las historias se actualizan solas cada media hora mientras Ferraria está abierta. En Jira no se cambia nada."
 
@@ -722,7 +728,7 @@ msgid "Couldn't reach Jira. Is there internet?"
 msgstr "No se pudo hablar con Jira. ¿Hay internet?"
 
 msgid "Couldn't read the saved token: paste it again."
-msgstr "No se pudo leer la clave guardada: pegala de nuevo."
+msgstr "No se pudo leer el token guardado: pegalo de nuevo."
 
 msgid "Couldn't read {}: {}"
 msgstr "No se pudo leer {}: {}"
@@ -738,6 +744,9 @@ msgstr "CPU {}%, memoria {}%"
 
 msgid "Create"
 msgstr "Crear"
+
+msgid "Create a token in your Atlassian account (pick the regular Create API token) and paste it here. It is stored only on this PC, encrypted."
+msgstr "Creá un token en tu cuenta de Atlassian (elegí el común, Create API token) y pegalo acá. Queda guardado sólo en esta PC, cifrado."
 
 msgid "Create my agenda"
 msgstr "Crear mi agenda"
@@ -1474,20 +1483,26 @@ msgstr "Su ícono y su título"
 msgid "Its installer did not finish. Try again later"
 msgstr "Su instalador no terminó. Probá más tarde"
 
+msgid "Its token is missing on this PC"
+msgstr "Falta su token en esta PC"
+
 msgid "January"
 msgstr "enero"
+
+msgid "Jira address"
+msgstr "Dirección de Jira"
 
 msgid "Jira answered with an error ({})."
 msgstr "Jira contestó con un error ({})."
 
 msgid "Jira answered, but the token could not be saved."
-msgstr "Jira contestó bien, pero no se pudo guardar la clave."
+msgstr "Jira contestó bien, pero no se pudo guardar el token."
 
 msgid "Jira didn't get which stories to bring."
 msgstr "Jira no entendió qué historias traer."
 
 msgid "Jira doesn't know that email with that token. It may be miscopied or expired."
-msgstr "Jira no reconoce ese correo con esa clave. Puede estar mal copiada o vencida."
+msgstr "Jira no reconoce ese correo con ese token. Puede estar mal copiado o vencido."
 
 msgid "Jot down anything (Enter saves)"
 msgstr "Anotá lo que se te cruce (Enter guarda)"
@@ -2071,6 +2086,9 @@ msgstr "Sólo ese tipo: también /games /yt /img /doc /ppt /pbi /video /music /f
 msgid "Only the island"
 msgstr "Sólo la isla"
 
+msgid "Only the ones assigned to me"
+msgstr "Sólo las asignadas a mí"
+
 msgid "Only your pinned apps"
 msgstr "Sólo tus apps fijadas"
 
@@ -2126,7 +2144,7 @@ msgid "Open the launcher"
 msgstr "Abrir el lanzador"
 
 msgid "Open the page to create it"
-msgstr "Abrir la página para crearla"
+msgstr "Abrir la página para crearlo"
 
 msgid "Open the settings"
 msgstr "Abrir los ajustes"
@@ -2224,6 +2242,9 @@ msgstr "Personal"
 msgid "Pick a mail to read it here"
 msgstr "Elegí un mail para leerlo acá"
 
+msgid "Pick at least one project."
+msgstr "Elegí al menos un proyecto."
+
 msgid "Pick one of your wallpapers"
 msgstr "Elegí uno de tus fondos"
 
@@ -2307,6 +2328,9 @@ msgstr "Nombre del proyecto"
 
 msgid "Project note"
 msgstr "Nota del proyecto"
+
+msgid "Projects"
+msgstr "Proyectos"
 
 msgid "Put the PC to sleep"
 msgstr "Suspender la PC"
@@ -2764,6 +2788,9 @@ msgstr "Discos"
 msgid "Store"
 msgstr "Tienda"
 
+msgid "Stories update by themselves every half hour while Ferraria is open. Nothing changes in Jira."
+msgstr "Las historias se actualizan solas cada media hora mientras Ferraria está abierta. En Jira no cambia nada."
+
 msgid "Subject"
 msgstr "Asunto"
 
@@ -2854,6 +2881,9 @@ msgstr "Texto de la pantalla"
 msgid "Text only. The pictures were not loaded."
 msgstr "Sólo el texto. No se cargaron las imágenes."
 
+msgid "That account doesn't see any project there."
+msgstr "Esa cuenta no ve ningún proyecto ahí."
+
 msgid "That file is not a picture Ferraria can read"
 msgstr "Ferraria no puede leer ese archivo como foto"
 
@@ -2865,6 +2895,9 @@ msgstr "Ese archivo es muy grande: 50 MB como máximo"
 
 msgid "That is not a code"
 msgstr "Eso no es un código"
+
+msgid "That is not a Jira address: it looks like yours.atlassian.net."
+msgstr "Esa no es una dirección de Jira: tiene la forma la-tuya.atlassian.net."
 
 msgid "That PC is not there right now"
 msgstr "Esa PC no está ahora"
@@ -2927,7 +2960,7 @@ msgid "The download was interrupted. Try again later"
 msgstr "Se cortó la descarga. Probá más tarde"
 
 msgid "The email or the token is missing."
-msgstr "Faltan el correo o la clave."
+msgstr "Falta el correo o el token."
 
 msgid "The frame on the other three sides"
 msgstr "El marco de los otros tres lados"
@@ -2935,8 +2968,11 @@ msgstr "El marco de los otros tres lados"
 msgid "The icon follows the time of day"
 msgstr "El ícono sigue la hora del día"
 
+msgid "The Jira settings could not be saved."
+msgstr "No se pudo guardar la configuración de Jira."
+
 msgid "The key could not be deleted."
-msgstr "No se pudo borrar la clave."
+msgstr "No se pudo borrar el token."
 
 msgid "the last 30 days. Click the circle to reopen one."
 msgstr "los últimos 30 días. Tocá el círculo para volver a abrir una."
@@ -2986,6 +3022,9 @@ msgstr "La pantalla y la PC quedan prendidas"
 msgid "The star or Ctrl+F pins an app and Ctrl+H hides it. Right click or → for its files and actions"
 msgstr "La estrella o Ctrl+F fija una app y Ctrl+H la oculta. Clic derecho o → muestra sus archivos y acciones"
 
+msgid "The stories of each project go to an agenda project with the same name."
+msgstr "Las historias de cada proyecto van a uno de la agenda con el mismo nombre."
+
 msgid "The task can't be left without text."
 msgstr "La tarea no puede quedar sin texto."
 
@@ -2999,7 +3038,7 @@ msgid "The time {} is not clear: it goes like HH:MM."
 msgstr "La hora «{}» no se entiende: va como HH:MM."
 
 msgid "The token"
-msgstr "La clave"
+msgstr "El token"
 
 msgid "The top right corner opens the task view"
 msgstr "La esquina de arriba a la derecha abre la vista de tareas"
@@ -3015,6 +3054,9 @@ msgstr "Tema, sesión y herramientas"
 
 msgid "There is already a project {}."
 msgstr "Ya hay un proyecto «{}»."
+
+msgid "There is no Jira at that address."
+msgstr "En esa dirección no hay un Jira."
 
 msgid "There is no note with id {}."
 msgstr "No hay una nota con id «{}»."
@@ -3406,6 +3448,9 @@ msgstr "Qué muestra la bandeja"
 msgid "What the other person sees. Without one, it is your Windows picture"
 msgstr "Lo que ve la otra persona. Si no elegís, es tu foto de Windows"
 
+msgid "What to bring from Jira"
+msgstr "Qué traer de Jira"
+
 msgid "What you are looking at, and your pinned apps"
 msgstr "Lo que estás mirando, y tus apps fijadas"
 
@@ -3513,6 +3558,9 @@ msgstr "Herramienta de Windows"
 
 msgid "With how many are unread. Rest the mouse on it for the latest ones"
 msgstr "Con cuántos hay sin leer. Dejá el mouse encima para ver los últimos"
+
+msgid "With your own search"
+msgstr "Con tu propia búsqueda"
 
 msgid "without a date"
 msgstr "sin fecha"
@@ -3652,6 +3700,9 @@ msgstr "Tu correo de Atlassian"
 msgid "Your Gmail, right here"
 msgstr "Tu Gmail, acá mismo"
 
+msgid "Your Jira address, like yours.atlassian.net"
+msgstr "La dirección de tu Jira, como la-tuya.atlassian.net"
+
 msgid "Your mail shows up here when you are done. If Google says it has not verified this app, choose Advanced and then Go to Ferraria."
 msgstr "Tus mails aparecen acá cuando termines. Si Google dice que no verificó esta app, elegí Configuración avanzada y después Ir a Ferraria."
 
@@ -3699,6 +3750,9 @@ msgstr "{} pide que entres de nuevo"
 
 msgid "{} could be {}. Which one?"
 msgstr "«{}» puede ser {}. ¿Cuál?"
+
+msgid "{} could not be opened"
+msgstr "No se pudo abrir {}"
 
 msgid "{} d ago"
 msgstr "hace {} d"
@@ -3825,6 +3879,9 @@ msgstr "{} · {} ventanas"
 
 msgid "{}, 1 alias"
 msgstr "{}, 1 alias"
+
+msgid "{}, only yours"
+msgstr "{}, sólo las tuyas"
 
 msgid "{}, save only"
 msgstr "{}, sólo guardar"

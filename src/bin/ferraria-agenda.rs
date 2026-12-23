@@ -53,7 +53,11 @@ fn carpeta() -> PathBuf {
             }
         }
     }
-    agenda::carpeta_personal().unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
+    let exe = std::env::current_exe().ok();
+    let anotada = exe.and_then(|e| agenda::carpeta_anotada(e.parent()?));
+    anotada
+        .or_else(agenda::carpeta_personal)
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
 }
 
 /// La fecha de hoy en esta PC.

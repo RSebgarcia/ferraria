@@ -34,6 +34,28 @@ pub fn carpeta_personal() -> Option<PathBuf> {
     };
     Some(PathBuf::from(documentos).join("Ferraria"))
 }
+
+/// Al lado del programa, donde tiene Ferraria la agenda (CAE-165). El conector puede correr adentro de una app que ve
+/// otro Documentos (la de Claude tiene su copia del registro): con esto usan los dos la misma.
+pub const DONDE: &str = "ferraria-agenda.ruta";
+
+/// La que dejo anotada Ferraria en la carpeta del programa. Solo si la agenda esta ahi.
+#[allow(dead_code)] // Ferraria la escribe y el conector la lee
+pub fn carpeta_anotada(del_programa: &Path) -> Option<PathBuf> {
+    let t = std::fs::read_to_string(del_programa.join(DONDE)).ok()?;
+    let c = PathBuf::from(t.trim());
+    (c.is_absolute() && ruta(&c).is_file()).then_some(c)
+}
+
+#[allow(dead_code)]
+pub fn anotar_carpeta(del_programa: &Path, carpeta: &Path) {
+    let (r, t) = (del_programa.join(DONDE), carpeta.to_string_lossy());
+    if std::fs::read_to_string(&r).is_ok_and(|v| v == *t) {
+        return;
+    }
+    let _ = std::fs::write(r, t.as_bytes());
+}
+
 /// Los colores de los proyectos nuevos, en orden: el primero que no use otro.
 pub const COLORES: [&str; 10] = [
     "#3F8A4A", "#E4572E", "#6A4FB3", "#E7B53C", "#2C5FB7", "#B5466F", "#7FA23A", "#9A4E2A",
@@ -1351,5 +1373,20 @@ mod tests {
         assert!(cambiar(&r, |a| a.anotar(nueva("x"), HOY)).is_err());
         assert_eq!(std::fs::read_to_string(&r).unwrap(), "{roto");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn el_conector_encuentra_la_de_ferraria() {
+        let c = std::env::temp_dir().join(format!("ferraria-donde-{}", std::process::id()));
+        std::fs::create_dir_all(&c).unwrap();
+        // Sin anotar, y anotada pero sin agenda ahi: vale la de siempre
+        assert_eq!(carpeta_anotada(&c), None);
+        anotar_carpeta(&c, &c);
+        assert_eq!(carpeta_anotada(&c), None);
+        std::fs::write(ruta(&c), "{}").unwrap();
+        assert_eq!(carpeta_anotada(&c), Some(c.clone()));
+        std::fs::write(c.join(DONDE), "por ahi").unwrap();
+        assert_eq!(carpeta_anotada(&c), None);
+        std::fs::remove_dir_all(&c).unwrap();
     }
 }

@@ -420,20 +420,96 @@ component EditorProyecto inherits Rectangle {
     }
 }
 
-// Jira: conectar la cuenta con un token, y como viene. Solo donde hay historias para traer (src/jira.rs)
+// Un sitio de Jira conectado (o el escrito a mano, al que le falta la clave)
+export struct SitioJira { sitio: string, detalle: string, conectada: bool, a-mano: bool }
+export struct ProyectoJira { clave: string, nombre: string, elegido: bool }
+
+// Un renglon para tildar
+component Tilde inherits Rectangle {
+    in property <string> texto;
+    in property <string> aparte;
+    in property <bool> puesto;
+    callback clic();
+    height: 38px;
+    border-radius: 12px;
+    background: toque.pressed ? TintaMini.realce : toque.has-hover ? TintaMini.contenedor-alto : transparent;
+    accessible-role: checkbox;
+    accessible-label: texto;
+    accessible-checkable: true;
+    accessible-checked: puesto;
+    accessible-action-default => { root.clic(); }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 6px;
+                background: puesto ? TintaMini.primario : transparent;
+                border-width: puesto ? 0px : 1.5px;
+                border-color: TintaMini.texto-suave;
+                if puesto: Simbolo {
+                    text: "\u{e5ca}";
+                    font-size: 16px;
+                    color: TintaMini.sobre-primario;
+                }
+            }
+        }
+        Text {
+            text: texto;
+            font-size: 13.5px;
+            color: TintaMini.texto;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: aparte;
+            font-size: 12px;
+            color: TintaMini.texto-suave;
+            vertical-alignment: center;
+        }
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clic(); }
+    }
+}
+
+// Jira (CAE-164). vista: 0 los sitios, 1 la direccion y la clave, 2 que proyectos traer
 component EditorJira inherits Rectangle {
-    in property <bool> conectada;
+    in-out property <int> vista;
+    in property <[SitioJira]> sitios;
+    in property <[ProyectoJira]> proyectos;
+    in-out property <bool> solo-mias;
     in property <bool> ocupada;
-    in property <string> mensaje;
-    in property <bool> error;
+    in-out property <string> mensaje;
+    in-out property <bool> error;
+    in-out property <string> sitio;
+    // El sitio ya se sabe: falta solo la clave
+    in-out property <bool> sitio-fijo;
     in-out property <string> correo;
     in-out property <string> clave;
     callback conectar();
+    callback elegir(string);
+    callback tildar(int);
+    callback guardar();
     callback actualizar();
-    callback olvidar();
+    callback olvidar(string);
     callback pagina();
     callback cancelar();
     callback teclado();
+    function pedir(sitio: string, fijo: bool) {
+        root.sitio = sitio;
+        root.sitio-fijo = fijo;
+        root.mensaje = "";
+        root.error = false;
+        root.vista = 1;
+        root.teclado();
+    }
     height: capa.preferred-height;
     border-radius: 24px;
     background: TintaMini.contenedor;
@@ -444,68 +520,174 @@ component EditorJira inherits Rectangle {
         padding: 22px;
         spacing: 12px;
         Text {
-            text: "Jira";
+            text: root.vista == 2 ? @tr("What to bring from Jira") : root.vista == 1 ? @tr("Connect Jira") : "Jira";
             font-size: 16px;
             font-weight: 600;
             color: TintaMini.texto;
         }
         Text {
-            text: conectada ? @tr("Connected. Stories update by themselves every half hour while Ferraria is open. Nothing changes in Jira.") : @tr("1. Create a token in your Atlassian account with the button below (pick the regular Create API token).\n2. Copy it and paste it here. It is stored only on this PC, encrypted.");
+            text: root.vista == 2 ? @tr("The stories of each project go to an agenda project with the same name.") : root.vista == 1 ? @tr("Create a token in your Atlassian account (pick the regular Create API token) and paste it here. It is stored only on this PC, encrypted.") : @tr("Stories update by themselves every half hour while Ferraria is open. Nothing changes in Jira.");
             font-size: 13px;
             color: TintaMini.texto-suave;
             wrap: word-wrap;
         }
-        if !conectada: HorizontalLayout {
-            alignment: start;
-            Pildora {
-                texto: @tr("Open the page to create it");
-                icono: "\u{e89e}";
-                clic => { root.pagina(); }
+
+        // Los sitios
+        if root.vista == 0: VerticalLayout {
+            spacing: 6px;
+            for s in root.sitios: Rectangle {
+                height: 58px;
+                border-radius: 16px;
+                background: TintaMini.superficie.with-alpha(1);
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        spacing: 1px;
+                        Text {
+                            text: s.sitio;
+                            font-size: 13.5px;
+                            font-weight: 500;
+                            color: TintaMini.texto;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: s.conectada ? s.detalle : @tr("Its token is missing on this PC");
+                            font-size: 12px;
+                            color: s.conectada ? TintaMini.texto-suave : TintaMini.error;
+                            overflow: elide;
+                        }
+                    }
+                    if !s.conectada: VerticalLayout {
+                        alignment: center;
+                        Pildora {
+                            texto: @tr("Connect");
+                            prendido: true;
+                            clic => { root.pedir(s.sitio, true); }
+                        }
+                    }
+                    if s.conectada && !s.a-mano: VerticalLayout {
+                        alignment: center;
+                        Pildora {
+                            texto: @tr("Projects");
+                            clic => { root.elegir(s.sitio); }
+                        }
+                    }
+                    if s.conectada || !s.a-mano: VerticalLayout {
+                        alignment: center;
+                        Pildora {
+                            texto: @tr("Disconnect");
+                            clic => { root.olvidar(s.sitio); }
+                        }
+                    }
+                }
             }
         }
-        if !conectada: Campo {
-            texto <=> root.correo;
-            pista: @tr("Your Atlassian email");
-            nombre: @tr("Atlassian email");
-            aceptar => { root.conectar(); }
-            escapar => { root.cancelar(); }
-            teclado => { root.teclado(); }
+
+        // La direccion y la clave
+        if root.vista == 1: VerticalLayout {
+            spacing: 12px;
+            HorizontalLayout {
+                alignment: start;
+                Pildora {
+                    texto: @tr("Open the page to create it");
+                    icono: "\u{e89e}";
+                    clic => { root.pagina(); }
+                }
+            }
+            if root.sitio-fijo: Text {
+                text: root.sitio;
+                font-size: 13.5px;
+                font-weight: 500;
+                color: TintaMini.texto;
+            }
+            if !root.sitio-fijo: Campo {
+                texto <=> root.sitio;
+                pista: @tr("Your Jira address, like yours.atlassian.net");
+                nombre: @tr("Jira address");
+                aceptar => { root.conectar(); }
+                escapar => { root.cancelar(); }
+                teclado => { root.teclado(); }
+            }
+            Campo {
+                texto <=> root.correo;
+                pista: @tr("Your Atlassian email");
+                nombre: @tr("Atlassian email");
+                aceptar => { root.conectar(); }
+                escapar => { root.cancelar(); }
+                teclado => { root.teclado(); }
+            }
+            Campo {
+                texto <=> root.clave;
+                oculto: true;
+                pista: @tr("The token");
+                nombre: @tr("Atlassian token");
+                aceptar => { root.conectar(); }
+                escapar => { root.cancelar(); }
+                teclado => { root.teclado(); }
+            }
         }
-        if !conectada: Campo {
-            texto <=> root.clave;
-            oculto: true;
-            pista: @tr("The token");
-            nombre: @tr("Atlassian token");
-            aceptar => { root.conectar(); }
-            escapar => { root.cancelar(); }
-            teclado => { root.teclado(); }
+
+        // Que proyectos
+        if root.vista == 2: VerticalLayout {
+            spacing: 8px;
+            Flickable {
+                height: min(root.proyectos.length * 38px, 304px);
+                content-height: root.proyectos.length * 38px;
+                for p[i] in root.proyectos: Tilde {
+                    y: i * 38px;
+                    width: parent.width;
+                    texto: p.nombre;
+                    aparte: p.clave;
+                    puesto: p.elegido;
+                    clic => { root.tildar(i); }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: TintaMini.contenedor-alto;
+            }
+            Tilde {
+                texto: @tr("Only the ones assigned to me");
+                puesto: root.solo-mias;
+                clic => { root.solo-mias = !root.solo-mias; }
+            }
         }
-        if mensaje != "": Text {
-            text: mensaje;
+
+        if root.mensaje != "": Text {
+            text: root.mensaje;
             font-size: 12.5px;
-            color: error ? TintaMini.error : TintaMini.texto;
+            color: root.error ? TintaMini.error : TintaMini.texto;
             wrap: word-wrap;
         }
         HorizontalLayout {
             spacing: 8px;
-            if conectada: Pildora {
-                texto: @tr("Disconnect");
-                clic => { root.olvidar(); }
+            if root.vista == 0: Pildora {
+                texto: @tr("Add a site");
+                icono: "\u{e145}";
+                clic => { root.pedir("", false); }
             }
             Rectangle { horizontal-stretch: 1; }
             Pildora {
-                texto: @tr("Close");
+                texto: root.vista == 0 ? @tr("Close") : @tr("Cancel");
                 clic => { root.cancelar(); }
             }
             Pildora {
-                texto: ocupada ? @tr("One moment…") : conectada ? @tr("Update now") : @tr("Connect");
-                icono: conectada ? "\u{e5d5}" : "\u{e5ca}";
+                texto: root.ocupada ? @tr("One moment…") : root.vista == 0 ? @tr("Update now") : root.vista == 1 ? @tr("Connect") : @tr("Bring them");
+                icono: root.vista == 0 ? "\u{e5d5}" : "\u{e5ca}";
                 prendido: true;
                 clic => {
-                    if (conectada) {
-                        root.actualizar();
-                    } else {
-                        root.conectar();
+                    if (!root.ocupada) {
+                        if (root.vista == 0) {
+                            root.actualizar();
+                        } else if (root.vista == 1) {
+                            root.conectar();
+                        } else {
+                            root.guardar();
+                        }
                     }
                 }
             }
@@ -564,22 +746,38 @@ export component PanelAgendaCompleta inherits Window {
     in property <[color]> colores;
     in property <string> p-error;
     in-out property <bool> p-confirmando;
-    // Jira: si hay algo para traer en esta PC, y su ventanita
-    in property <bool> jira;
+    // Jira: los sitios conectados, y su ventanita
+    in property <[SitioJira]> jira-sitios;
+    in property <[ProyectoJira]> jira-proyectos;
     in-out property <bool> jira-abierta;
+    in-out property <int> jira-vista;
+    in-out property <bool> jira-solo-mias;
     in property <bool> jira-conectada;
     in property <bool> jira-ocupada;
-    in property <string> jira-mensaje;
-    in property <bool> jira-error;
+    in-out property <string> jira-mensaje;
+    in-out property <bool> jira-error;
+    in-out property <string> jira-sitio;
+    in-out property <bool> jira-sitio-fijo;
     in-out property <string> jira-correo;
     in-out property <string> jira-clave;
     callback jira-conectar();
+    callback jira-elegir(string);
+    callback jira-tildar(int);
+    callback jira-guardar();
     callback jira-actualizar();
-    callback jira-olvidar();
+    callback jira-olvidar(string);
     callback jira-pagina();
+    callback jira-soltar();
+    function abrir-jira() {
+        root.jira-vista = root.jira-sitios.length == 0 ? 1 : 0;
+        root.jira-sitio = "";
+        root.jira-sitio-fijo = false;
+        root.jira-abierta = true;
+    }
     function cerrar-jira() {
         root.jira-abierta = false;
         root.jira-clave = "";
+        root.jira-soltar();
     }
     callback anotar(string);
     callback tildar(string);
@@ -641,7 +839,8 @@ export component PanelAgendaCompleta inherits Window {
 
         Rectangle {
             border-radius: root.radio;
-            background: TintaMini.superficie;
+            // Opaca tambien con el tema vidrio: ocupa el monitor, y atras queda el Inicio (CAE-162)
+            background: TintaMini.superficie.with-alpha(1);
             opacity: root.abierto ? 1 : 0;
             animate opacity { duration: 180ms; }
             clip: true;
@@ -674,10 +873,10 @@ export component PanelAgendaCompleta inherits Window {
                     elegida: root.seccion == i;
                     clic => { root.seccion = i; }
                 }
-                if root.jira: Seccion {
-                    icono: root.jira-conectada && !root.jira-error ? "\u{e627}" : "\u{e629}";
+                Seccion {
+                    icono: root.jira-sitios.length == 0 || (root.jira-conectada && !root.jira-error) ? "\u{e627}" : "\u{e629}";
                     nombre: "Jira";
-                    clic => { root.jira-abierta = true; }
+                    clic => { root.abrir-jira(); }
                 }
             }
             Rectangle {
@@ -1207,15 +1406,23 @@ export component PanelAgendaCompleta inherits Window {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 width: 560px;
-                conectada: root.jira-conectada;
+                vista <=> root.jira-vista;
+                sitios: root.jira-sitios;
+                proyectos: root.jira-proyectos;
+                solo-mias <=> root.jira-solo-mias;
                 ocupada: root.jira-ocupada;
-                mensaje: root.jira-mensaje;
-                error: root.jira-error;
+                mensaje <=> root.jira-mensaje;
+                error <=> root.jira-error;
+                sitio <=> root.jira-sitio;
+                sitio-fijo <=> root.jira-sitio-fijo;
                 correo <=> root.jira-correo;
                 clave <=> root.jira-clave;
                 conectar => { root.jira-conectar(); }
                 actualizar => { root.jira-actualizar(); }
-                olvidar => { root.jira-olvidar(); }
+                elegir(s) => { root.jira-elegir(s); }
+                tildar(i) => { root.jira-tildar(i); }
+                guardar => { root.jira-guardar(); }
+                olvidar(s) => { root.jira-olvidar(s); }
                 pagina => { root.jira-pagina(); }
                 cancelar => { root.cerrar-jira(); }
                 teclado => { root.teclado(); }
