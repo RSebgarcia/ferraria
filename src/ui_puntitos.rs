@@ -28,7 +28,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, WS_EX_TOPMOST,
 };
 
-pub const TITULO: &str = "ferraria-puntitos";
+/// En las pruebas, otro: se la busca por el titulo y encontraria la de la Ferraria abierta.
+pub const TITULO: &str = if cfg!(test) {
+    "ferraria-puntitos-prueba"
+} else {
+    "ferraria-puntitos"
+};
 /// Medidas en px logicos; las mismas que ui/panel-puntitos.slint.
 const TAMANO: (f32, f32) = (168.0, 66.0);
 /// Lo que mide el titulo de Edge, si la ventana no dice donde empieza la pagina.
@@ -413,6 +418,7 @@ fn poner(h: isize, c: Caja, mas: u32) {
 
 pub fn armar() -> Result<slint::Weak<PanelPuntitos>, slint::PlatformError> {
     let panel = PanelPuntitos::new()?;
+    panel.set_nombre(TITULO.into());
     let debil = panel.as_weak();
     let p = std::rc::Rc::new(Puntitos {
         panel,

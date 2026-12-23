@@ -29,6 +29,7 @@ component Accion inherits Rectangle {
 }
 
 export component PanelPuntitos inherits Window {
+    in property <string> nombre;
     in property <bool> menu;
     // Queda encima de las demas
     in property <bool> fija;
@@ -39,7 +40,7 @@ export component PanelPuntitos inherits Window {
     callback soltar();
     callback hacer(string);
 
-    title: "ferraria-puntitos";
+    title: nombre;
     no-frame: true;
     background: transparent;
     default-font-family: "Google Sans Flex";
