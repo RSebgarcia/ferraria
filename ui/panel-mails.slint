@@ -42,8 +42,10 @@ component Archivo inherits Rectangle {
     in property <ArchivoMail> datos;
     // Si tocarlo hace algo
     in property <bool> abre: true;
+    // Sin icono, el boton dice su nombre
     in property <string> otro-icono;
     in property <string> otro-nombre;
+    property <length> boton: otro-icono == "" ? 58px : 34px;
     callback clic();
     callback otro();
     height: 48px;
@@ -64,7 +66,7 @@ component Archivo inherits Rectangle {
     Linea {
         x: 46px;
         y: 5px;
-        width: parent.width - 94px;
+        width: parent.width - 60px - root.boton;
         height: 20px;
         text: datos.nombre;
         font-size: 13.5px;
@@ -73,7 +75,7 @@ component Archivo inherits Rectangle {
     Linea {
         x: 46px;
         y: 24px;
-        width: parent.width - 94px;
+        width: parent.width - 60px - root.boton;
         height: 18px;
         text: datos.detalle;
         font-size: 12.5px;
@@ -85,18 +87,27 @@ component Archivo inherits Rectangle {
         clicked => { root.clic(); }
     }
     if !datos.ocupado: Rectangle {
-        x: parent.width - 42px;
-        width: 34px;
+        x: parent.width - self.width - 7px;
+        width: root.boton;
         height: 34px;
         border-radius: 17px;
-        background: aparte.has-hover ? TintaMini.contenedor : transparent;
+        background: aparte.has-hover ? TintaMini.primario : root.otro-icono == "" ? TintaMini.realce : transparent;
         accessible-role: button;
         accessible-label: root.otro-nombre + " " + datos.nombre;
         accessible-action-default => { root.otro(); }
-        Simbolo {
+        if root.otro-icono != "": Simbolo {
             text: root.otro-icono;
             font-size: 20px;
-            color: TintaMini.texto-suave;
+            color: aparte.has-hover ? TintaMini.sobre-primario : TintaMini.texto-suave;
+        }
+        if root.otro-icono == "": Linea {
+            width: parent.width;
+            height: parent.height;
+            text: root.otro-nombre;
+            font-size: 13px;
+            font-weight: 500;
+            color: aparte.has-hover ? TintaMini.sobre-primario : TintaMini.sobre-realce;
+            horizontal-alignment: center;
         }
         aparte := TouchArea {
             mouse-cursor: pointer;
@@ -915,7 +926,6 @@ export component PanelMails inherits Window {
                                 y: floor(i / 2) * 56px;
                                 width: (lectura.width - 8px) / 2;
                                 datos: a;
-                                otro-icono: "\u{f090}";
                                 otro-nombre: "Save";
                                 clic => { root.abrir-adjunto(i); }
                                 otro => { root.guardar-adjunto(i); }
