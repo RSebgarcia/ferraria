@@ -15,8 +15,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, IsZoomed, SetLayeredWindowAttributes, SetPropW, SetWindowLongPtrW, SetWindowPos,
     ShowWindow, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, GWL_STYLE, HWND_BOTTOM, HWND_NOTOPMOST,
     HWND_TOPMOST, LWA_ALPHA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WINDOWPOS, WM_WINDOWPOSCHANGING, WS_CAPTION,
-    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WINDOWPOS, WM_NCACTIVATE, WM_NCPAINT,
+    WM_WINDOWPOSCHANGING, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 
 /// Un monitor, en pixeles fisicos.
@@ -125,6 +126,7 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
         SetPropW(hwnd, w!("NonRudeHWND"), hwnd);
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        SetWindowSubclass(hwnd, Some(sin_marco), 3, 0);
         if matches!(capa, Capa::Fondo | Capa::Escritorio) {
             // Que nunca suba: cada vez que Windows la quiera mover en la pila, va al fondo
             SetWindowSubclass(hwnd, Some(siempre_al_fondo), 1, 0);
@@ -222,6 +224,27 @@ pub fn debajo_de(titulo: &str, de: &str) {
     unsafe {
         SetWindowSubclass(h, Some(siempre_debajo), 2, d as usize);
         SetWindowPos(h, d, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+    }
+}
+
+/// A una ventana recortada, Windows le pinta encima su marco de antes cuando recibe un clic: dos franjas blancas a los
+/// costados, y se pierden las curvas (CAE-171). Las nuestras no tienen marco: que no lo dibuje nunca.
+unsafe extern "system" fn sin_marco(
+    hwnd: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    /// Los que usa Windows por dentro para dibujar el titulo y el borde
+    const DIBUJA_TITULO: u32 = 0xAE;
+    const DIBUJA_BORDE: u32 = 0xAF;
+    match msg {
+        WM_NCPAINT | DIBUJA_TITULO | DIBUJA_BORDE => 0,
+        // Con -1, el cambio de activa a inactiva no repinta el marco
+        WM_NCACTIVATE => DefSubclassProc(hwnd, msg, wp, -1),
+        _ => DefSubclassProc(hwnd, msg, wp, lp),
     }
 }
 

@@ -632,4 +632,58 @@ mod tests {
         });
         slint::run_event_loop_until_quit().unwrap();
     }
+
+    /// Windows no le pinta su marco a una ventana recortada cuando recibe un clic (CAE-171).
+    /// `cargo test el_clic_no_le_pinta_marco -- --ignored`
+    #[test]
+    #[ignore]
+    fn el_clic_no_le_pinta_marco() {
+        use windows_sys::Win32::Foundation::HWND;
+        use windows_sys::Win32::Graphics::Gdi::{GetPixel, GetWindowDC, ReleaseDC};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SendMessageW, WM_CONTEXTMENU, WM_NCACTIVATE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+        };
+        crate::pruebas::motor_de_dibujo();
+        ui_mails::de_prueba();
+        let p = PanelMini::new().unwrap();
+        p.set_animar(false);
+        p.set_nombre("ferraria-prueba-marco".into());
+        p.set_tipo("correo".into());
+        pintar_correo(&p);
+        p.set_abierto(true);
+        p.window()
+            .set_position(slint::PhysicalPosition::new(-30000, 200));
+        p.show().unwrap();
+        let mirar = |h: isize| -> Vec<u32> {
+            // El borde izquierdo y el derecho, a media altura
+            unsafe {
+                let dc = GetWindowDC(h as HWND);
+                let v = [2, 5, 100, 376].map(|x| GetPixel(dc, x, 90)).to_vec();
+                ReleaseDC(h as HWND, dc);
+                v
+            }
+        };
+        slint::Timer::single_shot(Duration::from_millis(1200), move || {
+            let h = monitores::ventana("ferraria-prueba-marco");
+            monitores::ubicar("ferraria-prueba-marco", monitores::Capa::Arriba);
+            crate::pase::recortar("ferraria-prueba-marco", &p);
+            slint::Timer::single_shot(Duration::from_millis(600), move || {
+                let _viva = &p;
+                let antes = mirar(h);
+                for (m, a) in [
+                    (WM_RBUTTONDOWN, 2),
+                    (WM_RBUTTONUP, 0),
+                    (WM_CONTEXTMENU, h as usize),
+                    (WM_NCACTIVATE, 1),
+                    (WM_NCACTIVATE, 0),
+                ] {
+                    unsafe { SendMessageW(h as HWND, m, a, 90 << 16 | 100) };
+                    println!("{m:#x}: {:x?} -> {:x?}", antes, mirar(h));
+                }
+                assert_eq!(antes, mirar(h));
+                slint::quit_event_loop().unwrap();
+            });
+        });
+        slint::run_event_loop_until_quit().unwrap();
+    }
 }
