@@ -324,7 +324,7 @@ component Ficha inherits Rectangle {
     teclas := FocusScope {
         focus-on-click: false;
         accessible-role: button;
-        accessible-label: "Move " + nombre + " with the arrow keys";
+        accessible-label: @tr("Move {} with the arrow keys", nombre);
         key-pressed(e) => {
             if (e.text == Key.LeftArrow) {
                 root.paso(-1, 0);
@@ -504,7 +504,7 @@ component Mapa inherits Rectangle {
             y: b == 1 ? 2px : b == 3 ? parent.height - 32px : (parent.height - self.height) / 2;
             opacity: tira && tirada == "" ? 0.35 : 1;
             icono: "\u{f7e5}";
-            nombre: "Bar";
+            nombre: @tr("Bar");
             elegida: f.clave == "";
             foco: root.foco == "lugar_barra";
             tomar(x, y) => {
@@ -618,10 +618,10 @@ component Mapa inherits Rectangle {
                 color: esta ? TintaMini.sobre-primario : TintaMini.texto;
             }
             t9 := Toque {
-                ayuda: libre ? "" : "The bar is here";
+                ayuda: libre ? "" : @tr("The bar is here");
                 mouse-cursor: libre ? pointer : default;
                 accessible-role: button;
-                accessible-label: (cy == 0 ? "Top" : cy == 2 ? "Bottom" : "") + (cx == 0 ? " left" : cx == 2 ? " right" : "");
+                accessible-label: cy == 0 ? (cx == 0 ? @tr("Top left") : cx == 2 ? @tr("Top right") : @tr("Top")) : cy == 2 ? (cx == 0 ? @tr("Bottom left") : cx == 2 ? @tr("Bottom right") : @tr("Bottom")) : cx == 0 ? @tr("Left") : @tr("Right");
                 clicked => {
                     if (es-barra) {
                         root.elegir("lugar_barra", lado);
@@ -639,7 +639,7 @@ component Mapa inherits Rectangle {
             Text {
                 x: 0px;
                 width: parent.width - 62px;
-                text: "Open with the mouse at the edge";
+                text: @tr("Open with the mouse at the edge");
                 font-size: 13px;
                 color: TintaMini.texto;
                 wrap: word-wrap;
@@ -652,7 +652,7 @@ component Mapa inherits Rectangle {
             TouchArea {
                 mouse-cursor: pointer;
                 accessible-role: switch;
-                accessible-label: "Open with the mouse at the edge";
+                accessible-label: @tr("Open with the mouse at the edge");
                 accessible-checked: f.prendido;
                 clicked => {
                     root.alternar(f.clave, !f.prendido);
@@ -843,7 +843,7 @@ component Fila inherits Rectangle {
         guardar := Boton {
             x: parent.width - self.width - 14px;
             icono: "\u{e161}";
-            texto: "Save";
+            texto: @tr("Save");
             principal: parent.cambiado;
             clic => {
                 root.escrito(f.clave, campo.text);
@@ -907,7 +907,7 @@ component Fila inherits Rectangle {
             x: parent.width - self.width - 14px;
             y: 6px;
             icono: "\u{e161}";
-            texto: "Save";
+            texto: @tr("Save");
             principal: parent.cambiado;
             clic => {
                 root.escrito(f.clave, hoja.text);
@@ -1111,7 +1111,7 @@ component Fila inherits Rectangle {
             teclas := FocusScope {
                 focus-on-click: false;
                 accessible-role: button;
-                accessible-label: "Move " + f.titulo + " with the arrow keys";
+                accessible-label: @tr("Move {} with the arrow keys", f.titulo);
                 key-pressed(e) => {
                     if (e.text == Key.UpArrow) {
                         root.paso(-1);
@@ -1617,7 +1617,7 @@ export component PanelAjustes inherits Window {
     in property <[SeccionAjuste]> secciones;
     // Las paginas por grupo: `detalle` es el titulo del grupo, en la primera de cada uno; `id`, su numero
     in property <[OpcionAjuste]> paginas;
-    in property <string> titulo: "Theme";
+    in property <string> titulo: @tr("Theme");
     in property <string> texto;
     // En la pagina del fondo, el fondo de ahora
     in property <image> vista;
@@ -1726,7 +1726,7 @@ export component PanelAjustes inherits Window {
                         width: parent.width - 56px;
                         clip: true;
                         Linea {
-                            text: "Search settings";
+                            text: @tr("Search settings");
                             visible: root.busca == "";
                             width: parent.width;
                             font-size: 14px;
@@ -1743,7 +1743,7 @@ export component PanelAjustes inherits Window {
                             selection-background-color: TintaMini.primario;
                             selection-foreground-color: TintaMini.sobre-primario;
                             accessible-role: text-input;
-                            accessible-label: "Search settings";
+                            accessible-label: @tr("Search settings");
                             edited => {
                                 root.buscar();
                             }
@@ -1752,15 +1752,15 @@ export component PanelAjustes inherits Window {
                 }
                 VerticalLayout {
                     x: 12px;
-                    y: 60px;
+                    y: 58px;
                     width: parent.width - 24px;
                     alignment: start;
                     for p in paginas: VerticalLayout {
                         if p.detalle != "": Rectangle {
-                            height: 29px;
+                            height: 26px;
                             Linea {
                                 x: 12px;
-                                y: 7px;
+                                y: 5px;
                                 height: 20px;
                                 text: p.detalle;
                                 font-size: 12.5px;
@@ -1816,7 +1816,7 @@ export component PanelAjustes inherits Window {
                 x: parent.width - 78px - self.width;
                 y: 14px;
                 icono: "\u{f053}";
-                texto: "Restart Ferraria to apply";
+                texto: @tr("Restart Ferraria to apply");
                 principal: true;
                 clic => {
                     root.hacer("reiniciar");
@@ -1828,7 +1828,7 @@ export component PanelAjustes inherits Window {
                 width: 40px;
                 height: 40px;
                 icono: "\u{e5cd}";
-                nombre: "Close";
+                nombre: @tr("Close");
                 puede: true;
                 clic => {
                     root.cerrar();
@@ -1885,13 +1885,13 @@ export component PanelAjustes inherits Window {
                             alignment: center;
                             spacing: 6px;
                             Text {
-                                text: root.vista.width > 0 ? "Your wallpaper, your colors" : "Make it yours";
+                                text: root.vista.width > 0 ? @tr("Your wallpaper, your colors") : @tr("Make it yours");
                                 font-size: 24px;
                                 font-weight: 500;
                                 color: TintaMini.texto;
                             }
                             Text {
-                                text: root.vista.width > 0 ? "Each wallpaper gives a matching palette. Shortcut: Alt+E." : "You can change everything later in this window.";
+                                text: root.vista.width > 0 ? @tr("Each wallpaper gives a matching palette. Shortcut: Alt+E.") : @tr("You can change everything later in this window.");
                                 font-size: 13.5px;
                                 color: TintaMini.texto-suave;
                                 wrap: word-wrap;

@@ -2,16 +2,17 @@
 //! mouse en ese rincon. Muestra lo de hoy, lo de la semana, lo que hay para hacer y lo que espera a alguien; ahi
 //! mismo se anota, se tilda, se cambia y se borra.
 //!
-//! Es de una persona sola: existe solo en la PC que tiene Documentos\Ferraria\ferraria-agenda.json (el archivo no va
-//! al repo). En las demas no se arma el panel ni se toma el atajo ni el rincon.
+//! Los datos estan en Documentos\Ferraria\ferraria-agenda.json, que no va al repo. Se crea con /agenda en el lanzador o
+//! desde los ajustes (CAE-162); sin crearla, o apagada, no se arma el panel ni se toma el atajo ni el rincon.
 //!
 //! Claude cambia el mismo archivo con ferraria-agenda.exe: con el panel abierto se mira cada tanto si cambio.
 
 use crate::agenda::{self, Agenda, Cambios, Nueva, Tarea};
 use crate::config::{Config, Medidas};
+use crate::idioma::{frase, mayuscula, tr, DIAS, MESES};
 use crate::monitores::{self, Monitor};
 use crate::ui_avisos::{avisar, Tipo};
-use crate::{ajustes, lugares};
+use crate::{ajustes, calendario, dicho, lugares};
 use crate::{ChipAgenda, FilaAgenda, PanelAgenda};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -36,6 +37,137 @@ const ENTRENO: [&str; 3] = ["lun", "mie", "vie"];
 
 static PRENDIDA: AtomicBool = AtomicBool::new(false);
 
+fn ruta() -> Option<PathBuf> {
+    agenda::carpeta_personal().map(|c| agenda::ruta(&c))
+}
+
+/// En las pruebas que dibujan, como si estuviera prendida (con la de la carpeta FERRARIA_AGENDA, si esta).
+#[cfg(test)]
+pub fn de_prueba() {
+    PRENDIDA.store(hay_archivo(), Ordering::Relaxed);
+}
+
+/// Si en esta PC ya se creo una, prendida o no.
+pub fn hay_archivo() -> bool {
+    ruta().is_some_and(|r| r.is_file())
+}
+
+/// Le deja dicho al conector donde esta (CAE-165).
+pub fn anotar_donde() {
+    if let (true, Some(c), Ok(exe)) = (
+        hay_archivo(),
+        agenda::carpeta_personal(),
+        std::env::current_exe(),
+    ) {
+        if let Some(del_programa) = exe.parent() {
+            agenda::anotar_carpeta(del_programa, &c);
+        }
+    }
+}
+
+/// La crea, o prende la que habia, y reinicia Ferraria, que vuelve con la agenda abierta.
+pub fn crear() {
+    let hecho = (|| {
+        let ruta = ruta().ok_or(tr("The agenda was not found.").to_string())?;
+        if ruta.is_file() {
+            // La que esta tiene que entenderse
+            agenda::leer(&ruta)?;
+            return Ok(false);
+        }
+        if let Some(c) = ruta.parent() {
+            std::fs::create_dir_all(c).map_err(|e| e.to_string())?;
+        }
+        agenda::cambiar(&ruta, |_| Ok(()))?;
+        Ok::<bool, String>(true)
+    })();
+    match hecho {
+        Ok(nueva) => {
+            ajustes::cambiar_agenda(|a| {
+                if nueva {
+                    *a = ajustes::DeAgenda::nueva(true);
+                }
+                a.prendida = true;
+            });
+            crate::ui_ajustes::reiniciar(&["--agenda", "1"]);
+        }
+        Err(e) => avisar("\u{e000}", "Agenda", &e, Tipo::Pedido),
+    }
+}
+
+/// Lo escrito despues de /agenda en el lanzador; None = no es para esto.
+pub fn buscado(t: &str) -> Option<&str> {
+    let t = t.trim_start();
+    let resto = t.get(..7).filter(|p| p.eq_ignore_ascii_case("/agenda"))?;
+    let _ = resto;
+    let resto = &t[7..];
+    (resto.is_empty() || resto.starts_with(char::is_whitespace)).then(|| resto.trim())
+}
+
+/// La agenda como esta en el archivo.
+pub fn leer() -> Agenda {
+    ruta()
+        .and_then(|r| agenda::leer(&r).ok())
+        .unwrap_or_default()
+}
+
+/// Le cambia algo, y si no se puede lo avisa.
+pub fn cambiar(f: impl FnOnce(&mut Agenda, &str) -> Result<(), String>) {
+    let Some(ruta) = ruta() else { return };
+    let hoy = hoy();
+    if let Err(e) = agenda::cambiar(&ruta, |a| f(a, &hoy)) {
+        avisar("\u{e000}", "Agenda", &e, Tipo::Pedido);
+    }
+}
+
+/// "llamar al banco mañana 15:00" -> la tarea, con su fecha y su hora.
+pub fn entender(texto: &str, hoy: &str, ahora: &str) -> Nueva {
+    let d = dicho::leer(texto, hoy, ahora);
+    if d.texto.is_empty() {
+        // Sin nada que hacer, lo que parecia una fecha es el texto
+        return Nueva {
+            titulo: texto.trim().into(),
+            ..Nueva::default()
+        };
+    }
+    Nueva {
+        titulo: crate::idioma::mayuscula(&d.texto),
+        fecha: d.fecha,
+        hora: d.hora,
+        repetir: d.repetir,
+        ..Nueva::default()
+    }
+}
+
+/// Como se entendio: "tomorrow · 15:00", "without a date".
+pub fn decir(n: &Nueva, hoy: &str) -> String {
+    let mut s = match &n.fecha {
+        Some(f) => agenda::decir_fecha(f, n.hora.as_deref(), hoy),
+        None => tr("without a date").into(),
+    };
+    if n.repetir > 0 {
+        s = format!("{s} · {}", agenda::decir_repetir(n.repetir));
+    }
+    s
+}
+
+/// Anota lo del lanzador y avisa como quedo.
+pub fn anotar(texto: &str) {
+    let Some(ruta) = ruta() else { return };
+    let hoy = hoy();
+    let n = entender(texto, &hoy, &ahora());
+    let dicho = format!("{}, {}", n.titulo, decir(&n, &hoy));
+    match agenda::cambiar(&ruta, |a| a.anotar(n, &hoy)) {
+        Ok(_) => avisar("\u{e878}", "Added to your agenda", &dicho, Tipo::Comun),
+        Err(e) => avisar("\u{e000}", "Agenda", &e, Tipo::Pedido),
+    }
+}
+
+/// La hora de ahora, "14:05".
+pub fn ahora() -> String {
+    let (h, m) = crate::ui_reloj::horas_y_minutos();
+    format!("{h}:{m}")
+}
+
 /// Si esta PC tiene agenda. Se decide al arrancar.
 pub fn prendida() -> bool {
     PRENDIDA.load(Ordering::Relaxed)
@@ -48,6 +180,8 @@ struct Panel {
     med: Medidas,
     /// Lo abrio el mouse desde el rincon: si se va sin tocarlo, se cierra. Cuantas miradas lleva afuera
     con_mouse: Cell<bool>,
+    /// El monitor donde esta
+    donde: Cell<Monitor>,
     afuera: Cell<u32>,
     /// Lo ultimo que se leyo, y cuando cambio el archivo esa vez
     agenda: RefCell<Agenda>,
@@ -62,6 +196,13 @@ struct Panel {
 
 thread_local! {
     static LA_AGENDA: RefCell<Option<Rc<Panel>>> = const { RefCell::new(None) };
+}
+
+/// Cambio lo de Google (CAE-140).
+pub fn repintar() {
+    if let Some(a) = LA_AGENDA.with_borrow(|a| a.clone()) {
+        a.pintar();
+    }
 }
 
 /// La abre en el monitor del mouse, o la cierra si estaba abierta.
@@ -97,7 +238,7 @@ pub(crate) fn cambios_de(
 ) -> Result<Cambios, String> {
     let titulo = titulo.trim();
     if titulo.is_empty() {
-        return Err("Falta qué hay que hacer.".into());
+        return Err(tr("Say what needs doing.").into());
     }
     Ok(Cambios {
         titulo: Some(titulo.to_string()),
@@ -121,7 +262,7 @@ pub fn mostrar_en(i: usize) {
     a.abrir(a.mons.get(i).copied().unwrap_or(a.mons[0]), false);
 }
 
-/// La abre en ese monitor, con el teclado, para cambiar esa tarea (desde el Inicio).
+/// La abre en ese monitor, con el teclado, para cambiar esa tarea (desde el Inicio y el lanzador).
 pub fn editar_en(i: usize, id: &str) {
     let Some(a) = LA_AGENDA.with_borrow(|a| a.clone()) else {
         return;
@@ -133,7 +274,7 @@ pub fn editar_en(i: usize, id: &str) {
 }
 
 /// La fecha de hoy en esta PC, como "2026-12-21".
-pub(crate) fn hoy() -> String {
+pub fn hoy() -> String {
     // SAFETY: GetLocalTime solo escribe la estructura que se le pasa.
     let t = unsafe {
         let mut t: SYSTEMTIME = std::mem::zeroed();
@@ -160,29 +301,6 @@ pub(crate) fn para_escribir(f: &str) -> String {
 }
 
 pub(crate) fn arriba(hoy: &str, a: &Agenda) -> (String, String, [bool; 3], i32) {
-    const DIAS: [&str; 7] = [
-        "Lunes",
-        "Martes",
-        "Miércoles",
-        "Jueves",
-        "Viernes",
-        "Sábado",
-        "Domingo",
-    ];
-    const MESES: [&str; 12] = [
-        "enero",
-        "febrero",
-        "marzo",
-        "abril",
-        "mayo",
-        "junio",
-        "julio",
-        "agosto",
-        "septiembre",
-        "octubre",
-        "noviembre",
-        "diciembre",
-    ];
     let num = |i: usize| {
         hoy.get(i..)
             .and_then(|s| s.get(..2))
@@ -194,14 +312,19 @@ pub(crate) fn arriba(hoy: &str, a: &Agenda) -> (String, String, [bool; 3], i32) 
     let hecho = [s.lun, s.mie, s.vie];
     let toca = [0, 2, 4].iter().position(|d| *d == semana);
     let cuantos = hecho.iter().filter(|h| **h).count();
+    let con_entreno = ajustes::agenda().entreno;
     let entreno = match toca {
-        Some(i) if !hecho[i] => "hoy toca entrenar".to_string(),
-        _ if cuantos == 3 => "entrenaste toda la semana".to_string(),
-        _ => format!("{cuantos} de 3 entrenos"),
+        Some(i) if !hecho[i] => tr("workout day").to_string(),
+        _ if cuantos == 3 => tr("you worked out all week").to_string(),
+        _ => frase("{} of 3 workouts", &[&cuantos]),
     };
     (
-        format!("{} {dia}", DIAS[semana.min(6)]),
-        format!("{} · {entreno}", MESES[(mes - 1).min(11)]),
+        format!("{} {dia}", mayuscula(tr(DIAS[semana.min(6)]))),
+        if con_entreno {
+            format!("{} · {entreno}", tr(MESES[(mes - 1).min(11)]))
+        } else {
+            crate::idioma::mayuscula(tr(MESES[(mes - 1).min(11)]))
+        },
         hecho,
         toca.map_or(-1, |i| i as i32),
     )
@@ -219,7 +342,7 @@ pub(crate) fn fila(a: &Agenda, t: &Tarea, seccion: i32, hoy: &str) -> FilaAgenda
         detalle.push(agenda::decir_repetir(t.repetir));
     }
     if t.esperando && t.fecha.is_some() {
-        detalle.push("espera a alguien".into());
+        detalle.push(tr("waiting on someone").into());
     }
     if let Some(j) = &t.jira {
         detalle.push(j.clave.clone());
@@ -240,6 +363,7 @@ pub(crate) fn fila(a: &Agenda, t: &Tarea, seccion: i32, hoy: &str) -> FilaAgenda
         tono,
         detalle: detalle.join(" · ").into(),
         en_curso: t.en_curso,
+        mira: calendario::es(&t.id),
     }
 }
 
@@ -247,7 +371,7 @@ fn titulo(nombre: &str, cuenta: usize, seccion: i32) -> FilaAgenda {
     FilaAgenda {
         tipo: 0,
         seccion,
-        titulo: nombre.into(),
+        titulo: tr(nombre).into(),
         cuenta: cuenta as i32,
         ..Default::default()
     }
@@ -257,10 +381,10 @@ fn titulo(nombre: &str, cuenta: usize, seccion: i32) -> FilaAgenda {
 fn filas(a: &Agenda, hoy: &str, todo: bool) -> Vec<FilaAgenda> {
     let mut v = Vec::new();
     let secciones = [
-        ("HOY", a.de_hoy(hoy)),
-        ("PRÓXIMOS 7 DÍAS", a.proximos(hoy, 7)),
-        ("PARA HACER", a.para_hacer()),
-        ("ESPERANDO A ALGUIEN", a.esperando()),
+        ("TODAY", a.de_hoy(hoy)),
+        ("NEXT 7 DAYS", a.proximos(hoy, 7)),
+        ("TO DO", a.para_hacer()),
+        ("WAITING ON SOMEONE", a.esperando()),
     ];
     for (i, (nombre, tareas)) in secciones.iter().enumerate() {
         if tareas.is_empty() {
@@ -278,7 +402,7 @@ fn filas(a: &Agenda, hoy: &str, todo: bool) -> Vec<FilaAgenda> {
             v.push(FilaAgenda {
                 tipo: 2,
                 seccion: i,
-                titulo: format!("Ver las {} que faltan", tareas.len() - hasta).into(),
+                titulo: frase("See the other {}", &[&(tareas.len() - hasta)]).into(),
                 ..Default::default()
             });
         }
@@ -300,7 +424,7 @@ impl Panel {
             Ok(a) => {
                 *self.agenda.borrow_mut() = a;
                 self.panel
-                    .set_vacio("Nada pendiente. Anotá algo arriba.".into());
+                    .set_vacio(tr("Nothing pending. Add something above.").into());
             }
             Err(e) => {
                 *self.agenda.borrow_mut() = Agenda::default();
@@ -317,6 +441,7 @@ impl Panel {
         p.set_debajo(debajo.into());
         p.set_entreno(ModelRc::new(VecModel::from(entreno.to_vec())));
         p.set_entreno_hoy(toca);
+        p.set_con_entreno(ajustes::agenda().entreno);
         let mut chips: Vec<ChipAgenda> = (a.en_tablero().iter())
             .map(|p| ChipAgenda {
                 id: p.id.as_str().into(),
@@ -325,7 +450,7 @@ impl Panel {
             })
             .collect();
         chips.push(ChipAgenda {
-            nombre: "Sin proyecto".into(),
+            nombre: tr("No project").into(),
             ..Default::default()
         });
         // Si el elegido ya no esta (se borro o se pauso), vuelve a "sin proyecto"
@@ -333,6 +458,7 @@ impl Panel {
             p.set_proyecto_elegido("".into());
         }
         p.set_proyectos(ModelRc::new(VecModel::from(chips)));
+        let a = calendario::con_eventos(&a, &hoy);
         p.set_filas(ModelRc::new(VecModel::from(filas(
             &a,
             &hoy,
@@ -369,6 +495,9 @@ impl Panel {
     }
 
     fn editar(&self, id: &str) {
+        if calendario::abrir(id) {
+            return;
+        }
         let a = self.agenda.borrow();
         let Ok(t) = a.tarea(id) else { return };
         let p = &self.panel;
@@ -416,6 +545,7 @@ impl Panel {
     }
 
     fn abrir(self: &Rc<Self>, m: Monitor, con_mouse: bool) {
+        calendario::mirar();
         // Sale de donde se eligio en los ajustes (Positions), como los demas paneles
         let (p, med, s) = (
             &self.panel,
@@ -430,6 +560,7 @@ impl Panel {
         crate::tamano::medir(p.window(), t.0, t.1);
         p.window().set_position(s.donde(&m, med, t));
         self.con_mouse.set(con_mouse);
+        self.donde.set(m);
         self.afuera.set(0);
         self.cierre.stop();
         self.tuvo.set(false);
@@ -477,10 +608,18 @@ impl Panel {
         let (o, t) = (w.position(), w.size());
         let afuera =
             !(o.x..o.x + t.width as i32).contains(&x) || !(o.y..o.y + t.height as i32).contains(&y);
-        // Abierta con el mouse y sin tocar: se va medio segundo despues de que el mouse sale
-        let vueltas = if afuera { self.afuera.get() + 1 } else { 0 };
+        // Abierta con el mouse y sin tocar: se va medio segundo despues de que el mouse sale, si no se eligio que quede.
+        // La punta y el marco, que es donde queda el mouse al abrirla, cuentan como adentro (CAE-173)
+        let m = self.donde.get();
+        let mide = (t.width as f32 / m.escala, t.height as f32 / m.escala);
+        let s = ajustes::sitio(lugares::Panel::Agenda);
+        let vueltas = if s.encima(&m, &self.med, mide, (x, y)) {
+            0
+        } else {
+            self.afuera.get() + 1
+        };
         self.afuera.set(vueltas);
-        let se_fue = self.con_mouse.get() && vueltas > 6;
+        let se_fue = self.con_mouse.get() && vueltas > 6 && !ajustes::agenda().fijo;
         if self.tuvo.get() || (clic && afuera) || se_fue {
             self.cerrar();
         }
@@ -506,10 +645,10 @@ pub fn armar(
     mons: &[Monitor],
     cfg: &Config,
 ) -> Result<slint::Weak<PanelAgenda>, slint::PlatformError> {
-    let Some(ruta) = agenda::carpeta_personal().map(|c| agenda::ruta(&c)) else {
+    let Some(ruta) = ruta() else {
         return Ok(slint::Weak::default());
     };
-    if !ruta.is_file() {
+    if !ruta.is_file() || !ajustes::agenda().prendida {
         return Ok(slint::Weak::default());
     }
     PRENDIDA.store(true, Ordering::Relaxed);
@@ -524,6 +663,7 @@ pub fn armar(
         mons: mons.to_vec(),
         med: cfg.medidas,
         con_mouse: Cell::new(false),
+        donde: Cell::new(mons[0]),
         afuera: Cell::new(0),
         agenda: RefCell::new(Agenda::default()),
         visto: Cell::new(None),
@@ -582,8 +722,7 @@ mod tests {
     #[ignore]
     fn dibuja_la_agenda() {
         crate::pruebas::motor_de_dibujo();
-        let ruta = agenda::ruta(std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
-        let a = agenda::leer(&ruta).unwrap_or_default();
+        let a = leer();
         let hoy = hoy();
         let paneles: Vec<_> = (0..2)
             .map(|i| {
@@ -601,7 +740,7 @@ mod tests {
                     })
                     .collect();
                 chips.push(ChipAgenda {
-                    nombre: "Sin proyecto".into(),
+                    nombre: tr("No project").into(),
                     ..Default::default()
                 });
                 p.set_proyectos(ModelRc::new(VecModel::from(chips)));
@@ -638,6 +777,71 @@ mod tests {
             slint::quit_event_loop().unwrap();
         });
         slint::run_event_loop().unwrap();
+    }
+
+    #[test]
+    fn entiende_lo_del_lanzador() {
+        // Un lunes a las 14:00
+        let e = |t: &str| {
+            let n = entender(t, "2026-12-21", "14:00");
+            (
+                n.titulo,
+                n.fecha.unwrap_or_default(),
+                n.hora.unwrap_or_default(),
+                n.repetir,
+            )
+        };
+        let va = |t: &str, f: &str, h: &str| (t.to_string(), f.to_string(), h.to_string(), 0);
+        for (t, r) in [
+            (
+                "llamar al banco mañana 15:00",
+                va("Llamar al banco", "2026-12-22", "15:00"),
+            ),
+            (
+                "call the bank tomorrow 3 pm",
+                va("Call the bank", "2026-12-22", "15:00"),
+            ),
+            (
+                "mañana llamar al banco",
+                va("Llamar al banco", "2026-12-22", ""),
+            ),
+            (
+                "dentista el viernes a las 9",
+                va("Dentista", "2026-12-25", "09:00"),
+            ),
+            ("pagar la luz 28/12", va("Pagar la luz", "2026-12-28", "")),
+            ("renovar en 2 semanas", va("Renovar", "2027-01-04", "")),
+            ("reunión 18:30", va("Reunión", "2026-12-21", "18:30")),
+            ("reunión 9:00", va("Reunión", "2026-12-22", "09:00")),
+            ("comprar 6 huevos", va("Comprar 6 huevos", "", "")),
+            // Con una hora, el dia puede estar en el medio (CAE-170)
+            (
+                "dentista el viernes a las 10 con Ana",
+                va("Dentista con Ana", "2026-12-25", "10:00"),
+            ),
+            ("gym lunes 19:00", va("Gym", "2026-12-21", "19:00")),
+            ("gym lunes 8:15", va("Gym", "2026-12-28", "08:15")),
+            ("gym lunes", va("Gym", "2026-12-28", "")),
+            ("salió 3:2", va("Salió 3:2", "", "")),
+            ("estudiar 2h", va("Estudiar 2h", "", "")),
+            ("cena 21h", va("Cena", "2026-12-21", "21:00")),
+            ("día de mar", va("Día de mar", "", "")),
+            ("regar a la mañana", va("Regar a la mañana", "", "")),
+            ("mañana", va("mañana", "", "")),
+        ] {
+            assert_eq!(e(t), r, "{t}");
+        }
+        let cada = (
+            "Regar".to_string(),
+            "2026-12-24".to_string(),
+            String::new(),
+            7,
+        );
+        assert_eq!(e("regar cada jueves"), cada);
+        assert_eq!(buscado("/agenda"), Some(""));
+        assert_eq!(buscado(" /Agenda  pagar "), Some("pagar"));
+        assert_eq!(buscado("/agendar"), None);
+        assert_eq!(buscado("/agénda"), None);
     }
 
     #[test]

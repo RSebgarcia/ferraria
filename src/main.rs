@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 
 mod actualizar;
+mod adjuntos;
 mod aeri;
 // La agenda la usa tambien el conector de Claude (src/bin/ferraria-agenda.rs), que usa el resto
 #[allow(dead_code)]
@@ -17,6 +18,7 @@ mod barra_windows;
 mod bordes;
 mod brillo;
 mod buzon;
+mod calendario;
 mod campanita;
 mod carteles;
 mod clima;
@@ -24,6 +26,7 @@ mod completa;
 mod config;
 mod correo;
 mod de_windows;
+mod dicho;
 mod edge;
 mod emojis;
 mod equipo;
@@ -31,12 +34,14 @@ mod estado;
 mod extras;
 mod fondos;
 mod glazewm;
+mod idioma;
 mod inactividad;
 mod inicio;
 mod jira;
 mod juegos;
 mod lanzador;
 mod letras;
+mod llevar;
 mod lugares;
 mod medios;
 mod menu_nativo;
@@ -50,6 +55,7 @@ mod notas_red;
 mod novedades;
 mod pase;
 mod pendientes;
+mod perfiles;
 mod pestanas;
 mod pomodoro;
 mod portapapeles;
@@ -89,6 +95,7 @@ mod ui_mini;
 mod ui_notas;
 mod ui_osd;
 mod ui_pendientes;
+mod ui_puntitos;
 mod ui_reloj;
 mod ui_sesion;
 mod ui_soltar;
@@ -143,6 +150,9 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     let pagina = ui_ajustes::esperar_a_la_anterior();
     let (mut cfg, aviso) = config::cargar();
     ajustes::arrancar(&mut cfg);
+    ajustes::la_agenda_de_antes(ui_agenda::hay_archivo());
+    ui_agenda::anotar_donde();
+    idioma::arrancar(ajustes::idioma());
     // La barra y el marco van a un tamano y lo que se despliega, a otro (CAE-92)
     let (interfaz, popups) = tamano::grupos(&monitores::lista(), cfg.medidas, cfg.tamano);
     let (mons, mons_p) = (interfaz.mons, popups.mons);
@@ -163,6 +173,12 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     let mut marcos = Vec::new();
     for (i, m) in mons.iter().enumerate() {
         let f = Marco::new()?;
+        if i == 0 {
+            // Slint arranca con el idioma de Windows: hay que decirselo siempre, con la primera ya creada
+            if slint::select_bundled_translation(idioma::actual()).is_err() {
+                registro::anotar("idioma: no se pudo poner en las pantallas");
+            }
+        }
         f.set_nombre(format!("ferraria-marco-{i}").into());
         f.set_superficie(config::color(&cfg.colores.superficie));
         f.set_izquierda(cfg.medidas.izquierda());
@@ -702,6 +718,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
             let _ = cambio.send(true);
         })
     };
+    let puntitos = ui_puntitos::armar()?;
     // Las tareas agrupadas y el cajon con su lista (CAE-71)
     let flotante = std::rc::Rc::new(ui_arrastre::Flotante::nuevo()?);
     let flota = flotante.panel();
@@ -760,6 +777,9 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     // Su Inicio en el segundo monitor y la agenda entera
     let (widgets, cabecera) = ui_inicio::armar(&mons, &cfg.medidas)?;
     let completa = ui_agenda_completa::armar(&mons, &cfg)?;
+    if ui_agenda::prendida() {
+        calendario::armar();
+    }
     let carteles_agenda = ui_agenda_avisos::armar(&mons, &cfg.medidas)?;
     // Los archivos de los discos, para el lanzador (CAE-81)
     archivos::arrancar();
@@ -850,6 +870,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     listas.iter().for_each(|w| traje(t, w.as_weak(), p, false));
     minis.iter().for_each(|w| traje(t, w.as_weak(), p, false));
     traje(t, flota.clone(), p, false);
+    traje(t, puntitos.clone(), p, false);
     traje(t, sesion.clone(), p, false);
     traje(t, menu.clone(), p, false);
     traje(t, osd.clone(), p, false);
@@ -909,6 +930,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                     // El titulo es una imagen: hay que dibujarlo de nuevo con el color nuevo (CAE-78)
                     let _ = cambio.send(false);
                     let (minis, flota) = (minis.clone(), flota.clone());
+                    let puntitos = puntitos.clone();
                     let relojes = relojes.clone();
                     let inactivas = inactivas.clone();
                     let (isla, tostadas) = (isla.clone(), tostadas.clone());
@@ -959,6 +981,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                         let relojes: Vec<_> = relojes.iter().filter_map(|r| r.upgrade()).collect();
                         let inactivas: Vec<_> =
                             inactivas.iter().filter_map(|r| r.upgrade()).collect();
+                        let puntitos = puntitos.upgrade();
                         let (flota, isla, tostadas) =
                             (flota.upgrade(), isla.upgrade(), tostadas.upgrade());
                         let (sesion, osd, menu) = (sesion.upgrade(), osd.upgrade(), menu.upgrade());
@@ -972,6 +995,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
                             (cabecera.upgrade(), carteles_agenda.upgrade());
                         let tintas = (minis.iter().map(|m| m.global::<TintaMini>()))
                             .chain(flota.iter().map(|v| v.global::<TintaMini>()))
+                            .chain(puntitos.iter().map(|v| v.global::<TintaMini>()))
                             .chain(isla.iter().map(|v| v.global::<TintaMini>()))
                             .chain(tostadas.iter().map(|v| v.global::<TintaMini>()))
                             .chain(sesion.iter().map(|v| v.global::<TintaMini>()))
@@ -1091,6 +1115,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         ui_ayuda::ubicar();
         monitores::ubicar(ui_arrastre::TITULO, Capa::Arriba);
         monitores::mostrar(ui_arrastre::TITULO, false);
+        monitores::ubicar(ui_puntitos::TITULO, Capa::Arriba);
+        monitores::mostrar(ui_puntitos::TITULO, false);
         ui_soltar::registrar();
         let mut linea = format!(
             "arranque: {} ms, {ok}/{} monitores con marco y barra",
@@ -1147,6 +1173,10 @@ mod pruebas {
             .with_winit_window_attributes_hook(|a| a.with_active(false))
             .select()
             .unwrap();
+        // Con FERRARIA_IDIOMA=es se dibuja en castellano (CAE-161)
+        crate::idioma::arrancar(&std::env::var("FERRARIA_IDIOMA").unwrap_or_default());
+        let _primera = crate::Marco::new().unwrap();
+        slint::select_bundled_translation(crate::idioma::actual()).unwrap();
     }
 
     /// Dibuja la barra en los cuatro bordes, afuera de la pantalla, y la guarda en la carpeta FERRARIA_VOLCAR

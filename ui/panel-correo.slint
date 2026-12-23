@@ -158,7 +158,7 @@ export component PanelCorreo inherits Window {
                         color: TintaMini.texto-suave;
                     }
                     cruz := Toque {
-                        ayuda: "Dismiss";
+                        ayuda: @tr("Dismiss");
                         mouse-cursor: pointer;
                         accessible-role: button;
                         accessible-label: self.ayuda;
@@ -174,19 +174,19 @@ export component PanelCorreo inherits Window {
                     alignment: start;
                     if codigo != "": Accion {
                         icono: copiado ? "\u{e668}" : "\u{e14d}";
-                        texto: copiado ? "Copied" : "Copy " + codigo;
+                        texto: copiado ? @tr("Copied") : @tr("Copy {}", codigo);
                         fuerte: true;
                         clic => { root.hacer("copiar"); }
                     }
                     Accion {
                         icono: "\u{e151}";
-                        texto: uno ? "Open" : "Open mail";
+                        texto: uno ? @tr("Open") : @tr("Open mail");
                         fuerte: codigo == "";
                         clic => { root.hacer("abrir"); }
                     }
                     if uno: Accion {
                         icono: "\u{e149}";
-                        texto: "Archive";
+                        texto: @tr("Archive");
                         clic => { root.hacer("archivar"); }
                     }
                 }

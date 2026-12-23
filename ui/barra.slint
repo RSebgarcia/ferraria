@@ -396,7 +396,7 @@ export component Barra inherits Window {
                                 fondo: contenedor;
                             }
                             toque := Toque {
-                                ayuda: "Workspace " + p.nombre + (p.nueva ? " · new activity" : "");
+                                ayuda: p.nueva ? @tr("Workspace {} · new activity", p.nombre) : @tr("Workspace {}", p.nombre);
                                 costado: !acostada;
                                 mouse-cursor: pointer;
                                 clicked => {
@@ -864,7 +864,7 @@ export component Barra inherits Window {
                                 root.reloj-clic();
                             }
                             changed has-hover => {
-                                root.ayuda(!self.has-hover ? "" : nota-nueva ? "You have a new note" : fecha, self.centro);
+                                root.ayuda(!self.has-hover ? "" : nota-nueva ? @tr("You have a new note") : fecha, self.centro);
                             }
                         }
                     }
@@ -1009,7 +1009,7 @@ export component Barra inherits Window {
                                 root.apagar();
                             }
                             changed has-hover => {
-                                root.ayuda(self.has-hover ? (apagado-ayuda != "" ? apagado-ayuda : "Session") : "", self.centro);
+                                root.ayuda(self.has-hover ? (apagado-ayuda != "" ? apagado-ayuda : @tr("Session")) : "", self.centro);
                             }
                         }
                     }

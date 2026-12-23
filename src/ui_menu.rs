@@ -3,6 +3,7 @@
 
 use crate::bandeja::{Accion, Icono};
 use crate::config::Config;
+use crate::idioma::tr;
 use crate::menu_nativo::{self, Menu, Opcion};
 use crate::monitores::{self, Monitor};
 use crate::ui_tareas::Lugar;
@@ -159,9 +160,9 @@ impl MenuBandeja {
             let suyas = lista.iter().enumerate();
             filas.extend(suyas.map(|(i, o)| (del_programa(o), Hacer::Suyo(i))));
         } else {
-            filas.push((nuestra("\u{e89e}", "Open"), Hacer::Abrir)); // open_in_new
+            filas.push((nuestra("\u{e89e}", tr("Open")), Hacer::Abrir)); // open_in_new
             if icono.de_windows().is_none() {
-                let f = nuestra("\u{e5d2}", "Open app menu"); // menu
+                let f = nuestra("\u{e5d2}", tr("Open app menu")); // menu
                 filas.push((f, Hacer::AbrirSuMenu));
             }
         }
@@ -171,7 +172,7 @@ impl MenuBandeja {
                 ..Default::default()
             };
             filas.push((linea, Hacer::Nada));
-            let f = nuestra("\u{e8f5}", "Hide from the bar"); // visibility_off
+            let f = nuestra("\u{e8f5}", tr("Hide from the bar")); // visibility_off
             filas.push((f, Hacer::Ocultar));
         }
         let alto: f32 = filas

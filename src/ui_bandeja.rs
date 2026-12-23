@@ -7,6 +7,7 @@ use crate::ajustes::{si, Opcion};
 use crate::apps;
 use crate::bandeja::{self, Accion, Icono};
 use crate::config::{Lado, Medidas};
+use crate::idioma::{frase, tr};
 use crate::monitores::{self, Monitor};
 use crate::{estado, novedades, sistema, ui_menu, ui_tareas, Barra, IconoBandeja, PanelBandeja};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
@@ -152,7 +153,7 @@ pub fn ocultos() -> Vec<(String, String)> {
     let nombre = |k: &str| match hay.iter().find(|i| i.clave == k) {
         Some(i) => i.nombre.clone(),
         // Cerrado: queda la clave, que es el nombre en minusculas
-        None => k.strip_prefix("n:").unwrap_or("Tray icon").into(),
+        None => k.strip_prefix("n:").unwrap_or(tr("Tray icon")).into(),
     };
     claves.into_iter().map(|k| (nombre(&k), k)).collect()
 }
@@ -249,8 +250,8 @@ pub fn armar(
             let ayuda = match &icono {
                 Some(ic) if !ic.texto.is_empty() => ic.texto.to_string(),
                 Some(ic) => ic.nombre.to_string(),
-                None if b.get_expandida() => "Collapse".into(),
-                None => format!("{} more", c.plegados()),
+                None if b.get_expandida() => tr("Collapse").into(),
+                None => frase("{} more", &[&c.plegados()]),
             };
             self::ayuda(&p, i, &m, &med, &ayuda, y + 11.0);
         });

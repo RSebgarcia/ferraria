@@ -1,8 +1,10 @@
 //! La tarjeta de pendientes de las utilidades y los avisos de los que tienen hora (CAE-102).
 
+use crate::agenda::{self, Agenda, Tarea};
+use crate::idioma::{frase, tr};
 use crate::pendientes::{self, Lista, Pendiente};
 use crate::ui_avisos::{self, avisar, Tipo};
-use crate::{config, ui_utilidades, PanelUtilidades, PendienteFila};
+use crate::{ajustes, config, ui_agenda, ui_utilidades, PanelUtilidades, PendienteFila};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -20,6 +22,8 @@ struct Pendientes {
     /// La hora de los botones rapidos. Si se escribe una, gana esa
     elegida: Cell<Option<i64>>,
     texto: RefCell<String>,
+    /// Las tareas de la agenda que se muestran: la fila -1 es la primera (CAE-166)
+    de_agenda: RefCell<Vec<String>>,
     /// Los que ya salieron sin nadie delante
     salidos: RefCell<Vec<u64>>,
     /// Solo mientras alguno espera su hora
@@ -50,6 +54,87 @@ fn hay_alguien() -> bool {
     }
 }
 
+/// Un renglon de la lista, sea de aca o de la agenda.
+struct Fila {
+    texto: String,
+    hecho: bool,
+    /// Para ordenarlos: minutos desde 1970
+    momento: Option<i64>,
+    vencido: bool,
+    /// Lo que dice abajo
+    cuando: String,
+    id: Cual,
+}
+
+enum Cual {
+    Propio(u64),
+    DeLaAgenda(String),
+}
+
+fn propia(p: Pendiente, ahora: i64) -> Fila {
+    Fila {
+        hecho: p.hecho,
+        momento: p.hora,
+        vencido: p.vencido(ahora),
+        cuando: (p.hora.map(|h| pendientes::decir(h, ahora))).unwrap_or_default(),
+        id: Cual::Propio(p.id),
+        texto: p.texto,
+    }
+}
+
+/// Lo de hoy de la agenda y lo que quedo de antes; lo tildado hoy sigue a la vista, por si fue sin querer.
+fn de_la_agenda(a: &Agenda, hoy: &str, ahora: i64) -> Vec<Fila> {
+    let hechas = a.tareas.iter().filter(|t| {
+        let de_hoy = t.fecha.as_deref().is_some_and(|f| f <= hoy);
+        t.hecha && de_hoy && t.hecha_el.as_deref() == Some(hoy) && a.a_la_vista(t)
+    });
+    let fila = |t: &Tarea| {
+        let fecha = t.fecha.as_deref().unwrap_or(hoy);
+        let hora = t.hora.as_deref();
+        let minutos = hora.and_then(|h| {
+            let (h, m) = h.split_once(':')?;
+            Some(h.parse::<i64>().ok()? * 60 + m.parse::<i64>().ok()?)
+        });
+        let atrasada = fecha < hoy;
+        let momento = (minutos.is_some() || atrasada)
+            .then(|| agenda::dia_de(fecha))
+            .flatten()
+            .map(|d| d * 1440 + minutos.unwrap_or(0));
+        let cuando = match hora {
+            _ if atrasada => agenda::decir_fecha(fecha, hora, hoy),
+            Some(h) => h.into(),
+            None => String::new(),
+        };
+        let de = a.nombre_de(&t.proyecto).unwrap_or(tr("Agenda"));
+        Fila {
+            texto: t.titulo.clone(),
+            hecho: t.hecha,
+            vencido: !t.hecha && momento.is_some_and(|m| m <= ahora),
+            momento,
+            cuando: match cuando.as_str() {
+                "" => de.into(),
+                c => format!("{de} · {c}"),
+            },
+            id: Cual::DeLaAgenda(t.id.clone()),
+        }
+    };
+    a.de_hoy(hoy).into_iter().chain(hechas).map(fila).collect()
+}
+
+/// Todo lo que hay que mostrar, en orden: lo que tiene hora, lo demas, y al final lo hecho.
+fn todas(lista: &Lista) -> Vec<Fila> {
+    let ahora = ahora();
+    let mut v: Vec<Fila> = (lista.ver().into_iter())
+        .map(|p| propia(p, ahora))
+        .collect();
+    let o = ajustes::agenda();
+    if o.prendida && o.en_pendientes && ui_agenda::hay_archivo() {
+        v.extend(de_la_agenda(&ui_agenda::leer(), &ui_agenda::hoy(), ahora));
+        v.sort_by_key(|f| (f.hecho, f.momento.is_none(), f.momento));
+    }
+    v
+}
+
 impl Pendientes {
     /// Despues de cada cambio. `bien`: si se pudo guardar.
     fn cambio(self: &Rc<Self>, bien: bool) {
@@ -73,20 +158,26 @@ impl Pendientes {
         let Some(p) = self.panel.upgrade() else {
             return;
         };
-        let ahora = ahora();
-        let v = self.lista.borrow().ver();
-        p.set_pendientes_faltan(v.iter().filter(|p| !p.hecho).count() as i32);
-        p.set_pendientes_hechos(v.iter().filter(|p| p.hecho).count() as i32);
-        let fila = |p: Pendiente| PendienteFila {
-            id: p.id as i32,
-            vencido: p.vencido(ahora),
-            hora: p
-                .hora
-                .map(|h| pendientes::decir(h, ahora))
-                .unwrap_or_default()
-                .into(),
-            texto: p.texto.into(),
-            hecho: p.hecho,
+        let v = todas(&self.lista.borrow());
+        p.set_pendientes_faltan(v.iter().filter(|f| !f.hecho).count() as i32);
+        // Los que se pueden limpiar: lo de la agenda queda en la agenda
+        let propio = |f: &&Fila| f.hecho && matches!(f.id, Cual::Propio(_));
+        p.set_pendientes_hechos(v.iter().filter(propio).count() as i32);
+        let mut suyas = self.de_agenda.borrow_mut();
+        suyas.clear();
+        let fila = |f: Fila| PendienteFila {
+            de_agenda: matches!(f.id, Cual::DeLaAgenda(_)),
+            id: match f.id {
+                Cual::Propio(id) => id as i32,
+                Cual::DeLaAgenda(id) => {
+                    suyas.push(id);
+                    -(suyas.len() as i32)
+                }
+            },
+            vencido: f.vencido,
+            hora: f.cuando.into(),
+            texto: f.texto.into(),
+            hecho: f.hecho,
         };
         let v: Vec<_> = v.into_iter().map(fila).collect();
         p.set_pendientes(ModelRc::new(VecModel::from(v)));
@@ -117,6 +208,20 @@ impl Pendientes {
         self.cambio(bien);
     }
 
+    fn tildar(self: &Rc<Self>, id: i32) {
+        if id > 0 {
+            let bien = self.lista.borrow_mut().tildar(id as u64);
+            return self.cambio(bien);
+        }
+        let cual = self.de_agenda.borrow().get((-id - 1) as usize).cloned();
+        let Some(cual) = cual else { return };
+        ui_agenda::cambiar(|a, hoy| {
+            let hecha = a.tarea(&cual)?.hecha;
+            a.tildar(&cual, !hecha, hoy).map(|_| ())
+        });
+        self.pintar();
+    }
+
     fn mirar(self: &Rc<Self>) {
         let mut v = self.lista.borrow().por_avisar(ahora());
         // Con todas las pantallas tapadas por un juego o un video no se veria: espera
@@ -135,7 +240,7 @@ impl Pendientes {
             avisar("\u{e855}", &uno.texto, &cuando, Tipo::Pedido);
         } else {
             let textos: Vec<&str> = v.iter().map(|p| p.texto.as_str()).collect();
-            let titulo = format!("{} reminders", v.len());
+            let titulo = frase("{} reminders", &[&v.len()]);
             avisar("\u{e855}", &titulo, &textos.join(" · "), Tipo::Pedido);
         }
         let ids: Vec<u64> = v.iter().map(|p| p.id).collect();
@@ -163,10 +268,9 @@ pub fn repasar() {
 /// El que sigue: que es y para cuando (vacio = sin hora). Es para la pantalla de inactividad (CAE-62).
 pub fn proximo() -> Option<(String, String)> {
     let p = ELLOS.with_borrow(|p| p.clone())?;
-    let v = p.lista.borrow().ver();
-    let p = v.into_iter().find(|p| !p.hecho)?;
-    let cuando = p.hora.map(|h| pendientes::decir(h, ahora()));
-    Some((p.texto, cuando.unwrap_or_default()))
+    let v = todas(&p.lista.borrow());
+    let f = v.into_iter().find(|f| !f.hecho)?;
+    Some((f.texto, f.cuando))
 }
 
 pub fn armar(panel: &PanelUtilidades) {
@@ -176,16 +280,14 @@ pub fn armar(panel: &PanelUtilidades) {
         lista: RefCell::new(Lista::abrir(&ruta)),
         elegida: Cell::new(None),
         texto: RefCell::default(),
+        de_agenda: RefCell::default(),
         salidos: RefCell::default(),
         reloj: slint::Timer::default(),
     });
     let p = yo.clone();
     panel.on_pendiente_anotar(move |t| p.anotar(&t));
     let p = yo.clone();
-    panel.on_pendiente_tildar(move |id| {
-        let bien = p.lista.borrow_mut().tildar(id as u64);
-        p.cambio(bien);
-    });
+    panel.on_pendiente_tildar(move |id| p.tildar(id));
     let p = yo.clone();
     panel.on_pendiente_borrar(move |id| {
         let bien = p.lista.borrow_mut().borrar(id as u64);
@@ -213,4 +315,95 @@ pub fn armar(panel: &PanelUtilidades) {
     });
     yo.cambio(true);
     ELLOS.set(Some(yo));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agenda::Nueva;
+
+    #[test]
+    fn suma_lo_de_hoy_de_la_agenda() {
+        let hoy = "2026-12-15";
+        let ahora = pendientes::momento(2026, 12, 15, 17, 0);
+        let mut a = Agenda::default();
+        for (titulo, fecha, hora) in [
+            ("sin hora", Some(hoy), None),
+            ("a las seis", Some(hoy), Some("18:00")),
+            ("a las nueve", Some(hoy), Some("09:00")),
+            ("de ayer", Some("2026-12-14"), None),
+            ("de mañana", Some("2026-12-16"), None),
+            ("algun dia", None, None),
+        ] {
+            let n = Nueva {
+                titulo: titulo.into(),
+                fecha: fecha.map(String::from),
+                hora: hora.map(String::from),
+                ..Nueva::default()
+            };
+            a.anotar(n, hoy).unwrap();
+        }
+        let ver = |a: &Agenda| {
+            let mut v = de_la_agenda(a, hoy, ahora);
+            v.sort_by_key(|f| (f.hecho, f.momento.is_none(), f.momento));
+            v
+        };
+        let v = ver(&a);
+        let textos: Vec<&str> = v.iter().map(|f| f.texto.as_str()).collect();
+        assert_eq!(textos, ["de ayer", "a las nueve", "a las seis", "sin hora"]);
+        let vencidos: Vec<bool> = v.iter().map(|f| f.vencido).collect();
+        assert_eq!(vencidos, [true, true, false, false]);
+        assert_eq!(v[2].cuando, "Agenda · 18:00");
+        assert_eq!(v[3].cuando, "Agenda");
+        // Tildada, queda al final hasta mañana
+        let Cual::DeLaAgenda(id) = &v[2].id else {
+            panic!()
+        };
+        a.tildar(id, true, hoy).unwrap();
+        let v = ver(&a);
+        assert_eq!((v.len(), v[3].texto.as_str()), (4, "a las seis"));
+        assert!(v[3].hecho && !v[3].vencido);
+        assert_eq!(de_la_agenda(&a, "2026-12-16", ahora + 1440).len(), 4);
+    }
+
+    /// `FERRARIA_VOLCAR=carpeta cargo test dibuja_los_pendientes -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_los_pendientes() {
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let p = PanelUtilidades::new().unwrap();
+        let e = Default::default();
+        let (sitios, ancho, alto) = crate::widgets::utiles(&["pendientes".to_string()], 1000.0, &e);
+        p.set_lugares(ModelRc::new(VecModel::from(sitios.to_vec())));
+        p.set_ancho(ancho);
+        let fila = |id, texto: &str, hora: &str, vencido, hecho| PendienteFila {
+            id,
+            texto: texto.into(),
+            hora: hora.into(),
+            vencido,
+            hecho,
+            de_agenda: id < 0,
+        };
+        p.set_pendientes_faltan(3);
+        p.set_pendientes(ModelRc::new(VecModel::from(vec![
+            fila(-1, "Llamar al plomero", "Casa · de ayer", true, false),
+            fila(1, "Mandar el informe", "Hoy 18:30", false, false),
+            fila(-2, "Regar las plantas", "Agenda", false, false),
+        ])));
+        p.set_animar(false);
+        p.set_abierto(true);
+        let w = p.window();
+        w.set_position(slint::PhysicalPosition::new(-30000, 200));
+        w.set_size(slint::LogicalSize::new(ancho + 25.0, alto + 25.0));
+        p.show().unwrap();
+        slint::Timer::single_shot(Duration::from_millis(1200), move || {
+            let f = p.window().take_snapshot().unwrap();
+            let color = image::ColorType::Rgba8;
+            let ruta = format!("{carpeta}/pendientes.png");
+            image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop_until_quit().unwrap();
+    }
 }

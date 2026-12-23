@@ -22,6 +22,8 @@ export struct FilaLanzador {
     app: bool,
     favorita: bool,
     cuenta: bool,
+    // Un archivo o una carpeta: se arrastra a otro programa (CAE-159)
+    se-lleva: bool,
     // Las secciones de lo buscado (CAE-127): el titulo va arriba de la fila, y `mas` es "Show N more".
     // `pos` es cuanto hay debajo de ella (la lista va de abajo hacia arriba; desde el borde de arriba, al reves) y `alto`, lo que mide con su titulo
     seccion: string,
@@ -173,7 +175,14 @@ component Ficha inherits Rectangle {
     in property <length> fila-y;
     // Con el teclado: primero los recientes y despues las acciones; -1 = ninguna
     in property <int> elegida;
+    // Si es la de un navegador: van sus perfiles en lugar de los recientes (CAE-163)
+    in property <bool> perfiles;
+    // Si es la de un archivo (CAE-159); de una app, vacios
+    in property <string> nombre;
+    in property <string> tamano;
+    in property <string> ruta;
     callback clic(int);
+    callback llevar(int);
 
     property <length> puente: 12px;
     property <length> desde: max(0px, fila-y);
@@ -221,15 +230,45 @@ component Ficha inherits Rectangle {
             y: 14px;
             width: parent.width - 40px;
             height: 18px;
-            text: "Recent";
+            text: perfiles ? @tr("Open with a profile") : @tr("Recent");
+            visible: nombre == "";
             font-size: 12.5px;
             font-weight: 600;
             color: TintaMini.primario;
         }
-        if recientes.length == 0: Linea {
+        if nombre != "": VerticalLayout {
+            x: 20px;
+            y: 18px;
+            width: parent.width - 40px;
+            alignment: start;
+            spacing: 8px;
+            Text {
+                text: nombre;
+                font-size: 17px;
+                font-weight: 600;
+                color: TintaMini.texto;
+                wrap: word-wrap;
+                max-height: 92px;
+                overflow: elide;
+            }
+            if tamano != "": Text {
+                text: tamano;
+                font-size: 13px;
+                color: TintaMini.primario;
+            }
+            Text {
+                text: ruta;
+                font-size: 12.5px;
+                color: TintaMini.texto-suave;
+                wrap: char-wrap;
+                max-height: 130px;
+                overflow: elide;
+            }
+        }
+        if recientes.length == 0 && nombre == "": Linea {
             y: 0px;
             height: parent.height - 76px;
-            text: "No recent files";
+            text: @tr("No recent files");
             font-size: 13px;
             color: TintaMini.contorno;
             horizontal-alignment: center;
@@ -257,7 +296,7 @@ component Ficha inherits Rectangle {
             }
             Linea {
                 x: 50px;
-                y: 7px;
+                y: f.detalle == "" ? 15px : 7px;
                 width: parent.width - 62px;
                 height: 19px;
                 text: f.titulo;
@@ -274,8 +313,17 @@ component Ficha inherits Rectangle {
                 font-size: 11.5px;
                 color: TintaMini.texto-suave;
             }
+            property <bool> llevado;
             sobre := TouchArea {
                 mouse-cursor: pointer;
+                changed pressed => { if (self.pressed) { llevado = false; } }
+                // Con el boton apretado y el mouse corrido, se lleva el archivo
+                moved => {
+                    if (!llevado && self.pressed && (abs(self.mouse-x - self.pressed-x) > 6px || abs(self.mouse-y - self.pressed-y) > 6px)) {
+                        llevado = true;
+                        root.llevar(i);
+                    }
+                }
                 clicked => {
                     root.clic(i);
                 }
@@ -329,6 +377,8 @@ component Fila inherits Rectangle {
     callback favorita();
     callback ocultar();
     callback derecho();
+    callback llevar();
+    property <bool> llevado;
     property <bool> con-botones: datos.app && (elegida || toque.has-hover || b1.encima || b2.encima);
     // Lo que ocupa el titulo de su seccion, arriba
     property <length> arriba: datos.seccion != "" ? 26px : 0px;
@@ -357,8 +407,18 @@ component Fila inherits Rectangle {
         toque := TouchArea {
             mouse-cursor: pointer;
             pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) {
+                    llevado = false;
+                }
                 if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
                     root.derecho();
+                }
+            }
+            // Con el boton apretado y el mouse corrido, se lleva el archivo
+            moved => {
+                if (datos.se-lleva && !llevado && self.pressed && (abs(self.mouse-x - self.pressed-x) > 6px || abs(self.mouse-y - self.pressed-y) > 6px)) {
+                    llevado = true;
+                    root.llevar();
                 }
             }
             clicked => {
@@ -439,7 +499,7 @@ component Fila inherits Rectangle {
             visible: con-botones || (datos.app && datos.favorita);
             x: parent.width - (con-botones ? 80px : 46px);
             icono: "\u{f09a}";  // star
-            nombre: datos.favorita ? "Unpin" : "Pin";
+            nombre: datos.favorita ? @tr("Unpin") : @tr("Pin");
             activo: datos.favorita;
             clic => {
                 root.favorita();
@@ -449,7 +509,7 @@ component Fila inherits Rectangle {
             visible: con-botones;
             x: parent.width - 46px;
             icono: "\u{e8f5}";  // visibility_off
-            nombre: "Hide from the launcher";
+            nombre: @tr("Hide from the launcher");
             clic => {
                 root.ocultar();
             }
@@ -554,6 +614,7 @@ export component PanelLanzador inherits Window {
     // Lo de una app, al costado (CAE-94, CAE-95)
     in property <[FilaFicha]> ficha-recientes;
     in property <[FilaFicha]> ficha-acciones;
+    in property <bool> ficha-perfiles;
     in-out property <bool> ficha;
     in-out property <int> ficha-elegida: -1;
     private property <int> ficha-de: -1;
@@ -567,6 +628,11 @@ export component PanelLanzador inherits Window {
     callback a-la-derecha(int) -> bool;
     callback ficha-clic(int);
     callback derecho(int);
+    in property <string> ficha-nombre;
+    in property <string> ficha-tamano;
+    in property <string> ficha-ruta;
+    callback llevar(int);
+    callback ficha-llevar(int);
     public function abrir-ficha(i: int, con-teclado: bool) {
         ficha-de = i;
         ficha-elegida = con-teclado ? 0 : -1;
@@ -699,7 +765,7 @@ export component PanelLanzador inherits Window {
                 a-ajustes := TouchArea {
                     mouse-cursor: pointer;
                     accessible-role: button;
-                    accessible-label: "Launcher settings";
+                    accessible-label: @tr("Launcher settings");
                     clicked => {
                         root.ajustes();
                     }
@@ -711,7 +777,7 @@ export component PanelLanzador inherits Window {
                 y: 21px;
                 width: fijadas.x - 108px;
                 height: 27px;
-                text: a-ajustes.has-hover ? "Launcher settings" : root.titulo;
+                text: a-ajustes.has-hover ? @tr("Launcher settings") : root.titulo;
                 font-size: 20px;
                 font-weight: 500;
             }
@@ -721,7 +787,7 @@ export component PanelLanzador inherits Window {
                 y: 50px;
                 width: fijadas.x - 108px;
                 height: 18px;
-                text: a-ajustes.has-hover ? "Win key, pinned and hidden apps" : root.detalle;
+                text: a-ajustes.has-hover ? @tr("Win key, pinned and hidden apps") : root.detalle;
                 font-size: 12.5px;
                 color: TintaMini.texto-suave;
             }
@@ -754,7 +820,7 @@ export component PanelLanzador inherits Window {
                 border-radius: 18px;
                 background: root.cabecera == 1 ? TintaMini.contenedor : TintaMini.superficie.transparentize(0.45);
                 if root.con-fijadas && fijadas.cuantas == 0: Linea {
-                    text: "Star an app to pin it here";
+                    text: @tr("Star an app to pin it here");
                     font-size: 12px;
                     color: TintaMini.texto-suave;
                     horizontal-alignment: center;
@@ -874,6 +940,9 @@ export component PanelLanzador inherits Window {
                 derecho => {
                     root.derecho(i);
                 }
+                llevar => {
+                    root.llevar(i);
+                }
             }
         }
 
@@ -887,8 +956,15 @@ export component PanelLanzador inherits Window {
             animate opacity { duration: root.animar && !root.ficha ? 120ms : 0ms; }
             recientes: root.ficha-recientes;
             acciones: root.ficha-acciones;
+            perfiles: root.ficha-perfiles;
             fila-y: root.ficha-y;
             elegida: root.ficha-elegida;
+            nombre: root.ficha-nombre;
+            tamano: root.ficha-tamano;
+            ruta: root.ficha-ruta;
+            llevar(i) => {
+                root.ficha-llevar(i);
+            }
             clic(i) => {
                 // Mientras se abre pasa por abajo del mouse: ese clic era para la fila
                 if (root.abre == 270px) {
@@ -977,7 +1053,7 @@ export component PanelLanzador inherits Window {
             if entrada.text == "": Linea {
                 x: 52px;
                 width: parent.width - 70px;
-                text: "Search, calculate, or type > for actions";
+                text: @tr("Search, calculate, or type > for actions");
                 font-size: 15px;
                 color: TintaMini.contorno;
             }
@@ -996,7 +1072,7 @@ export component PanelLanzador inherits Window {
                     selection-foreground-color: TintaMini.sobre-primario;
                     text-cursor-width: 2px;
                     accessible-role: text-input;
-                    accessible-label: "Search";
+                    accessible-label: @tr("Search");
                     edited => {
                         root.escrito();
                     }

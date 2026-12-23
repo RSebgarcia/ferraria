@@ -102,7 +102,7 @@ export component PanelModo inherits Window {
                 animar: animar;
                 height: titulo.preferred-height;
                 titulo := Text {
-                    text: "Windows";
+                    text: @tr("Windows");
                     font-size: 16px;
                     font-weight: 700;
                     color: texto;
@@ -115,7 +115,7 @@ export component PanelModo inherits Window {
                 height: bajada.preferred-height;
                 bajada := Text {
                     width: parent.width;
-                    text: "How windows are arranged, including the ones already open.";
+                    text: @tr("How windows are arranged, including the ones already open.");
                     font-size: 12px;
                     color: texto.transparentize(0.3);
                     wrap: word-wrap;
@@ -134,7 +134,7 @@ export component PanelModo inherits Window {
                     spacing: 3px;
                     Opcion {
                         icono: "\u{e8f1}";  // view_quilt
-                        texto: "Tiling";
+                        texto: @tr("Tiling");
                         elegida: modo == "tiling";
                         primario: primario;
                         tinta: superficie;
@@ -144,7 +144,7 @@ export component PanelModo inherits Window {
                     }
                     Opcion {
                         icono: "\u{e6fa}";  // select_window
-                        texto: "Floating";
+                        texto: @tr("Floating");
                         elegida: modo == "floating";
                         primario: primario;
                         tinta: superficie;
@@ -162,10 +162,10 @@ export component PanelModo inherits Window {
                 height: nota.preferred-height;
                 nota := Text {
                     width: parent.width;
-                    text: ocupado ? "Arranging windows…"
+                    text: ocupado ? @tr("Arranging windows…")
                         : modo == "floating"
-                            ? "Like classic Windows: move and resize them by hand. Alt+T tiles one."
-                            : "They arrange themselves. Alt+Shift+Space floats a single one.";
+                            ? @tr("Like classic Windows: move and resize them by hand. Alt+T tiles one.")
+                            : @tr("They arrange themselves. Alt+Shift+Space floats a single one.");
                     font-size: 11px;
                     color: texto.transparentize(0.45);
                     wrap: word-wrap;

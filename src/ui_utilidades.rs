@@ -5,6 +5,7 @@
 
 use crate::clima::Clima;
 use crate::config::{Config, Medidas};
+use crate::idioma::{frase, tr};
 use crate::lugares::Panel;
 use crate::monitores::{self, Monitor};
 use crate::pomodoro::{self, Pomodoro};
@@ -198,11 +199,11 @@ fn cielo(hora: u16) -> &'static str {
 /// Lo que falta hacer, abajo de la fecha. `ya`: el que sigue se ve al lado.
 fn quedan(faltan: i32, proximo: Option<&str>, ya: bool) -> String {
     match (faltan, proximo) {
-        (1, Some(p)) if !ya => format!("1 thing to do: {p}"),
-        (1, _) => "1 thing to do".into(),
-        (n, Some(p)) if !ya => format!("{n} things to do, the next one is {p}"),
-        (0, _) => "Nothing left to do".into(),
-        (n, _) => format!("{n} things to do"),
+        (1, Some(p)) if !ya => frase("1 thing to do: {}", &[&p]),
+        (1, _) => tr("1 thing to do").into(),
+        (n, Some(p)) if !ya => frase("{} things to do, the next one is {}", &[&n, &p]),
+        (0, _) => tr("Nothing left to do").into(),
+        (n, _) => frase("{} things to do", &[&n]),
     }
 }
 
@@ -402,8 +403,8 @@ impl Utilidades {
                     "\u{e405}".into(),
                     Some(medios::titulo()).filter(|t| !t.is_empty())?,
                 ),
-                "despierta" if p.get_despierta() => ("\u{efef}".into(), "Awake".into()),
-                "despierta" => ("\u{e1f9}".into(), "Can sleep".into()),
+                "despierta" if p.get_despierta() => ("\u{efef}".into(), tr("Awake").into()),
+                "despierta" => ("\u{e1f9}".into(), tr("Can sleep").into()),
                 _ => return None,
             };
             Some(DatoCabecera {
@@ -451,11 +452,11 @@ impl Utilidades {
     fn pintar_pomodoro(&self) {
         let (p, t, ahora) = (&self.panel, self.pomodoro.get(), ahora());
         let avance = t.avance(ahora);
-        let parte = if t.pausa { "Break" } else { "Focus" };
+        let parte = if t.pausa { tr("Break") } else { tr("Focus") };
         let empezado = t.pausa || t.anda() || avance > 0.0;
         p.set_pomodoro_anda(t.anda());
         p.set_pomodoro_pausa(t.pausa);
-        p.set_pomodoro_titulo(if empezado { parte } else { "Timer" }.into());
+        p.set_pomodoro_titulo(if empezado { parte } else { tr("Timer") }.into());
         p.set_pomodoro_parte(parte.into());
         p.set_pomodoro_reloj(pomodoro::reloj(t.resta(ahora)).into());
         p.set_pomodoro_avance(avance);
@@ -488,12 +489,12 @@ impl Utilidades {
             estado::cambiar(|e| e.pomodoro = Some(p));
             let n = match p.minutos(p.pausa) {
                 1 => "1 minute".to_string(),
-                n => format!("{n} minutes"),
+                n => frase("{} minutes", &[&n]),
             };
             let (titulo, mensaje) = if p.pausa {
-                ("Break time!", format!("{n} to breathe"))
+                ("Break time!", frase("{} to breathe", &[&n]))
             } else {
-                ("Back to it", format!("{n} of focus"))
+                ("Back to it", frase("{} of focus", &[&n]))
             };
             avisar("\u{e425}", titulo, &mensaje, Tipo::Pedido);
         }

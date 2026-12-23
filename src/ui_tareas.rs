@@ -3,6 +3,7 @@
 //! Arriba va la vista previa de cada ventana, con maximizar y cerrar; sale tambien con una sola (CAE-84).
 
 use crate::config::{self, Config, Lado, Medidas};
+use crate::idioma::{frase, tr};
 use crate::miniatura::Miniatura;
 use crate::monitores::{self, Monitor};
 use crate::pestanas::{Fila, Pestanas, Ventana};
@@ -342,7 +343,7 @@ impl Lista {
                     let n = if navegador { f.len() } else { cuantas };
                     let f = if lista { f } else { Vec::new() };
                     p.set_programa(nombre.into());
-                    let mas = if nueva { " · new activity" } else { "" };
+                    let mas = if nueva { tr(" · new activity") } else { "" };
                     p.set_detalle((detalle(n, navegador) + mas).into());
                     let caja = lugar.medir(vistas.len(), f.len(), y);
                     p.set_vistas(ModelRc::new(VecModel::from(vistas)));
@@ -528,8 +529,12 @@ fn resaltar(barras: &[Weak<Barra>], destino: Option<(usize, usize)>) {
 }
 
 fn detalle(n: usize, navegador: bool) -> String {
-    let que = if navegador { "tab" } else { "window" };
-    format!("{n} {que}{}", if n == 1 { "" } else { "s" })
+    match (n, navegador) {
+        (1, true) => tr("1 tab").into(),
+        (1, false) => tr("1 window").into(),
+        (_, true) => frase("{} tabs", &[&n]),
+        (_, false) => frase("{} windows", &[&n]),
+    }
 }
 
 fn a_slint(filas: Vec<Fila>) -> Vec<FilaTarea> {

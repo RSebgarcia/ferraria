@@ -3,27 +3,32 @@
 //! Con cuentas de Gmail (CAE-152 y CAE-154, `correo`): leer, archivar, borrar, contestar y escribir. Aparece solo si
 //! esta PC tiene el registro de Google. Con `FERRARIA_MAILS=1`, los mails son inventados y no sale nada.
 
+use crate::adjuntos::{self, Archivo};
 use crate::ajustes;
 use crate::buzon;
 use crate::config::{Config, Medidas};
-use crate::correo::{self, Carta, Correo, Cuerpo, Fallo, Llegado, Remitente, SinLeer, Tanda};
+use crate::correo::{
+    self, Adjunto, Carta, Correo, Cuerpo, Fallo, Llegado, Remitente, SinLeer, Tanda,
+};
+use crate::idioma::{corto, frase, tr, MESES};
 use crate::lanzador::normal;
 use crate::lugares::Panel;
 use crate::monitores::{self, Monitor};
 use crate::{
-    ui_ajustes, ui_avisos, ui_buzon, ui_lanzador, ui_mini, ventanas, CorreoMini, CuentaMail,
-    FilaMail, PanelMails,
+    ui_ajustes, ui_avisos, ui_buzon, ui_lanzador, ui_mini, ui_soltar, ventanas, ArchivoMail,
+    CorreoMini, CuentaMail, FilaMail, PanelMails,
 };
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows_sys::Win32::Foundation::{FILETIME, HWND, SYSTEMTIME};
 use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
-use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindow, SetForegroundWindow, GW_OWNER};
 
 /// En las pruebas, otro: si no, moverian la ventana de la Ferraria abierta.
 pub const TITULO: &str = if cfg!(test) {
@@ -55,6 +60,8 @@ const MARGEN: i64 = 5 * 60_000;
 const JUNTAR: Duration = Duration::from_millis(1200);
 /// Los que muestra la bandejita de la barra.
 const EN_LA_BARRA: usize = 5;
+/// Si se vuelve antes de esto de ver un adjunto, el mail sigue abierto (CAE-158).
+const VUELTA: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Default)]
 struct Mail {
@@ -79,7 +86,7 @@ struct Mail {
     nueva: bool,
     /// Venia con diseno: se muestra solo el texto
     con_diseno: bool,
-    adjuntos: Vec<String>,
+    adjuntos: Vec<Adjunto>,
     texto: String,
     /// En la papelera: no se ve mas
     borrado: bool,
@@ -139,6 +146,8 @@ enum Pregunta {
     TodoLeido(Vec<String>),
     /// Abrir el que no salio
     Abrir,
+    /// La carpeta donde se guardo un adjunto
+    Mostrar(PathBuf),
 }
 
 type Trabajo = Box<dyn FnOnce(&Correo) + Send>;
@@ -220,6 +229,8 @@ struct Borrador {
     texto: String,
     /// El mail al que contesta; 0 = uno nuevo
     responde: i32,
+    /// Los que lleva (CAE-158): se leen recien al mandarlo
+    archivos: Vec<Archivo>,
 }
 
 const CUENTAS: [(&str, &str, &str); 4] = [
@@ -271,8 +282,9 @@ fn respuesta(m: &Mail) -> Borrador {
             m.responder_a.clone()
         },
         asunto,
-        texto: format!("\n\n{} wrote:\n{}", m.de, citado.join("\n")),
+        texto: frase("\n\n{} wrote:\n{}", &[&m.de, &citado.join("\n")]),
         responde: m.id,
+        ..Default::default()
     }
 }
 
@@ -322,6 +334,12 @@ struct Bandeja {
     respuestas: RefCell<HashMap<i32, Borrador>>,
     /// A cual contesta lo que se esta escribiendo; 0 = es uno nuevo
     responde: Cell<i32>,
+    /// Los archivos de lo que se esta escribiendo
+    archivos: RefCell<Vec<Archivo>>,
+    /// Los adjuntos que se estan bajando: de que mail y cual
+    bajando: RefCell<HashSet<(i32, usize)>>,
+    /// El mail que se dejo para ver un adjunto, y cuando
+    vuelve: Cell<Option<(i32, Instant)>>,
     /// Lo que esta por salir, y lo que no salio
     mandando: RefCell<Option<Borrador>>,
     sin_salir: RefCell<Vec<Borrador>>,
@@ -459,6 +477,23 @@ pub fn archivar(id: i32) {
     }
 }
 
+/// Empieza un mail con ese archivo, o lo suma al que se esta escribiendo (CAE-159).
+pub fn mandar_archivo(ruta: PathBuf) {
+    if let Some(b) = la_bandeja() {
+        b.mostrar(None);
+        b.teclado();
+        b.sumar_archivos(&[ruta]);
+    }
+}
+
+/// Uno solo, sin abrirlo (CAE-172).
+pub fn uno_leido(id: i32) {
+    if let Some(b) = la_bandeja() {
+        b.leido(id);
+        b.repintar();
+    }
+}
+
 /// Todo lo de todas las cuentas.
 pub fn todo_leido() {
     if let Some(b) = la_bandeja() {
@@ -501,6 +536,14 @@ impl Bandeja {
         p.invoke_poner(escrito.into());
         self.pintar();
         p.invoke_lista_arriba();
+        // Se cerro para ver un adjunto: sigue en ese mail
+        if let Some((id, cuando)) = self.vuelve.take() {
+            let esta = self.vistos.borrow().iter().find(|f| f.0 == id).copied();
+            if let Some(f) = esta.filter(|_| cuando.elapsed() < VUELTA) {
+                self.elegir(id);
+                p.invoke_ver(f.1, f.2);
+            }
+        }
         // Aparece de una, tapando al lanzador, y recien ahi crece
         let animar = p.get_animar();
         p.set_animar(false);
@@ -530,7 +573,12 @@ impl Bandeja {
                 if !yo.panel.get_con_teclado() {
                     yo.panel.invoke_retomar();
                 }
-            } else if activa != 0 && activa != monitores::ventana(ui_lanzador::TITULO) {
+            } else if activa != 0
+                && activa != monitores::ventana(ui_lanzador::TITULO)
+                // Las de elegir un archivo son suyas
+                && unsafe { GetWindow(activa as HWND, GW_OWNER) } as isize
+                    != monitores::ventana(TITULO)
+            {
                 // Al cerrar, el teclado vuelve a la ultima que se uso
                 yo.antes.set(activa);
             }
@@ -579,7 +627,7 @@ impl Bandeja {
         let nuevas = |c: &Casilla| sin_leer_de(c, &mails, solo);
         let todas = CuentaMail {
             id: TODAS.into(),
-            nombre: "All mail".into(),
+            nombre: tr("All mail").into(),
             icono: "\u{e156}".into(),
             nuevas: casillas.iter().map(nuevas).sum(),
             ..Default::default()
@@ -638,7 +686,7 @@ impl Bandeja {
             });
             filas.push(FilaMail {
                 id: m.id,
-                dia: if otro { dia.into() } else { "".into() },
+                dia: if otro { tr(dia).into() } else { "".into() },
                 de: m.de.as_str().into(),
                 asunto: m.asunto.as_str().into(),
                 hora: m.hora.as_str().into(),
@@ -653,24 +701,24 @@ impl Bandeja {
         let trayendo = casillas.iter().filter(visible).any(|c| c.trayendo);
         let (icono, titulo, detalle) = match () {
             _ if !palabras.is_empty() && self.buscando.get() > 0 => {
-                ("\u{e8b6}", "Searching", "In all your Gmail")
+                ("\u{e8b6}", tr("Searching"), tr("In all your Gmail"))
             }
             _ if !palabras.is_empty() => (
                 "\u{e8b6}",
-                "Nothing matches",
+                tr("Nothing matches"),
                 // Lo que no se bajo lo busca Gmail, y a los programas no les contesta por media palabra
                 if self.correo.is_some() {
-                    "Gmail needs the whole word"
+                    tr("Gmail needs the whole word")
                 } else {
-                    "Try the sender or a word of the subject"
+                    tr("Try the sender or a word of the subject")
                 },
             ),
-            _ if trayendo => ("\u{e627}", "Loading your mail", ""),
-            _ => ("\u{e156}", "Nothing here", ""),
+            _ if trayendo => ("\u{e627}", tr("Loading your mail"), ""),
+            _ => ("\u{e156}", tr("Nothing here"), ""),
         };
         p.set_trayendo(trayendo);
         p.set_nada_icono(icono.into());
-        p.set_nada_titulo(titulo.into());
+        p.set_nada_titulo(tr(titulo).into());
         p.set_nada_detalle(detalle.into());
         p.set_largo(y);
         p.set_filas(modelo(filas));
@@ -699,7 +747,7 @@ impl Bandeja {
             p.set_cuando(
                 match m.dia {
                     "Today" => m.hora.clone(),
-                    d => format!("{d}, {}", m.hora),
+                    d => format!("{}, {}", tr(d), m.hora),
                 }
                 .into(),
             );
@@ -715,7 +763,7 @@ impl Bandeja {
             let texto = if m.entero { &m.texto } else { &m.resumen };
             p.set_texto(texto.as_str().into());
             p.set_con_diseno(m.con_diseno);
-            p.set_adjuntos(modelo(m.adjuntos.iter().map(SharedString::from).collect()));
+            self.pintar_adjuntos(m);
             p.set_vista(1);
             p.invoke_lectura_arriba();
         }
@@ -817,7 +865,7 @@ impl Bandeja {
         let r = las.iter().find(|r| r.0 == id);
         self.panel.set_w_desde(id.into());
         self.panel
-            .set_w_desde_nombre(r.map_or("Choose an address", |r| r.1.as_str()).into());
+            .set_w_desde_nombre(r.map_or(tr("Choose an address"), |r| r.1.as_str()).into());
     }
 
     fn maneja(&self, cuenta: &str) -> bool {
@@ -826,7 +874,7 @@ impl Bandeja {
     }
 
     fn pedir_permiso(self: &Rc<Self>, cuenta: &str) {
-        let t = format!("Sign in again to manage {}", self.nombre(cuenta));
+        let t = frase("Sign in again to manage {}", &[&self.nombre(cuenta)]);
         self.preguntar(&t, "Sign in", Pregunta::Entrar(cuenta.into()));
     }
 
@@ -852,6 +900,8 @@ impl Bandeja {
         p.set_w_asunto(b.asunto.as_str().into());
         p.set_w_texto(b.texto.as_str().into());
         p.set_w_error("".into());
+        *self.archivos.borrow_mut() = b.archivos.clone();
+        self.pintar_archivos();
         self.responde.set(b.responde);
         p.set_vista(2);
         if b.responde == 0 {
@@ -869,6 +919,7 @@ impl Bandeja {
             asunto: p.get_w_asunto().into(),
             texto: p.get_w_texto().into(),
             responde: self.responde.get(),
+            archivos: self.archivos.borrow().clone(),
         }
     }
 
@@ -951,7 +1002,7 @@ impl Bandeja {
         }
         // La firma sola no es algo escrito
         let texto = b.texto.trim() != firma(&b.desde).trim();
-        let algo = texto || !b.para.is_empty() || !b.asunto.is_empty();
+        let algo = texto || !b.para.is_empty() || !b.asunto.is_empty() || !b.archivos.is_empty();
         *self.borrador.borrow_mut() = algo.then_some(b);
     }
 
@@ -983,7 +1034,7 @@ impl Bandeja {
     fn enviar(self: &Rc<Self>) {
         let mut b = self.en_la_hoja();
         let Some(para) = direcciones(&b.para) else {
-            self.panel.set_w_error("Check the address".into());
+            self.panel.set_w_error(tr("Check the address").into());
             return self.panel.invoke_enfocar_para();
         };
         b.para = para;
@@ -992,7 +1043,7 @@ impl Bandeja {
             // Se desconecto mientras se escribia
             return self.decir("Choose who sends it", Duration::from_secs(4));
         };
-        let texto = format!("Sending from {desde}");
+        let texto = frase("Sending from {}", &[&desde]);
         let espera = espera_al_mandar();
         // Si habia otro esperando, ese ya no se deshace
         self.despachar();
@@ -1038,6 +1089,7 @@ impl Bandeja {
             para: b.para.clone(),
             asunto: b.asunto.clone(),
             texto: b.texto.clone(),
+            archivos: b.archivos.clone(),
             ..Default::default()
         };
         if let Some(m) = self.mails.borrow().iter().find(|m| m.id == b.responde) {
@@ -1063,10 +1115,15 @@ impl Bandeja {
         };
         let t = match f {
             // Pudo haber llegado y cortarse la respuesta: que mire antes de mandarlo dos veces
-            Fallo::SinRed => "No connection. Check Sent before trying again".to_string(),
-            Fallo::Otro(n) => format!("Gmail did not send the mail ({n})"),
-            Fallo::Apurado => "Gmail did not send it: too many requests".into(),
-            _ => "Not sent: sign in again first".into(),
+            Fallo::SinRed => tr("No connection. Check Sent before trying again").to_string(),
+            // Los programas, tambien adentro de un zip, no los deja pasar
+            Fallo::Otro(n) if !b.archivos.is_empty() => {
+                frase("Gmail did not accept the mail or its files ({})", &[&n])
+            }
+            Fallo::Otro(n) => frase("Gmail did not send the mail ({})", &[&n]),
+            Fallo::SinArchivo => tr("Not sent: a file was moved or cannot be read").into(),
+            Fallo::Apurado => tr("Gmail did not send it: too many requests").into(),
+            _ => tr("Not sent: sign in again first").into(),
         };
         self.anotar_afuera(cuenta, f);
         self.sin_salir.borrow_mut().push(b);
@@ -1110,6 +1167,10 @@ impl Bandeja {
                     self.reabrir(&b);
                 }
             }
+            Pregunta::Mostrar(r) => {
+                self.cerrar(false);
+                crate::sistema::mostrar_en_su_carpeta(&r.to_string_lossy());
+            }
         }
     }
 
@@ -1120,7 +1181,7 @@ impl Bandeja {
     }
 
     fn decir(self: &Rc<Self>, t: &str, cuanto: Duration) {
-        self.panel.set_aviso(t.into());
+        self.panel.set_aviso(tr(t).into());
         self.panel.set_aviso_deshacer(false);
         *self.pregunta.borrow_mut() = None;
         let yo = self.clone();
@@ -1140,7 +1201,7 @@ impl Bandeja {
             _ => ESPERA,
         };
         self.decir(t, cuanto);
-        self.panel.set_aviso_boton(boton.into());
+        self.panel.set_aviso_boton(tr(boton).into());
         self.panel.set_aviso_deshacer(true);
         *self.pregunta.borrow_mut() = Some(p);
     }
@@ -1332,8 +1393,8 @@ impl Bandeja {
             .map(|c| c.nuevas.unwrap_or(0))
             .sum();
         let t = match cuantos {
-            0 => "Mark everything as read?".into(),
-            n => format!("Mark {n} as read? This has no undo"),
+            0 => tr("Mark everything as read?").into(),
+            n => frase("Mark {} as read? This has no undo", &[&n]),
         };
         self.preguntar(&t, "Mark read", Pregunta::TodoLeido(si));
     }
@@ -1759,7 +1820,7 @@ impl Bandeja {
                 de: m.de.as_str().into(),
                 asunto: m.asunto.as_str().into(),
                 hora: match m.dia {
-                    "Yesterday" => m.dia.into(),
+                    "Yesterday" => tr(m.dia).into(),
                     _ => m.hora.as_str().into(),
                 },
                 cuenta: match casillas.iter().find(|c| c.id == m.cuenta) {
@@ -1897,9 +1958,10 @@ impl Bandeja {
             Fallo::Afuera => return,
             Fallo::SinPermiso => return self.pedir_permiso(cuenta),
             Fallo::Cancelado => return,
-            Fallo::SinRed => "No connection with Gmail".into(),
-            Fallo::Apurado => "Gmail asks to wait a minute".into(),
-            Fallo::Otro(n) => format!("Gmail did not answer well ({n})"),
+            Fallo::SinRed => tr("No connection with Gmail").into(),
+            Fallo::Apurado => tr("Gmail asks to wait a minute").into(),
+            Fallo::SinArchivo => tr("Could not read the file").into(),
+            Fallo::Otro(n) => frase("Gmail did not answer well ({})", &[&n]),
         };
         self.decir(&t, Duration::from_secs(5));
     }
@@ -2007,7 +2069,7 @@ impl Bandeja {
         m.mensaje = c.mensaje;
         m.referencias = c.referencias;
         m.texto = if c.texto.is_empty() {
-            "This mail has no text. Open it in the browser to see it.".into()
+            tr("This mail has no text. Open it in the browser to see it.").into()
         } else {
             c.texto
         };
@@ -2016,8 +2078,189 @@ impl Bandeja {
             let p = &self.panel;
             p.set_texto(m.texto.as_str().into());
             p.set_con_diseno(m.con_diseno);
-            p.set_adjuntos(modelo(m.adjuntos.iter().map(SharedString::from).collect()));
+            self.pintar_adjuntos(m);
         }
+    }
+
+    // --- Archivos (CAE-158) ---
+
+    fn pintar_adjuntos(&self, m: &Mail) {
+        let bajando = self.bajando.borrow();
+        let las = m.adjuntos.iter().enumerate().map(|(i, a)| {
+            let baja = bajando.contains(&(m.id, i));
+            let mide = crate::red::cantidad(a.bytes as f64);
+            ArchivoMail {
+                nombre: a.nombre.as_str().into(),
+                detalle: match () {
+                    _ if baja => tr("Downloading").into(),
+                    _ if adjuntos::es_programa(&a.nombre) => {
+                        frase("{}, save only", &[&mide]).into()
+                    }
+                    _ => mide.into(),
+                },
+                icono: adjuntos::icono(&a.nombre).into(),
+                ocupado: baja,
+            }
+        });
+        self.panel.set_adjuntos(modelo(las.collect()));
+    }
+
+    /// Los del mail elegido, si esta a la vista.
+    fn repintar_adjuntos(&self, id: i32) {
+        if self.elegido.get() == id && self.panel.get_abierto() {
+            if let Some(m) = self.mails.borrow().iter().find(|m| m.id == id) {
+                self.pintar_adjuntos(m);
+            }
+        }
+    }
+
+    /// El adjunto `i` del mail elegido: lo abre o, si es un programa, pregunta donde guardarlo.
+    fn abrir_adjunto(self: &Rc<Self>, i: usize) {
+        let id = self.elegido.get();
+        let programa = (self.mails.borrow().iter().find(|m| m.id == id))
+            .and_then(|m| m.adjuntos.get(i))
+            .is_some_and(|a| adjuntos::es_programa(&a.nombre));
+        if programa {
+            self.guardar_adjunto(i);
+        } else {
+            self.bajar(id, i, None);
+        }
+    }
+
+    fn guardar_adjunto(self: &Rc<Self>, i: usize) {
+        if self.correo.is_none() {
+            return self.decir("Test mail: nothing to save", Duration::from_secs(3));
+        }
+        let id = self.elegido.get();
+        let nombre = (self.mails.borrow().iter().find(|m| m.id == id))
+            .and_then(|m| m.adjuntos.get(i))
+            .map(|a| a.nombre.clone());
+        let Some(nombre) = nombre else { return };
+        let encima = monitores::ventana(TITULO);
+        std::thread::spawn(move || {
+            let Some(ruta) = adjuntos::donde_guardar(encima, &nombre) else {
+                return;
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(b) = la_bandeja() {
+                    b.bajar(id, i, Some(ruta));
+                }
+            });
+        });
+    }
+
+    /// Lo trae y lo deja en `donde`; sin decir donde, es para abrirlo.
+    fn bajar(self: &Rc<Self>, id: i32, i: usize, donde: Option<PathBuf>) {
+        if self.correo.is_none() {
+            return self.decir("Test mail: nothing to open", Duration::from_secs(3));
+        }
+        let cual = (self.mails.borrow().iter().find(|m| m.id == id)).and_then(|m| {
+            Some((
+                m.cuenta.clone(),
+                m.clave.clone(),
+                m.adjuntos.get(i)?.clone(),
+            ))
+        });
+        let Some((cuenta, clave, a)) = cual else {
+            return;
+        };
+        if !self.bajando.borrow_mut().insert((id, i)) {
+            return;
+        }
+        self.repintar_adjuntos(id);
+        let de = cuenta.clone();
+        let abre = donde.is_none();
+        self.aparte(
+            move |c| {
+                let b = c.adjunto(&de, &clave, &a)?;
+                Ok(match donde {
+                    Some(r) => adjuntos::escribir(&r, &b).map(|()| r),
+                    None => adjuntos::para_abrir(&a.nombre, &b),
+                })
+            },
+            move |yo, r: Result<std::io::Result<PathBuf>, Fallo>| {
+                yo.bajando.borrow_mut().remove(&(id, i));
+                yo.repintar_adjuntos(id);
+                match r {
+                    Err(f) => yo.fallo(&cuenta, f),
+                    Ok(Err(_)) => yo.decir("Could not save the file", Duration::from_secs(5)),
+                    Ok(Ok(ruta)) if abre => {
+                        // La bandeja se cierra: si no, lo taparia
+                        if yo.cerrar(false) {
+                            yo.vuelve.set(Some((id, Instant::now())));
+                        }
+                        crate::sistema::abrir(&ruta.to_string_lossy());
+                    }
+                    Ok(Ok(ruta)) => {
+                        let n = ruta.file_name().unwrap_or_default().to_string_lossy();
+                        let t = frase("Saved {}", &[&recortado(&n, 40)]);
+                        yo.preguntar(&t, "Show", Pregunta::Mostrar(ruta));
+                    }
+                }
+            },
+        );
+    }
+
+    fn pintar_archivos(&self) {
+        let v = self.archivos.borrow();
+        let las = v.iter().map(|a| ArchivoMail {
+            nombre: a.nombre.as_str().into(),
+            detalle: crate::red::cantidad(a.bytes as f64).into(),
+            icono: adjuntos::icono(&a.nombre).into(),
+            ocupado: false,
+        });
+        self.panel.set_w_archivos(modelo(las.collect()));
+    }
+
+    fn elegir_archivos(self: &Rc<Self>) {
+        let encima = monitores::ventana(TITULO);
+        std::thread::spawn(move || {
+            let v = adjuntos::cuales(encima);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(b) = la_bandeja().filter(|_| !v.is_empty()) {
+                    b.sumar_archivos(&v);
+                }
+            });
+        });
+    }
+
+    /// Los suma a lo que se escribe. Si no se estaba escribiendo, empieza uno.
+    fn sumar_archivos(self: &Rc<Self>, rutas: &[PathBuf]) {
+        if self.panel.get_vista() != 2 {
+            self.nuevo();
+            if self.panel.get_vista() != 2 {
+                return;
+            }
+        }
+        let mut mal = "";
+        {
+            let mut v = self.archivos.borrow_mut();
+            for r in rutas {
+                let Some(a) = Archivo::de(r) else {
+                    mal = "Folders cannot be attached. Zip them first";
+                    continue;
+                };
+                if v.iter().any(|b| b.ruta == a.ruta) {
+                    continue;
+                }
+                if v.iter().map(|b| b.bytes).sum::<u64>() + a.bytes > adjuntos::TOPE {
+                    mal = "Too big: Gmail sends up to 25 MB per mail";
+                    continue;
+                }
+                v.push(a);
+            }
+        }
+        self.pintar_archivos();
+        if !mal.is_empty() {
+            self.decir(mal, Duration::from_secs(5));
+        }
+    }
+
+    fn sacar_archivo(&self, i: usize) {
+        if i < self.archivos.borrow().len() {
+            self.archivos.borrow_mut().remove(i);
+        }
+        self.pintar_archivos();
     }
 
     /// El mail elegido, en Gmail. La bandeja se cierra: si no, lo taparia.
@@ -2094,7 +2337,7 @@ impl Bandeja {
 
     fn preguntar_si_soltar(self: &Rc<Self>) {
         let c = self.cuenta.borrow().clone();
-        let t = format!("Disconnect {c}?");
+        let t = frase("Disconnect {}?", &[&c]);
         self.preguntar(&t, "Disconnect", Pregunta::Soltar(c));
     }
 
@@ -2102,6 +2345,7 @@ impl Bandeja {
         if let Some(c) = &self.correo {
             c.olvidar(cuenta);
         }
+        std::thread::spawn(adjuntos::limpiar);
         // Con ella se va lo que se eligio, y la firma que se trajo de Gmail
         if ajustes::de_mails(|o| o.cuenta(cuenta).is_some()) {
             ajustes::cambiar_mails(|o| o.cuentas.retain(|c| c.correo != cuenta));
@@ -2142,6 +2386,14 @@ fn sin_leer_de(c: &Casilla, mails: &[Mail], solo: bool) -> i32 {
 fn firma(desde: &str) -> String {
     let (cuenta, direccion) = desde.split_once(' ').unwrap_or((desde, desde));
     ajustes::de_mails(|o| o.firma(cuenta, direccion).to_string())
+}
+
+/// Un nombre en poco lugar.
+fn recortado(t: &str, letras: usize) -> String {
+    match t.char_indices().nth(letras) {
+        Some((i, _)) => format!("{}...", &t[..i]),
+        None => t.into(),
+    }
 }
 
 fn espera_al_mandar() -> Duration {
@@ -2187,7 +2439,7 @@ fn casilla(correo: String, maneja: bool) -> Casilla {
 }
 
 /// De ms desde 1970 a la fecha y la hora de aca.
-fn en_hora_de_aca(ms: i64) -> SYSTEMTIME {
+pub(crate) fn en_hora_de_aca(ms: i64) -> SYSTEMTIME {
     let t = (ms * 10_000 + 116_444_736_000_000_000).max(0) as u64;
     let f = FILETIME {
         dwLowDateTime: t as u32,
@@ -2210,20 +2462,16 @@ fn fecha(t: &SYSTEMTIME, hoy: &SYSTEMTIME) -> (&'static str, String) {
         let (a, m) = if m < 3 { (a - 1, m + 9) } else { (a, m - 3) };
         a * 365 + a / 4 - a / 100 + a / 400 + (m * 153 + 2) / 5 + t.wDay as i64
     };
-    const MESES: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let mes = MESES[(t.wMonth as usize).clamp(1, 12) - 1];
+    let mes = corto(MESES[(t.wMonth as usize).clamp(1, 12) - 1]);
+    let del_mes = frase("{} {}", &[&mes, &t.wDay]);
     let hora = format!("{:02}:{:02}", t.wHour, t.wMinute);
     match dias(hoy) - dias(t) {
         ..=0 => ("Today", hora),
         1 => ("Yesterday", hora),
-        n if n < 7 => ("This week", format!("{mes} {}", t.wDay)),
-        _ if (t.wYear, t.wMonth) == (hoy.wYear, hoy.wMonth) => {
-            ("This month", format!("{mes} {}", t.wDay))
-        }
-        _ if t.wYear == hoy.wYear => ("Older", format!("{mes} {}", t.wDay)),
-        _ => ("Older", format!("{mes} {}, {}", t.wDay, t.wYear)),
+        n if n < 7 => ("This week", del_mes),
+        _ if (t.wYear, t.wMonth) == (hoy.wYear, hoy.wMonth) => ("This month", del_mes),
+        _ if t.wYear == hoy.wYear => ("Older", del_mes),
+        _ => ("Older", frase("{} {}, {}", &[&mes, &t.wDay, &t.wYear])),
     }
 }
 
@@ -2239,7 +2487,17 @@ pub fn armar(
     if mons.is_empty() || (!de_prueba && correo.is_none()) {
         return Ok(slint::Weak::default());
     }
+    std::thread::spawn(adjuntos::limpiar);
     let b = nueva(cfg.medidas, correo.map(Arc::new), mons)?;
+    let (uno, otro) = (b.clone(), b.clone());
+    ui_soltar::recibir_archivos(
+        TITULO,
+        move |encima| uno.panel.set_soltando(encima),
+        move |v| {
+            otro.sumar_archivos(&v);
+            otro.teclado();
+        },
+    );
     b.panel.show()?;
     let debil = b.panel.as_weak();
     LA_BANDEJA.set(Some(b.clone()));
@@ -2341,6 +2599,9 @@ fn nueva(
         cuenta: RefCell::new(TODAS.into()),
         elegido: Cell::new(0),
         borrador: RefCell::default(),
+        archivos: RefCell::default(),
+        bajando: RefCell::default(),
+        vuelve: Cell::new(None),
         responde: Cell::new(0),
         mandando: RefCell::default(),
         antes: Cell::new(0),
@@ -2414,7 +2675,17 @@ fn nueva(
         slint::Timer::single_shot(Duration::ZERO, move || yo.mas_viejos());
     });
     let yo = b.clone();
-    p.on_adjuntar(move || yo.decir("Test mail: nothing to attach", corto));
+    p.on_adjuntar(move || yo.elegir_archivos());
+    let yo = b.clone();
+    p.on_abrir_adjunto(move |i| yo.abrir_adjunto(i as usize));
+    let yo = b.clone();
+    p.on_guardar_adjunto(move |i| yo.guardar_adjunto(i as usize));
+    // Afuera del aviso de la fila: sacarla desde ahi mismo la dejaria a medio dibujar
+    let yo = b.clone();
+    p.on_sacar_archivo(move |i| {
+        let yo = yo.clone();
+        slint::Timer::single_shot(Duration::ZERO, move || yo.sacar_archivo(i as usize));
+    });
     Ok(b)
 }
 
@@ -2469,7 +2740,13 @@ fn inventados() -> Vec<Mail> {
         hora: hora.into(),
         nueva,
         con_diseno: cuenta == "ou",
-        adjuntos: adjuntos.iter().map(|a| a.to_string()).collect(),
+        adjuntos: (adjuntos.iter().zip([184_320, 6_400_000]))
+            .map(|(a, bytes)| Adjunto {
+                nombre: a.to_string(),
+                bytes,
+                ..Default::default()
+            })
+            .collect(),
         texto: texto.into(),
         en_bandeja: true,
         entero: true,
@@ -2909,8 +3186,38 @@ mod tests {
         assert_eq!(p.get_aviso_boton(), "Open");
         b.deshacer();
         assert_eq!(p.get_w_texto(), "Va");
+        // Los archivos van con lo que se escribe: vuelven con Undo y se van con Discard (CAE-158)
+        let ruta = std::env::temp_dir().join(format!("ferraria-va-{}.txt", std::process::id()));
+        std::fs::write(&ruta, "hola").unwrap();
+        b.sumar_archivos(&[ruta.clone(), ruta.clone(), std::env::temp_dir()]);
+        assert_eq!(b.archivos.borrow().len(), 1, "ni repetidos ni carpetas");
+        assert!(p.get_aviso().contains("Folders"));
+        b.archivos.borrow_mut()[0].bytes = adjuntos::TOPE;
+        let otra = ruta.with_extension("otra");
+        std::fs::write(&otra, "hola").unwrap();
+        b.sumar_archivos(std::slice::from_ref(&otra));
+        assert_eq!(b.archivos.borrow().len(), 1);
+        assert!(p.get_aviso().contains("25 MB"));
+        b.enviar();
+        assert_eq!(b.mandando.borrow().as_ref().unwrap().archivos.len(), 1);
+        b.deshacer();
+        assert_eq!(b.archivos.borrow().len(), 1);
+        assert_eq!(b.carta(&b.en_la_hoja()).unwrap().1.archivos.len(), 1);
+        b.sacar_archivo(0);
+        assert!(b.archivos.borrow().is_empty());
+        // Soltar uno sin estar escribiendo empieza un mail
+        b.descartar();
+        b.sumar_archivos(std::slice::from_ref(&ruta));
+        assert_eq!((p.get_vista(), b.archivos.borrow().len()), (2, 1));
+        b.escapar();
+        assert_eq!(b.borrador.borrow().as_ref().unwrap().archivos.len(), 1);
+        b.nuevo();
+        for r in [ruta, otra] {
+            std::fs::remove_file(r).unwrap();
+        }
         // Uno nuevo sale de la cuenta que se mira
         b.descartar();
+        assert!(b.borrador.borrow().is_none());
         b.ver_cuenta(z);
         b.nuevo();
         assert_eq!(p.get_w_desde(), "z@x.example z@x.example");
@@ -2931,6 +3238,7 @@ mod tests {
         let una = "marina.quiroga@x.example";
         let hojas: Vec<_> = [
             "entrar", "nada", "esperar", "cargar", "leer", "afuera", "escribir", "archivar",
+            "adjuntar", "soltar",
         ]
         .into_iter()
         .map(|n| {
@@ -2946,7 +3254,7 @@ mod tests {
                 "cargar" => b.casillas.borrow_mut()[0].trayendo = true,
                 _ => {}
             }
-            if ["leer", "afuera", "nada", "escribir", "archivar"].contains(&n) {
+            if !["entrar", "esperar", "cargar"].contains(&n) {
                 let ya = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
                 b.sumar_tanda(una, false, tanda(ya.as_secs() as i64 / 60, 50, true));
             }
@@ -2971,7 +3279,20 @@ mod tests {
                     Cuerpo {
                         texto: "Hola,\n\nTe paso el resumen.".into(),
                         con_fotos: true,
-                        adjuntos: vec!["Brief.pdf".into()],
+                        adjuntos: [
+                            ("Brief.pdf", 184_320),
+                            (
+                                "Fotos del taller y de la muestra de diciembre.zip",
+                                6_400_000,
+                            ),
+                            ("Setup.exe", 1_250_000),
+                        ]
+                        .map(|(n, bytes)| Adjunto {
+                            nombre: n.into(),
+                            bytes,
+                            ..Default::default()
+                        })
+                        .into(),
                         ..Default::default()
                     },
                 );
@@ -2987,6 +3308,18 @@ mod tests {
                 b.ver_cuenta(una);
                 b.nuevo();
                 b.panel.invoke_abrir_desde();
+            }
+            if ["adjuntar", "soltar"].contains(&n) {
+                b.nuevo();
+                *b.archivos.borrow_mut() = ["Presupuesto 2027.xlsx", "Frente.jpg", "Plano.pdf"]
+                    .map(|n| Archivo {
+                        ruta: n.into(),
+                        nombre: n.into(),
+                        bytes: 2_400_000,
+                    })
+                    .into();
+                b.pintar_archivos();
+                b.panel.set_soltando(n == "soltar");
             }
             if n == "archivar" {
                 b.elegir(3);

@@ -6,8 +6,10 @@
 
 mod mails;
 
+use crate::agenda;
 use crate::ajustes::{self, si, Ciudad, Opcion};
 use crate::config::{self, Config, Lado, Medidas, Tamano};
+use crate::idioma::{self, frase, tr};
 use crate::lugares::{paneles, Lugares, Panel, Sitio};
 use crate::monitores::{self, Monitor};
 use crate::sistema::{self, Orden};
@@ -15,12 +17,13 @@ use crate::tamano;
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_lanzador::{self, LISTA_ATAJOS, VARIANTES};
 use crate::ui_notas::Pareja;
+use crate::videos::Musica;
 use crate::widgets::{self, Forma, Widget, DEL_TABLERO, UTILES};
 use crate::{
-    actualizar, avisos, campanita, clima, estado, extras, fondos, inactividad, inicio, lanzador,
-    tema, ui_agenda, ui_bandeja, ui_inactividad, ui_mails, ui_notas, ui_osd, ui_reloj, ui_sesion,
-    ui_tablero, ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes,
-    SeccionAjuste,
+    actualizar, avisos, calendario, campanita, clima, estado, extras, fondos, inactividad, inicio,
+    lanzador, tema, ui_agenda, ui_agenda_completa, ui_bandeja, ui_inactividad, ui_inicio, ui_mails,
+    ui_notas, ui_osd, ui_pendientes, ui_reloj, ui_sesion, ui_tablero, ui_utilidades, ventanas,
+    Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -53,7 +56,8 @@ const AVISOS: usize = 11;
 const ATAJOS: usize = 12;
 const EXTRAS: usize = 13;
 pub const MAILS: usize = 14;
-const ACERCA: usize = 15;
+const AGENDA: usize = 15;
+const ACERCA: usize = 16;
 
 /// Las partes de la barra: nombre, icono, como se llama y que muestra.
 const PARTES: [(&str, &str, &str, &str); 10] = [
@@ -187,6 +191,10 @@ pub fn esperar_a_la_anterior() -> Option<usize> {
 
 /// Ya estan las ventanas: vuelve a la pagina de antes de reiniciar o, la primera vez, da la bienvenida.
 pub fn al_arrancar(pagina: Option<usize>) {
+    // Recien creada desde el lanzador (CAE-162)
+    if argumento("--agenda").is_some() {
+        return ui_agenda_completa::abrir_aca();
+    }
     let e = estado::leer();
     if !e.bienvenida && pagina.is_none() {
         // Una sola vez, se siga o no. Los extras son uno de sus pasos
@@ -205,11 +213,13 @@ pub fn al_arrancar(pagina: Option<usize>) {
     }
 }
 
-fn reiniciar(pagina: usize) {
+/// `con`: lo que se le dice a la nueva, por ejemplo a que pagina volver.
+pub fn reiniciar(con: &[&str]) {
     let pid = std::process::id().to_string();
     let nueva = std::env::current_exe().and_then(|exe| {
         std::process::Command::new(exe)
-            .args(["--despues-de", &pid, "--ajustes", &pagina.to_string()])
+            .args(["--despues-de", &pid])
+            .args(con)
             .spawn()
     });
     match nueva {
@@ -229,8 +239,8 @@ fn fila(tipo: i32, clave: &str, icono: &str, titulo: &str, detalle: &str) -> Fil
         tipo,
         clave: clave.into(),
         icono: icono.into(),
-        titulo: titulo.into(),
-        detalle: detalle.into(),
+        titulo: tr(titulo).into(),
+        detalle: tr(detalle).into(),
         ..Default::default()
     }
 }
@@ -245,6 +255,14 @@ fn llave(clave: &str, icono: &str, titulo: &str, detalle: &str) -> FilaAjuste {
         "cab_linea" => ajustes::encabezados().linea_del_dia,
         "cab_cielo" => ajustes::encabezados().sol_y_luna,
         "cab_titulos" => ajustes::encabezados().titulos,
+        "agenda" => ajustes::agenda().rincon,
+        "agenda_prendida" => ajustes::agenda().prendida,
+        "agenda_fijo" => ajustes::agenda().fijo,
+        "agenda_inicio" => ajustes::agenda().inicio,
+        "agenda_avisos" => ajustes::agenda().avisos,
+        "agenda_entreno" => ajustes::agenda().entreno,
+        "agenda_pendientes" => ajustes::agenda().en_pendientes,
+        "agenda_youtube" => ajustes::agenda().sin_bordes,
         c => ajustes::por_nombre(c).is_some_and(si),
     };
     FilaAjuste {
@@ -287,7 +305,7 @@ fn de_la_bandeja() -> Vec<FilaAjuste> {
 fn boton(clave: &str, icono: &str, titulo: &str, detalle: &str, b: (&str, &str)) -> FilaAjuste {
     FilaAjuste {
         boton_icono: b.0.into(),
-        boton: b.1.into(),
+        boton: tr(b.1).into(),
         ..fila(2, clave, icono, titulo, detalle)
     }
 }
@@ -303,7 +321,7 @@ fn opcion(id: &str, icono: &str, nombre: &str, elegida: bool) -> OpcionAjuste {
     OpcionAjuste {
         id: id.into(),
         icono: icono.into(),
-        nombre: nombre.into(),
+        nombre: tr(nombre).into(),
         elegida,
         ..Default::default()
     }
@@ -311,14 +329,14 @@ fn opcion(id: &str, icono: &str, nombre: &str, elegida: bool) -> OpcionAjuste {
 
 fn atajo(teclas: &str, que: &str) -> OpcionAjuste {
     OpcionAjuste {
-        teclas: lista(teclas.split(" + ").map(Into::into).collect()),
+        teclas: lista(teclas.split(" + ").map(|t| tr(t).into()).collect()),
         ..opcion("", "", que, false)
     }
 }
 
 fn seccion(titulo: &str, filas: Vec<FilaAjuste>) -> SeccionAjuste {
     SeccionAjuste {
-        titulo: titulo.into(),
+        titulo: tr(titulo).into(),
         numero: 0,
         filas: lista(filas),
     }
@@ -356,12 +374,15 @@ fn id_de(p: Option<Panel>) -> &'static str {
 /// Lleva a Positions, con ese panel ya elegido (None = la barra).
 fn sale(p: Option<Panel>) -> FilaAjuste {
     let (titulo, ahora) = match p {
-        None => ("Where the bar goes".into(), "In Positions"),
+        None => (tr("Where the bar goes").into(), "In Positions"),
         Some(p) => {
-            let nombre = de_panel(p).0.to_lowercase();
+            let nombre = tr(de_panel(p).0).to_lowercase();
             let varios = matches!(p, Panel::Avisos | Panel::Utilidades);
-            let s = if varios { "" } else { "s" };
-            let titulo = format!("Where the {nombre} come{s} from");
+            let titulo = if varios {
+                frase("Where the {} come from", &[&nombre])
+            } else {
+                frase("Where the {} comes from", &[&nombre])
+            };
             (titulo, ajustes::sitio(p).nombre())
         }
     };
@@ -372,11 +393,11 @@ fn sale(p: Option<Panel>) -> FilaAjuste {
 /// Donde hay que llevar el mouse para abrirlo.
 fn con_el_mouse(p: Panel) -> String {
     let s = ajustes::sitio(p);
-    let nombre = s.nombre().to_lowercase();
+    let nombre = tr(s.nombre()).to_lowercase();
     if s.esquina() == 0 {
-        format!("In the middle of the {nombre} edge")
+        frase("In the middle of the {} edge", &[&nombre])
     } else {
-        format!("At the {nombre} corner")
+        frase("At the {} corner", &[&nombre])
     }
 }
 
@@ -407,8 +428,11 @@ const fn pagina(
     }
 }
 
+/// Va con el numero de version en su lugar.
+const DE_LA_VERSION: &str = "Ferraria for Windows {}, GPL-3.0 license.";
+
 /// En el orden en que se ven, con el titulo del grupo en la primera de cada uno.
-const PAGINAS: [Pagina; 15] = [
+const PAGINAS: [Pagina; 16] = [
     pagina(
         TEMA,
         "Look",
@@ -487,6 +511,13 @@ const PAGINAS: [Pagina; 15] = [
         "Your accounts, and how you read and send.",
     ),
     pagina(
+        AGENDA,
+        "",
+        "\u{e878}",
+        "Agenda",
+        "Tasks, reminders and projects, only on this PC.",
+    ),
+    pagina(
         AVISOS,
         "",
         "\u{e7f4}",
@@ -507,17 +538,7 @@ const PAGINAS: [Pagina; 15] = [
         "Extras",
         "Free programs that Ferraria works with. Each one is optional and comes from its authors.",
     ),
-    pagina(
-        ACERCA,
-        "",
-        "\u{e88e}",
-        "About",
-        concat!(
-            "Ferraria for Windows ",
-            env!("CARGO_PKG_VERSION"),
-            ", GPL-3.0 license."
-        ),
-    ),
+    pagina(ACERCA, "", "\u{e88e}", "About", DE_LA_VERSION),
 ];
 
 /// Las que hay en esta PC: sin el registro de Google no hay mails.
@@ -631,28 +652,34 @@ impl Ventana {
                 .count();
             match cuantas {
                 0 => (
-                    "Nothing found".into(),
+                    tr("Nothing found").into(),
                     "Try another word, like volume, corner or color.",
                 ),
-                1 => ("1 result".into(), "You can change it right here."),
-                c => (format!("{c} results"), "You can change them right here."),
+                1 => (tr("1 result").into(), "You can change it right here."),
+                c => (
+                    frase("{} results", &[&c]),
+                    "You can change them right here.",
+                ),
             }
         } else {
             let p = PAGINAS.iter().find(|p| p.n == n);
             let p = p.map_or(
-                ("Welcome to Ferraria", "Five quick steps to make it yours."),
+                ("Welcome to Ferraria", "Six quick steps to make it yours."),
                 |p| (p.nombre, p.texto),
             );
-            (p.0.to_string(), p.1)
+            (tr(p.0).to_string(), p.1)
         };
         p.set_titulo(titulo.into());
-        p.set_texto(texto.into());
+        p.set_texto(match texto {
+            DE_LA_VERSION => frase(texto, &[&actualizar::VERSION]).into(),
+            t => tr(t).into(),
+        });
         if self.entradas.row_count() != paginas().count() {
             let v = vec![OpcionAjuste::default(); paginas().count()];
             self.entradas.set_vec(v);
         }
         let entradas = paginas().map(|p| OpcionAjuste {
-            detalle: p.grupo.into(),
+            detalle: tr(p.grupo).into(),
             ..opcion(
                 &p.n.to_string(),
                 p.icono,
@@ -668,7 +695,9 @@ impl Ventana {
         p.set_falta_reiniciar(
             self.medidas.0 != self.medidas.1.get()
                 || self.tamano.0 != self.tamano.1.get()
-                || self.glaze != si(Opcion::GlazeWm),
+                || self.glaze != si(Opcion::GlazeWm)
+                || ajustes::idioma() != idioma::actual()
+                || falta_la_agenda(),
         );
         let igual = !desde_cero
             && self.secciones.row_count() == v.len()
@@ -720,6 +749,7 @@ impl Ventana {
                 seccion("How it opens", vec![sale(Some(Panel::Lanzador))]),
             ],
             MAILS => self.mails(),
+            AGENDA => agenda(),
             AVISOS => self.avisos(),
             ATAJOS => self.atajos(),
             EXTRAS => vec![seccion("Programs", de_extras(&extras::estan()))],
@@ -744,7 +774,7 @@ impl Ventana {
                         f.opciones.iter().map(|o| o.nombre.to_string()).collect();
                     let todo = format!(
                         "{} {} {} {} {}",
-                        p.nombre,
+                        tr(p.nombre),
                         s.titulo,
                         f.titulo,
                         f.detalle,
@@ -759,14 +789,14 @@ impl Ventana {
                         16 => {
                             let salen = paneles().map(|o| sale(Some(o.0)));
                             filas.extend(
-                                salen.filter(|f| esta(&format!("{} {}", p.nombre, f.titulo))),
+                                salen.filter(|f| esta(&format!("{} {}", tr(p.nombre), f.titulo))),
                             );
                         }
                         // De los atajos, solo los que dicen eso
                         8 => {
                             let dice = |o: &OpcionAjuste| {
                                 let teclas: Vec<String> = o.teclas.iter().map(Into::into).collect();
-                                esta(&format!("shortcut {} {}", o.nombre, teclas.join(" ")))
+                                esta(&format!("shortcut atajo {} {}", o.nombre, teclas.join(" ")))
                             };
                             let van: Vec<_> = f.opciones.iter().filter(dice).collect();
                             if !van.is_empty() {
@@ -806,6 +836,7 @@ impl Ventana {
         ];
         let elegir = opcion("elegir_fondo", "\u{e413}", "Choose a wallpaper", false);
         let pasos = vec![
+            seccion("Language", vec![del_idioma()]),
             seccion(
                 "Wallpaper",
                 vec![
@@ -1119,7 +1150,7 @@ impl Ventana {
         let f = match elegido {
             None => FilaAjuste {
                 boton_icono: "\u{f7e5}".into(),
-                boton: "What it shows".into(),
+                boton: tr("What it shows").into(),
                 unidad: format!("ir:{BARRA}").into(),
                 ..fila(16, "", "", "Bar", "One edge, the same on every screen.")
             },
@@ -1129,19 +1160,21 @@ impl Ventana {
                 let clave = id_de(Some(p));
                 FilaAjuste {
                     puntas: p.con_mouse(),
-                    // La agenda no tiene llave: si esta en la lista, esta prendida
-                    prendido: p == Panel::Agenda || ajustes::por_nombre(clave).is_some_and(si),
+                    prendido: match p {
+                        Panel::Agenda => ajustes::agenda().rincon,
+                        _ => ajustes::por_nombre(clave).is_some_and(si),
+                    },
                     primero: s.celda().0,
                     ultimo: s.celda().1,
                     boton_icono: "\u{e037}".into(),
-                    boton: "See it".into(),
+                    boton: tr("See it").into(),
                     unidad: "mapa_ver".into(),
                     ..fila(
                         16,
                         clave,
                         icono,
                         nombre,
-                        &format!("{}. {como}.", s.nombre()),
+                        &format!("{}. {}.", tr(s.nombre()), tr(como)),
                     )
                 }
             }
@@ -1181,8 +1214,8 @@ impl Ventana {
     /// Dice cual se tuvo que mover.
     fn contar(&self, otro: Option<Panel>, l: &Lugares, por: &str) {
         *self.paso.borrow_mut() = otro.map_or(String::new(), |o| {
-            let va = l.de(o).nombre().to_lowercase();
-            format!("{} moved to the {va}{por}", de_panel(o).0)
+            let va = tr(l.de(o).nombre()).to_lowercase();
+            frase("{} moved to the {}{}", &[&tr(de_panel(o).0), &va, &tr(por)])
         });
     }
 
@@ -1500,7 +1533,7 @@ impl Ventana {
 
     fn acerca(&self) -> Vec<SeccionAjuste> {
         let tarjeta = |icono, nombre, detalle: &str| OpcionAjuste {
-            detalle: detalle.into(),
+            detalle: tr(detalle).into(),
             ..opcion("", icono, nombre, false)
         };
         let tarjetas = vec![
@@ -1526,14 +1559,15 @@ impl Ventana {
             _ if !actualizar::se_actualiza() => {
                 "This copy was built from its source folder and updates from there".into()
             }
-            Paso::Nada => format!("Version {}", actualizar::VERSION),
-            Paso::Mirando => "Checking…".into(),
-            Paso::Bajando(v) => format!("Downloading version {v}…"),
-            Paso::AlDia => format!("Version {} is the latest", actualizar::VERSION),
-            Paso::Lista(v) => {
-                format!("Version {v} is ready: it starts the next time Ferraria opens")
-            }
-            Paso::Fallo(e) => (*e).into(),
+            Paso::Nada => frase("Version {}", &[&actualizar::VERSION]),
+            Paso::Mirando => tr("Checking…").into(),
+            Paso::Bajando(v) => frase("Downloading version {}…", &[&v]),
+            Paso::AlDia => frase("Version {} is the latest", &[&actualizar::VERSION]),
+            Paso::Lista(v) => frase(
+                "Version {} is ready: it starts the next time Ferraria opens",
+                &[&v],
+            ),
+            Paso::Fallo(e) => tr(e).into(),
         };
         let icono = "\u{e923}";
         let mut versiones = vec![match paso {
@@ -1564,6 +1598,7 @@ impl Ventana {
         }
         let credito = |icono, titulo, detalle| fila(2, "", icono, titulo, detalle);
         vec![
+            seccion("Language", vec![del_idioma()]),
             seccion("Updates", versiones),
             seccion(
                 "More",
@@ -1657,6 +1692,21 @@ impl Ventana {
                 let _ = self.tx.send(Orden::Avisos);
             }
             "inactividad_musica" => ui_inactividad::cambiar(|d| d.con_musica = v),
+            "agenda" | "agenda_prendida" | "agenda_fijo" | "agenda_inicio" | "agenda_avisos"
+            | "agenda_entreno" | "agenda_pendientes" | "agenda_youtube" => {
+                ajustes::cambiar_agenda(|a| match clave {
+                    "agenda" => a.rincon = v,
+                    "agenda_prendida" => a.prendida = v,
+                    "agenda_fijo" => a.fijo = v,
+                    "agenda_inicio" => a.inicio = v,
+                    "agenda_avisos" => a.avisos = v,
+                    "agenda_pendientes" => a.en_pendientes = v,
+                    "agenda_youtube" => a.sin_bordes = v,
+                    _ => a.entreno = v,
+                });
+                ui_inicio::repasar();
+                ui_pendientes::repasar();
+            }
             "cab_linea" | "cab_cielo" | "cab_titulos" => {
                 ajustes::cambiar_encabezados(|e| match clave {
                     "cab_linea" => e.linea_del_dia = v,
@@ -1721,6 +1771,9 @@ impl Ventana {
             return;
         }
         match clave {
+            "idioma" => ajustes::poner_idioma(id),
+            "agenda_cierre" => ajustes::cambiar_agenda(|a| a.cierre = id.into()),
+            "agenda_musica" => ajustes::cambiar_agenda(|a| a.musica = id.into()),
             "modo" => tema::elegir(|a| a.modo = id.into()),
             "esquema" => tema::elegir(|a| a.esquema = id.into()),
             "variante" => tema::elegir(|a| {
@@ -1824,7 +1877,7 @@ impl Ventana {
 
     fn en_ciudad(self: &Rc<Self>, c: Ciudad) {
         let donde = if c.lugar.is_empty() {
-            "Approximate location"
+            tr("Approximate location")
         } else {
             c.nombre.as_str()
         };
@@ -1839,7 +1892,24 @@ impl Ventana {
             return;
         }
         match que {
-            "reiniciar" => reiniciar(self.pagina.get()),
+            "reiniciar" => reiniciar(&["--ajustes", &self.pagina.get().to_string()]),
+            "agenda_crear" => ui_agenda::crear(),
+            "agenda_abrir" => {
+                self.cerrar();
+                ui_agenda_completa::abrir_aca();
+            }
+            "calendario_cancelar" => calendario::cancelar(),
+            q if q.starts_with("calendario_entrar:") => {
+                calendario::entrar(q.split_once(':').map_or("", |p| p.1));
+            }
+            q if q.starts_with("calendario_soltar:") => {
+                calendario::soltar(q.split_once(':').map_or("", |p| p.1));
+            }
+            "agenda_carpeta" => {
+                if let Some(c) = agenda::carpeta_personal() {
+                    sistema::abrir(&c.to_string_lossy());
+                }
+            }
             "buscar_version" => actualizar::buscar(),
             "empezar" => self.abrir(Some(TEMA)),
             "ver_bienvenida" => self.abrir(Some(BIENVENIDA)),
@@ -1847,7 +1917,7 @@ impl Ventana {
             "mapa_de_siempre" => {
                 self.mover_barra(Lado::Izquierda);
                 ajustes::poner_lugares(Lugares::DE_SIEMPRE);
-                *self.paso.borrow_mut() = "Everything is back in its place".into();
+                *self.paso.borrow_mut() = tr("Everything is back in its place").into();
                 self.pintar(false);
             }
             "elegir_fondo" => {
@@ -1912,7 +1982,7 @@ fn de_extras(estan: &[bool]) -> Vec<FilaAjuste> {
             let con = |detalle: &str, b| boton(&que, e.icono, e.nombre, detalle, b);
             match extras::paso(i) {
                 Some(Paso::Espera) => quieta("Waiting for the other one to finish"),
-                Some(Paso::Bajando(p)) => quieta(&format!("Downloading… {p} %")),
+                Some(Paso::Bajando(p)) => quieta(&frase("Downloading… {} %", &[&p])),
                 Some(Paso::Instalando) => quieta("Installing… Windows may ask for permission"),
                 // Es el unico que Ferraria abre al arrancar
                 Some(Paso::Listo) if e.nombre == "GlazeWM" => FilaAjuste {
@@ -1922,7 +1992,7 @@ fn de_extras(estan: &[bool]) -> Vec<FilaAjuste> {
                         ("\u{f053}", "Restart"),
                     )
                 },
-                _ if estan[i] => quieta(&format!("Installed · {}", e.que)),
+                _ if estan[i] => quieta(&frase("Installed · {}", &[&tr(e.que)])),
                 Some(Paso::Fallo(m)) => con(m, ("\u{e5d5}", "Try again")),
                 _ => con(
                     &format!("{} · {} MB", e.que, e.megas),
@@ -1986,7 +2056,7 @@ fn notitas() -> Vec<FilaAjuste> {
         Pareja::Con(otro, si) => {
             let mut v = soltar(
                 "\u{e0cb}",
-                &format!("Paired with {otro}"),
+                &frase("Paired with {}", &[&otro]),
                 if si {
                     "Connected. The notes are in the dashboard"
                 } else {
@@ -2058,6 +2128,243 @@ fn isla() -> FilaAjuste {
         "\u{f06a}",
         "Dynamic island",
         "New songs and notifications at the top of the screen",
+    )
+}
+
+/// Con el nombre en los dos idiomas: asi lo encuentra quien no entiende el que esta puesto (CAE-161).
+/// Prendida o apagada, o con los widgets puestos o sacados, distinto de como arranco.
+fn falta_la_agenda() -> bool {
+    let a = ajustes::agenda();
+    let va = a.prendida && ui_agenda::hay_archivo();
+    va != ui_agenda::prendida() || (va && a.inicio != ui_inicio::puesto())
+}
+
+/// Las cuentas de Google Calendar (CAE-140).
+fn de_google() -> SeccionAjuste {
+    let mut filas = Vec::new();
+    for c in calendario::cuentas() {
+        if c.afuera {
+            filas.push(boton(
+                &format!("calendario_entrar:{}", c.correo),
+                "\u{e000}",
+                &c.correo,
+                "Google asks you to sign in again",
+                ("\u{e898}", "Sign in"),
+            ));
+        }
+        filas.push(boton(
+            &format!("calendario_soltar:{}", c.correo),
+            "\u{e878}",
+            &c.correo,
+            "The calendars you have ticked in Google",
+            ("\u{e5cd}", "Disconnect"),
+        ));
+    }
+    // Las de los mails, sin tener que elegirlas de nuevo. El permiso es otro: Google lo pide igual
+    if !calendario::entrando() {
+        let ya = calendario::cuentas();
+        let faltan = ui_mails::cuentas().into_iter();
+        filas.extend(
+            faltan
+                .filter(|m| !ya.iter().any(|c| c.correo.eq_ignore_ascii_case(&m.id)))
+                .map(|m| {
+                    boton(
+                        &format!("calendario_entrar:{}", m.id),
+                        "\u{e878}",
+                        &m.id,
+                        "You already use it for mail. Google asks you once for the calendar",
+                        ("\u{e145}", "Connect"),
+                    )
+                }),
+        );
+    }
+    let t = if filas.is_empty() {
+        "Connect Google Calendar"
+    } else {
+        "Add account"
+    };
+    filas.push(if calendario::entrando() {
+        let b = ("\u{e5cd}", "Cancel");
+        boton(
+            "calendario_cancelar",
+            "\u{e145}",
+            t,
+            "Finish in the browser",
+            b,
+        )
+    } else {
+        let d = "Your events in the agenda, only to look at. You sign in on Google's page";
+        boton("calendario_entrar:", "\u{e145}", t, d, ("\u{e145}", "Add"))
+    });
+    seccion("Google Calendar", filas)
+}
+
+/// La pagina de la agenda (CAE-162).
+fn agenda() -> Vec<SeccionAjuste> {
+    if !ui_agenda::hay_archivo() {
+        return vec![seccion(
+            "",
+            vec![
+                boton(
+                    "agenda_crear",
+                    "\u{e878}",
+                    "Create my agenda",
+                    "It stays in your Documents. Ferraria restarts, it takes two seconds",
+                    ("\u{e145}", "Create"),
+                ),
+                fila(
+                    10,
+                    "",
+                    "",
+                    "",
+                    "Open it or add to it by typing /agenda in the launcher.",
+                ),
+            ],
+        )];
+    }
+    let mut primera = vec![llave(
+        "agenda_prendida",
+        "\u{e878}",
+        "Use the agenda",
+        "Turning it off deletes nothing",
+    )];
+    if ui_agenda::prendida() {
+        primera.push(boton(
+            "agenda_abrir",
+            "\u{e89e}",
+            "Open the agenda",
+            "Also with /agenda in the launcher or Win + Alt + H",
+            ("\u{e89e}", "Open"),
+        ));
+    }
+    primera.push(boton(
+        "agenda_carpeta",
+        "\u{e2c7}",
+        "Where it is saved",
+        "In your Documents, with a copy from the day before",
+        ("\u{e2c8}", "Open folder"),
+    ));
+    let mut v = vec![seccion("", primera)];
+    if !ajustes::agenda().prendida {
+        return v;
+    }
+    let cierre = ajustes::agenda().cierre;
+    let horas = [
+        ("", "Never"),
+        ("18:00", "18:00"),
+        ("20:00", "20:00"),
+        ("22:00", "22:00"),
+    ];
+    let horas = horas.map(|(id, nombre)| opcion(id, "", nombre, id == cierre));
+    v.push(seccion(
+        "Reminders",
+        vec![
+            llave(
+                "agenda_avisos",
+                "\u{e7f4}",
+                "Tell me when it is time",
+                "A card with Finish it and In an hour",
+            ),
+            con_opciones(
+                fila(
+                    5,
+                    "agenda_cierre",
+                    "\u{e51c}",
+                    "End of the day",
+                    "Offers to move what is left to tomorrow",
+                ),
+                horas.to_vec(),
+            ),
+        ],
+    ));
+    let mut muestra = vec![
+        llave(
+            "agenda_inicio",
+            "\u{e871}",
+            "Home on the second screen",
+            "Today, the month and your notes, on the desktop",
+        ),
+        llave(
+            "agenda_pendientes",
+            "\u{e6b1}",
+            "Today, in my to-do list",
+            "What the agenda has for today, to tick off from Utilities too",
+        ),
+        llave(
+            "agenda_entreno",
+            "\u{eb43}",
+            "Workouts",
+            "Monday, Wednesday and Friday, to tick off",
+        ),
+    ];
+    muestra.insert(
+        1,
+        llave(
+            "agenda_youtube",
+            "\u{e069}",
+            "YouTube without borders",
+            "Only the video window. Bring the mouse to its top edge to move or close it",
+        ),
+    );
+    // Con Spotify solo no hay nada que elegir
+    let programas = Musica::las_que_hay();
+    if programas.len() > 1 {
+        let cual = Musica::elegida();
+        muestra.insert(
+            1,
+            con_opciones(
+                fila(
+                    5,
+                    "agenda_musica",
+                    "\u{e405}",
+                    "Music button",
+                    "What it opens from Home",
+                ),
+                (programas.iter())
+                    .map(|m| opcion(m.id(), "", m.nombre(), *m == cual))
+                    .collect(),
+            ),
+        );
+    }
+    v.push(seccion("What it shows", muestra));
+    if ui_agenda::prendida() && calendario::hay() {
+        v.push(de_google());
+    }
+    if ui_agenda::prendida() {
+        v.push(seccion(
+            "How it opens",
+            vec![
+                llave(
+                    "agenda",
+                    "\u{e878}",
+                    "Open with the mouse",
+                    &con_el_mouse(Panel::Agenda),
+                ),
+                llave(
+                    "agenda_fijo",
+                    "\u{e897}",
+                    "Stay open",
+                    "Until you click somewhere else. Off, it leaves with the mouse",
+                ),
+                sale(Some(Panel::Agenda)),
+            ],
+        ));
+    }
+    v
+}
+
+fn del_idioma() -> FilaAjuste {
+    let elegido = ajustes::idioma();
+    let v = idioma::IDIOMAS.map(|(id, nombre)| opcion(id, "", nombre, id == elegido));
+    con_opciones(
+        fila(
+            5,
+            "idioma",
+            "\u{e8e2}",
+            "Language / Idioma",
+            "It changes when Ferraria restarts",
+        ),
+        v.to_vec(),
     )
 }
 
@@ -2182,8 +2489,8 @@ fn partes(orden: &[String], abajo: bool) -> Vec<FilaAjuste> {
         ("Top", "Bottom")
     };
     let dibujo = FilaAjuste {
-        texto: desde.into(),
-        unidad: hasta.into(),
+        texto: tr(desde).into(),
+        unidad: tr(hasta).into(),
         ..en_chico(LARGO, 38.0, 1.0, chica.collect())
     };
     let ultimo = puestas.len().saturating_sub(1);
@@ -2429,6 +2736,8 @@ mod tests {
         let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
         const RUEDITA: f32 = -3000.0;
         let mut dibujos = Vec::new();
+        ui_agenda::de_prueba();
+        calendario::de_prueba("2026-12-21");
         let cuentas = ui_mails::de_prueba();
         ajustes::cambiar_mails(|o| {
             let c = o.de(&cuentas[0]);
@@ -2452,6 +2761,7 @@ mod tests {
             (MAILS, "", 58.0),
             (MAILS, "", RUEDITA),
             (TEMA, "mail", 0.0),
+            (AGENDA, "", RUEDITA),
         ];
         for (n, busca, arrastra) in paginas.chain(otros) {
             let (tx, _) = std::sync::mpsc::channel();

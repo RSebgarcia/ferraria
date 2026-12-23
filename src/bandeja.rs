@@ -4,6 +4,7 @@
 //! usa Zebar) se hace pasar por la bandeja, recibe los iconos que mandan los programas y se los
 //! reenvia a la de Windows. Tambien sabe mandarles los clics como si vinieran de la bandeja.
 
+use crate::idioma::tr;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -183,7 +184,7 @@ fn convertir(i: &SystrayIcon) -> Icono {
         clave,
         texto: i.tooltip.trim().to_string(),
         nombre: if nombre.is_empty() {
-            "Tray icon".into()
+            tr("Tray icon").into()
         } else {
             nombre
         },

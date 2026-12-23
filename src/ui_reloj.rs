@@ -3,6 +3,7 @@
 
 use crate::ajustes::{si, Opcion};
 use crate::config::Medidas;
+use crate::idioma::{mayuscula, tr, DIAS, MESES};
 use crate::monitores::Monitor;
 use crate::PanelReloj;
 use slint::ComponentHandle;
@@ -14,30 +15,6 @@ use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 /// El tamano de la ventana, en px logicos (ui/panel-reloj.slint).
 const ANCHO: f32 = 720.0;
 const ALTO: f32 = 230.0;
-
-const MESES: [&str; 12] = [
-    "JANUARY",
-    "FEBRUARY",
-    "MARCH",
-    "APRIL",
-    "MAY",
-    "JUNE",
-    "JULY",
-    "AUGUST",
-    "SEPTEMBER",
-    "OCTOBER",
-    "NOVEMBER",
-    "DECEMBER",
-];
-const DIAS: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
 
 thread_local! {
     static RELOJES: RefCell<Vec<PanelReloj>> = const { RefCell::new(Vec::new()) };
@@ -112,9 +89,13 @@ fn tic() {
         for p in r.borrow().iter() {
             p.set_horas(format!("{:02}", t.wHour).into());
             p.set_minutos(format!("{:02}", t.wMinute).into());
-            p.set_mes(MESES[(t.wMonth as usize).clamp(1, 12) - 1].into());
+            p.set_mes(
+                tr(MESES[(t.wMonth as usize).clamp(1, 12) - 1])
+                    .to_uppercase()
+                    .into(),
+            );
             p.set_dia(format!("{:02}", t.wDay).into());
-            p.set_semana(DIAS[t.wDayOfWeek as usize % 7].into());
+            p.set_semana(mayuscula(tr(DIAS[(t.wDayOfWeek as usize + 6) % 7])).into());
         }
     });
     let falta = 60_000 - (t.wSecond as u64 * 1000 + t.wMilliseconds as u64) + 20;

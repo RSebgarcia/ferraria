@@ -3,7 +3,9 @@ import { TintaMini } from "panel-mini.slint";
 import { Toque } from "ayuda.slint";
 import { Simbolo, Linea } from "panel-tablero.slint";
 
-export struct PendienteFila { id: int, texto: string, hora: string, vencido: bool, hecho: bool }
+export struct PendienteFila { id: int, texto: string, hora: string, vencido: bool, hecho: bool,
+    // Viene de la agenda (CAE-166): se tilda, pero no se borra desde aca
+    de-agenda: bool }
 
 component Redondo inherits Rectangle {
     in property <string> icono;
@@ -77,7 +79,7 @@ export component TarjetaPendientes inherits Rectangle {
         y: 14px;
         width: 160px;
         height: 30px;
-        text: "To-do";
+        text: @tr("To-do");
         font-size: 14px;
         font-weight: 600;
     }
@@ -86,14 +88,14 @@ export component TarjetaPendientes inherits Rectangle {
         y: 14px;
         width: self.preferred-width;
         height: 30px;
-        text: hechos > 0 ? "Clear done" : faltan > 0 ? faltan + " left" : "";
+        text: hechos > 0 ? @tr("Clear done") : faltan > 0 ? @tr("{} left", faltan) : "";
         font-size: 12px;
         font-weight: 500;
         color: hechos > 0 ? TintaMini.primario : TintaMini.texto-suave;
         if hechos > 0: TouchArea {
             mouse-cursor: pointer;
             accessible-role: button;
-            accessible-label: "Clear done";
+            accessible-label: @tr("Clear done");
             clicked => { root.limpiar(); }
         }
     }
@@ -103,7 +105,7 @@ export component TarjetaPendientes inherits Rectangle {
         y: 52px;
         width: parent.width - 32px;
         height: lista.height;
-        text: "Nothing pending. Add a time, like 18:30, to get a reminder";
+        text: @tr("Nothing pending. Add a time, like 18:30, to get a reminder");
         font-size: 12.5px;
         color: TintaMini.texto-suave;
         horizontal-alignment: center;
@@ -156,10 +158,19 @@ export component TarjetaPendientes inherits Rectangle {
                     color: f.hecho ? TintaMini.contorno : TintaMini.texto;
                     wrap: word-wrap;
                 }
-                if f.hora != "": Linea {
-                    x: 44px;
+                if f.de-agenda: Simbolo {
+                    x: 43px;
                     y: cual.y + cual.height + 1px;
-                    width: parent.width - 44px - 40px;
+                    width: 14px;
+                    height: 15px;
+                    text: "\u{e878}";
+                    font-size: 13px;
+                    color: f.hecho ? TintaMini.contorno : f.vencido ? TintaMini.error : TintaMini.primario;
+                }
+                if f.hora != "": Linea {
+                    x: f.de-agenda ? 61px : 44px;
+                    y: cual.y + cual.height + 1px;
+                    width: parent.width - self.x - 40px;
                     height: 15px;
                     text: f.hora;
                     font-size: 11.5px;
@@ -169,19 +180,20 @@ export component TarjetaPendientes inherits Rectangle {
                     x: parent.width - 34px;
                     width: 28px;
                     height: 28px;
-                    visible: fila.has-hover || quitar.has-hover;
+                    visible: !f.de-agenda && (fila.has-hover || quitar.has-hover);
                     text: "\u{e5cd}";
                     font-size: 17px;
                     color: quitar.has-hover ? TintaMini.error : TintaMini.texto-suave;
                 }
                 quitar := Toque {
-                    ayuda: "Delete";
+                    enabled: !f.de-agenda;
+                    ayuda: @tr("Delete");
                     x: parent.width - 34px;
                     width: 28px;
                     height: 28px;
                     mouse-cursor: pointer;
                     accessible-role: button;
-                    accessible-label: "Delete " + f.texto;
+                    accessible-label: @tr("Delete {}", f.texto);
                     clicked => { root.borrar(f.id); }
                 }
             }
@@ -194,7 +206,7 @@ export component TarjetaPendientes inherits Rectangle {
         y: 148px;
         height: 30px;
         spacing: 8px;
-        for nombre[i] in ["In 15 min", "In 1 hour", "Tomorrow 9:00"]: Rectangle {
+        for nombre[i] in [@tr("In 15 min"), @tr("In 1 hour"), @tr("Tomorrow 9:00")]: Rectangle {
             width: letra.preferred-width + 26px;
             border-radius: 15px;
             background: TintaMini.realce;
@@ -236,7 +248,7 @@ export component TarjetaPendientes inherits Rectangle {
             x: 16px;
             width: parent.width - 32px;
             visible: entrada.text == "";
-            text: hora == "" ? "Add a to-do, like: Call mom 18:30" : "What for?";
+            text: hora == "" ? @tr("Add a to-do, like: Call mom 18:30") : @tr("What for?");
             font-size: 13px;
             color: TintaMini.contorno;
         }
@@ -255,7 +267,7 @@ export component TarjetaPendientes inherits Rectangle {
                 selection-background-color: TintaMini.primario;
                 selection-foreground-color: TintaMini.sobre-primario;
                 accessible-role: text-input;
-                accessible-label: "Add a to-do";
+                accessible-label: @tr("Add a to-do");
                 // Que el cursor quede siempre a la vista
                 cursor-position-changed(c) => {
                     if (self.x + c.x < 0px) {
@@ -309,7 +321,7 @@ export component TarjetaPendientes inherits Rectangle {
         x: parent.width - 56px;
         y: parent.height - 54px;
         icono: hora != "" ? "\u{e5cd}" : "\u{e855}";
-        nombre: hora != "" ? "Remove the time" : "Choose a time";
+        nombre: hora != "" ? @tr("Remove the time") : @tr("Choose a time");
         prendido: eligiendo;
         clic => {
             if (hora != "") {
@@ -323,7 +335,7 @@ export component TarjetaPendientes inherits Rectangle {
         x: parent.width - 56px;
         y: parent.height - 54px;
         icono: "\u{e145}";
-        nombre: "Add";
+        nombre: @tr("Add");
         prendido: true;
         clic => { root.mandar(); }
     }

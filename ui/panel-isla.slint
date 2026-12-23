@@ -193,7 +193,7 @@ export component PanelIsla inherits Window {
                     y: 12px;
                     width: parent.width - 110px;
                     height: 64px;
-                    etiqueta: suena ? "NOW PLAYING" : "PAUSED";
+                    etiqueta: suena ? @tr("NOW PLAYING") : @tr("PAUSED");
                     titulo: titulo-cancion;
                     detalle: artista;
                 }
@@ -203,11 +203,11 @@ export component PanelIsla inherits Window {
                     alignment: center;
                     spacing: 6px;
                     for b in [
-                        { que: "mezclar", nombre: "Shuffle", icono: "\u{e043}" },
-                        { que: "anterior", nombre: "Previous", icono: "\u{e045}" },
-                        { que: "pausa", nombre: suena ? "Pause" : "Play", icono: suena ? "\u{e034}" : "\u{e037}" },
-                        { que: "siguiente", nombre: "Next", icono: "\u{e044}" },
-                        { que: "repetir", nombre: "Repeat", icono: repite == 2 ? "\u{e041}" : "\u{e040}" },
+                        { que: "mezclar", nombre: @tr("Shuffle"), icono: "\u{e043}" },
+                        { que: "anterior", nombre: @tr("Previous"), icono: "\u{e045}" },
+                        { que: "pausa", nombre: suena ? @tr("Pause") : @tr("Play"), icono: suena ? "\u{e034}" : "\u{e037}" },
+                        { que: "siguiente", nombre: @tr("Next"), icono: "\u{e044}" },
+                        { que: "repetir", nombre: @tr("Repeat"), icono: repite == 2 ? "\u{e041}" : "\u{e040}" },
                     ]: Rectangle {
                         width: b.que == "pausa" ? 46px : 36px;
                         Boton {
@@ -263,7 +263,7 @@ export component PanelIsla inherits Window {
                     y: 6px;
                     width: parent.width - 96px - (llamada-estado == 0 ? 152px : llamada-estado == 1 ? 86px : 16px);
                     height: parent.height - 18px;
-                    etiqueta: llamada-estado == 0 ? "CALLING YOU" : llamada-estado == 1 ? "CALLING" : llamada-estado == 2 ? "ANSWERED" : "CALL ENDED";
+                    etiqueta: llamada-estado == 0 ? @tr("CALLING YOU") : llamada-estado == 1 ? @tr("CALLING") : llamada-estado == 2 ? @tr("ANSWERED") : @tr("CALL ENDED");
                     titulo: llamada-nombre;
                     detalle: llamada-texto;
                     alto-detalle: 34px;
@@ -272,7 +272,7 @@ export component PanelIsla inherits Window {
                     x: parent.width - 144px;
                     y: parent.height / 2 - 32px;
                     icono: "\u{e5ca}";
-                    nombre: "Yes";
+                    nombre: @tr("Yes");
                     fondo: TintaMini.primario;
                     tinta: TintaMini.sobre-primario;
                     clic => { root.contestar(true); }
@@ -281,7 +281,7 @@ export component PanelIsla inherits Window {
                     x: parent.width - 76px;
                     y: parent.height / 2 - 32px;
                     icono: llamada-estado == 0 ? "\u{e5cd}" : "\u{e0b1}";
-                    nombre: llamada-estado == 0 ? "No" : "Cancel";
+                    nombre: llamada-estado == 0 ? @tr("No") : @tr("Cancel");
                     fondo: TintaMini.alerta;
                     tinta: TintaMini.sobre-alerta;
                     clic => { root.contestar(false); }
@@ -303,7 +303,7 @@ export component PanelIsla inherits Window {
                     mouse-cursor: pointer;
                     clicked => { root.tocar-aviso("abrir"); }
                     accessible-role: button;
-                    accessible-label: "Open " + app;
+                    accessible-label: @tr("Open {}", app);
                     accessible-action-default => { root.tocar-aviso("abrir"); }
                 }
                 Icono {
@@ -333,14 +333,14 @@ export component PanelIsla inherits Window {
                     x: parent.width - 84px;
                     y: (parent.height - self.height) / 2 - 2px;
                     icono: "\u{e7f8}";  // notifications_paused
-                    nombre: "Do not disturb";
+                    nombre: @tr("Do not disturb");
                     clic => { root.tocar-aviso("callar"); }
                 }
                 Boton {
                     x: parent.width - 46px;
                     y: (parent.height - self.height) / 2 - 2px;
                     icono: "\u{e5cd}";  // close
-                    nombre: "Dismiss";
+                    nombre: @tr("Dismiss");
                     clic => { root.tocar-aviso("descartar"); }
                 }
             }

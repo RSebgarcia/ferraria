@@ -86,6 +86,9 @@ pub struct Guardados {
     lugares: Option<Lugares>,
     encabezados: Option<Encabezados>,
     mails: Option<buzon::Opciones>,
+    /// "en" o "es" (CAE-161)
+    idioma: Option<String>,
+    agenda: Option<DeAgenda>,
     si: BTreeMap<String, bool>,
 }
 
@@ -95,6 +98,67 @@ pub struct Ciudad {
     pub nombre: String,
     /// [latitud, longitud]
     pub lugar: Vec<f64>,
+}
+
+/// La agenda (CAE-162). De fabrica, como en la PC que ya la tenia: todo prendido.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeAgenda {
+    pub prendida: bool,
+    /// Los widgets sobre el escritorio del segundo monitor
+    pub inicio: bool,
+    /// Se abre con el mouse en su rincon
+    pub rincon: bool,
+    /// Abierto asi, queda hasta hacer clic en otro lado (CAE-173). En la PC que ya tenia la agenda se va con el mouse,
+    /// como siempre; las que se crearon desde Ferraria antes de esto no lo tienen escrito, y vale que si
+    #[serde(default = "queda_fijo")]
+    pub fijo: bool,
+    /// Los carteles a la hora de cada recordatorio
+    pub avisos: bool,
+    pub entreno: bool,
+    /// Lo de hoy, tambien en la lista de pendientes (CAE-166). Lo prende quien lo quiera
+    pub en_pendientes: bool,
+    /// Que abre el boton de musica del Inicio: "spotify", "spotifast" o "aeri" (CAE-167)
+    pub musica: String,
+    /// La ventana de YouTube del Inicio, sin titulo ni borde (CAE-168)
+    pub sin_bordes: bool,
+    /// Desde que hora se ofrece pasar a mañana lo que quedo; vacia, nunca
+    pub cierre: String,
+}
+
+fn queda_fijo() -> bool {
+    true
+}
+
+impl Default for DeAgenda {
+    fn default() -> Self {
+        DeAgenda {
+            prendida: true,
+            inicio: true,
+            rincon: true,
+            fijo: false,
+            avisos: true,
+            entreno: true,
+            en_pendientes: false,
+            musica: "spotify".into(),
+            sin_bordes: false,
+            cierre: "20:00".into(),
+        }
+    }
+}
+
+impl DeAgenda {
+    /// Para quien la crea desde el lanzador o los ajustes: sin nada que aparezca donde no se lo pidio.
+    pub fn nueva(prendida: bool) -> Self {
+        DeAgenda {
+            prendida,
+            inicio: false,
+            rincon: false,
+            fijo: true,
+            entreno: false,
+            ..DeAgenda::default()
+        }
+    }
 }
 
 /// Los que no son si o no.
@@ -115,6 +179,7 @@ pub struct Otros {
     pub encabezados: Encabezados,
     /// Lo de los mails (CAE-155)
     pub mails: buzon::Opciones,
+    pub agenda: DeAgenda,
 }
 
 static OTROS: LazyLock<Mutex<Otros>> = LazyLock::new(Mutex::default);
@@ -153,6 +218,7 @@ pub fn arrancar(c: &mut Config) {
     let mut lugares = guardados.lugares.unwrap_or_default();
     let encabezados = guardados.encabezados.clone().unwrap_or_default();
     let mails = guardados.mails.clone().unwrap_or_default();
+    let agenda = (guardados.agenda.clone()).unwrap_or_else(|| DeAgenda::nueva(false));
     mezclar(c, guardados);
     // El borde de la barra tambien se puede cambiar en el archivo
     lugares.con_barra(c.medidas.lado, c.medidas.lado);
@@ -160,7 +226,50 @@ pub fn arrancar(c: &mut Config) {
         VALORES[o as usize].store(*campo(c, o), Ordering::Relaxed);
     }
     cargar(c);
-    con(|o| (o.lugares, o.encabezados, o.mails) = (lugares, encabezados, mails));
+    con(|o| {
+        (o.lugares, o.encabezados, o.mails) = (lugares, encabezados, mails);
+        o.agenda = agenda;
+    });
+}
+
+/// La primera vez con esta version se decide como queda: donde ya habia una agenda (estaba toda en castellano) sigue
+/// todo igual, y Ferraria pasa a ese idioma si nadie eligio otro. En las demas queda apagada, aunque despues aparezca
+/// el archivo porque lo escribio Claude.
+pub fn la_agenda_de_antes(hay: bool) {
+    let g = estado::leer().ajustes;
+    if g.agenda.is_some() {
+        return;
+    }
+    let v = if hay {
+        DeAgenda::default()
+    } else {
+        DeAgenda::nueva(false)
+    };
+    con(|o| o.agenda = v.clone());
+    estado::cambiar(|e| {
+        e.ajustes.agenda = Some(v);
+        if hay {
+            e.ajustes.idioma.get_or_insert_with(|| "es".into());
+        }
+    });
+}
+
+pub fn agenda() -> DeAgenda {
+    con(|o| o.agenda.clone())
+}
+
+pub fn cambiar_agenda(f: impl FnOnce(&mut DeAgenda)) {
+    let v = con(|o| {
+        f(&mut o.agenda);
+        o.agenda.clone()
+    });
+    estado::cambiar(|e| e.ajustes.agenda = Some(v));
+}
+
+/// Sin guardarlo, para las pruebas.
+#[cfg(test)]
+pub fn agenda_de_prueba(f: impl FnOnce(&mut DeAgenda)) {
+    con(|o| f(&mut o.agenda));
 }
 
 /// Lo que no son llaves, tal como esta en la configuracion.
@@ -179,6 +288,7 @@ pub fn cargar(c: &Config) {
             lugares: Lugares::default(),
             encabezados: Encabezados::default(),
             mails: buzon::Opciones::default(),
+            agenda: DeAgenda::default(),
         }
     });
 }
@@ -320,6 +430,15 @@ pub fn cambiar_mails(f: impl FnOnce(&mut buzon::Opciones)) {
     estado::cambiar(|e| e.ajustes.mails = Some(v));
 }
 
+/// El elegido, que vale al volver a abrir Ferraria (CAE-161). El que se ve ahora es `idioma::actual`.
+pub fn idioma() -> &'static str {
+    crate::idioma::de_los_que_hay(&estado::leer().ajustes.idioma.unwrap_or_default())
+}
+
+pub fn poner_idioma(v: &str) {
+    estado::cambiar(|e| e.ajustes.idioma = Some(v.into()));
+}
+
 /// Valen al volver a abrir Ferraria.
 pub fn poner_medidas(v: Medidas) {
     estado::cambiar(|e| e.ajustes.medidas = Some(v));
@@ -354,5 +473,14 @@ mod tests {
             assert_eq!(o as usize, i);
             assert_eq!(por_nombre(nombre), Some(o));
         }
+    }
+
+    #[test]
+    fn el_panel_queda_fijo_salvo_en_la_de_antes() {
+        let vieja: DeAgenda = serde_json::from_str(r#"{"prendida":true,"rincon":true}"#).unwrap();
+        assert!(vieja.fijo && DeAgenda::nueva(true).fijo);
+        assert!(!DeAgenda::default().fijo);
+        assert!(!vieja.sin_bordes && !DeAgenda::nueva(true).sin_bordes);
+        assert!(!vieja.en_pendientes && !DeAgenda::nueva(true).en_pendientes);
     }
 }

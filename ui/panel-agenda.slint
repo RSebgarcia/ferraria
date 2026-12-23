@@ -20,6 +20,8 @@ export struct FilaAgenda {
     tono: int,
     detalle: string,
     en-curso: bool,
+    // De Google Calendar (CAE-140): se mira, no se tilda ni se cambia
+    mira: bool,
 }
 
 // Un proyecto para elegir; id vacio = sin proyecto
@@ -251,14 +253,24 @@ export component TareaAgenda inherits Rectangle {
     fila := TouchArea {
         mouse-cursor: pointer;
         accessible-role: button;
-        accessible-label: "Cambiar: " + f.titulo;
+        accessible-label: f.mira ? @tr("Open in Google Calendar: {}", f.titulo) : @tr("Edit: {}", f.titulo);
         clicked => { root.editar(); }
+    }
+    if f.mira: Simbolo {
+        x: 10px;
+        y: 11px;
+        width: 22px;
+        height: 22px;
+        text: "\u{e878}";
+        font-size: 19px;
+        color: TintaMini.texto-suave;
     }
     Rectangle {
         x: 10px;
         y: 11px;
         width: 22px;
         height: 22px;
+        visible: !f.mira;
         border-radius: 11px;
         border-width: 2px;
         border-color: tick.has-hover || hecha ? TintaMini.primario : TintaMini.contorno;
@@ -269,11 +281,12 @@ export component TareaAgenda inherits Rectangle {
             color: hecha ? TintaMini.sobre-primario : TintaMini.primario;
         }
         tick := Toque {
-            ayuda: hecha ? "Volver a abrir" : "Hecha";
+            enabled: !f.mira;
+            ayuda: hecha ? @tr("Reopen") : @tr("Mark as done");
             mouse-cursor: pointer;
             accessible-role: checkbox;
             accessible-checked: hecha;
-            accessible-label: (hecha ? "Volver a abrir: " : "Marcar hecha: ") + f.titulo;
+            accessible-label: hecha ? @tr("Reopen: {}", f.titulo) : @tr("Mark as done: {}", f.titulo);
             clicked => { root.tildar(); }
         }
     }
@@ -328,7 +341,7 @@ export component TareaAgenda inherits Rectangle {
             border-radius: 9px;
             background: TintaMini.realce;
             curso := Text {
-                text: "en curso";
+                text: @tr("in progress");
                 font-size: 11px;
                 font-weight: 500;
                 color: TintaMini.sobre-realce;
@@ -346,7 +359,7 @@ export component TareaAgenda inherits Rectangle {
     if confirmando: Pildora {
         x: parent.width - self.width - 8px;
         y: 7px;
-        texto: "¿Borrar?";
+        texto: @tr("Delete?");
         peligro: true;
         clic => { root.borrar(); }
     }
@@ -355,18 +368,18 @@ export component TareaAgenda inherits Rectangle {
         y: 7px;
         width: 30px;
         height: 30px;
-        visible: encima && !confirmando;
+        visible: encima && !confirmando && !f.mira;
         text: "\u{e3c9}";
         font-size: 17px;
         color: lapiz.has-hover ? TintaMini.primario : TintaMini.texto-suave;
     }
     lapiz := Toque {
-        ayuda: "Cambiar";
+        ayuda: @tr("Edit");
         x: parent.width - 68px;
         y: 7px;
         width: 30px;
         height: 30px;
-        enabled: !confirmando;
+        enabled: !confirmando && !f.mira;
         mouse-cursor: pointer;
         clicked => { root.editar(); }
     }
@@ -376,12 +389,13 @@ export component TareaAgenda inherits Rectangle {
         width: 30px;
         height: 30px;
         visible: encima && !confirmando;
-        text: "\u{e5cd}";
+        // Lo de Google se abre en su pagina
+        text: f.mira ? "\u{e89e}" : "\u{e5cd}";
         font-size: 17px;
-        color: quitar.has-hover ? TintaMini.error : TintaMini.texto-suave;
+        color: !quitar.has-hover ? TintaMini.texto-suave : f.mira ? TintaMini.primario : TintaMini.error;
     }
     quitar := Toque {
-        ayuda: "Borrar";
+        ayuda: f.mira ? @tr("Open in Google Calendar") : @tr("Delete");
         x: parent.width - 36px;
         y: 7px;
         width: 30px;
@@ -389,8 +403,14 @@ export component TareaAgenda inherits Rectangle {
         enabled: !confirmando;
         mouse-cursor: pointer;
         accessible-role: button;
-        accessible-label: "Borrar " + f.titulo;
-        clicked => { root.quiere-borrar(); }
+        accessible-label: f.mira ? @tr("Open in Google Calendar") : @tr("Delete {}", f.titulo);
+        clicked => {
+            if (f.mira) {
+                root.editar();
+            } else {
+                root.quiere-borrar();
+            }
+        }
     }
 }
 
@@ -429,7 +449,7 @@ export component Editor inherits Rectangle {
         alignment: start;
         HorizontalLayout {
             Text {
-                text: "Cambiar la tarea";
+                text: @tr("Edit task");
                 font-size: 15px;
                 font-weight: 600;
                 color: TintaMini.texto;
@@ -439,14 +459,14 @@ export component Editor inherits Rectangle {
                 width: 32px;
                 height: 32px;
                 icono: "\u{e5cd}";
-                nombre: "Cancelar";
+                nombre: @tr("Cancel");
                 clic => { root.cancelar(); }
             }
         }
         cual := Campo {
             texto <=> root.titulo;
-            pista: "Qué hay que hacer";
-            nombre: "Tarea";
+            pista: @tr("What needs doing");
+            nombre: @tr("Task");
             aceptar => { root.guardar(); }
             escapar => { root.cancelar(); }
             teclado => { root.teclado(); }
@@ -455,8 +475,8 @@ export component Editor inherits Rectangle {
             spacing: 8px;
             Campo {
                 texto <=> root.fecha;
-                pista: "Fecha: mañana, vie, 28/12";
-                nombre: "Fecha";
+                pista: @tr("Date: tomorrow, fri, 28/12");
+                nombre: @tr("Date");
                 aceptar => { root.guardar(); }
                 escapar => { root.cancelar(); }
                 teclado => { root.teclado(); }
@@ -464,23 +484,23 @@ export component Editor inherits Rectangle {
             Campo {
                 width: 130px;
                 texto <=> root.hora;
-                pista: "Hora: 18:30";
-                nombre: "Hora";
+                pista: @tr("Time: 18:30");
+                nombre: @tr("Time");
                 aceptar => { root.guardar(); }
                 escapar => { root.cancelar(); }
                 teclado => { root.teclado(); }
             }
         }
-        Etiqueta { text: "PROYECTO"; }
+        Etiqueta { text: @tr("PROJECT"); }
         Grilla {
             chips: root.proyectos;
             elegido <=> root.proyecto;
         }
-        Etiqueta { text: "SE REPITE"; }
+        Etiqueta { text: @tr("REPEATS"); }
         HorizontalLayout {
             spacing: 6px;
             alignment: start;
-            for n[i] in ["Una vez", "Diario", "Semanal", "Quincenal", "Mensual"]: Pildora {
+            for n[i] in [@tr("Once"), @tr("Daily"), @tr("Weekly"), @tr("Biweekly"), @tr("Monthly")]: Pildora {
                 texto: n;
                 prendido: root.repetir == i;
                 clic => { root.repetir = i; }
@@ -489,7 +509,7 @@ export component Editor inherits Rectangle {
         HorizontalLayout {
             alignment: start;
             Pildora {
-                texto: "Espera a alguien";
+                texto: @tr("Waiting on someone");
                 icono: root.esperando ? "\u{e5ca}" : "\u{e88b}";
                 prendido: root.esperando;
                 clic => { root.esperando = !root.esperando; }
@@ -505,11 +525,11 @@ export component Editor inherits Rectangle {
             alignment: end;
             spacing: 8px;
             Pildora {
-                texto: "Cancelar";
+                texto: @tr("Cancel");
                 clic => { root.cancelar(); }
             }
             Pildora {
-                texto: "Guardar";
+                texto: @tr("Save");
                 icono: "\u{e5ca}";
                 prendido: true;
                 clic => { root.guardar(); }
@@ -530,6 +550,7 @@ export component PanelAgenda inherits Window {
     in property <string> debajo;
     // Lunes, miercoles y viernes de esta semana; cual es hoy (-1 = ninguno)
     in property <[bool]> entreno: [false, false, false];
+    in property <bool> con-entreno: true;
     in property <int> entreno-hoy: -1;
     in property <[FilaAgenda]> filas;
     // Para anotar y para cambiar, con "Sin proyecto" al final
@@ -625,12 +646,12 @@ export component PanelAgenda inherits Window {
                             color: TintaMini.texto-suave;
                         }
                     }
-                    VerticalLayout {
+                    if root.con-entreno: VerticalLayout {
                         alignment: center;
                         HorizontalLayout {
                             alignment: end;
                             spacing: 6px;
-                            for n[i] in ["Lun", "Mié", "Vie"]: Pildora {
+                            for n[i] in [@tr("Mon"), @tr("Wed"), @tr("Fri")]: Pildora {
                                 texto: n;
                                 icono: root.entreno[i] ? "\u{e5ca}" : "";
                                 prendido: root.entreno[i];
@@ -644,15 +665,15 @@ export component PanelAgenda inherits Window {
                 HorizontalLayout {
                     spacing: 8px;
                     nueva := Campo {
-                        pista: "Anotar algo para hacer… (Enter guarda)";
-                        nombre: "Tarea nueva";
+                        pista: @tr("Add something to do… (Enter saves)");
+                        nombre: @tr("New task");
                         aceptar => { root.mandar(); }
                         escapar => { root.cerrar(); }
                         teclado => { root.teclado(); }
                     }
                     Redondo {
                         icono: "\u{e145}";
-                        nombre: "Anotar";
+                        nombre: @tr("Add to the agenda");
                         prendido: nueva.texto != "";
                         clic => { root.mandar(); }
                     }
@@ -660,7 +681,7 @@ export component PanelAgenda inherits Window {
                 HorizontalLayout {
                     spacing: 6px;
                     alignment: start;
-                    for n[i] in ["Sin fecha", "Hoy", "Mañana"]: Pildora {
+                    for n[i] in [@tr("No date"), @tr("Today"), @tr("Tomorrow")]: Pildora {
                         texto: n;
                         icono: i == 0 ? "" : "\u{e878}";
                         prendido: root.fecha-rapida == i;

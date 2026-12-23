@@ -1,0 +1,119 @@
+// Los tres puntitos de YouTube sin bordes (CAE-168). No se ven hasta acercar el mouse al borde de arriba de su ventana;
+// sobre ellos baja el menu. De los puntitos se la lleva a otro lado. Las medidas estan tambien en src/ui_puntitos.rs.
+import { TintaMini } from "panel-mini.slint";
+import { Simbolo } from "panel-tablero.slint";
+
+component Accion inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    in property <bool> prendido;
+    in property <bool> peligro;
+    callback clic();
+    width: 36px;
+    height: 32px;
+    border-radius: 10px;
+    background: prendido ? TintaMini.primario
+        : toque.has-hover ? (peligro ? TintaMini.error : TintaMini.texto).transparentize(toque.pressed ? 0.76 : 0.86)
+        : transparent;
+    Simbolo {
+        text: icono;
+        font-size: 19px;
+        color: prendido ? TintaMini.sobre-primario : peligro && toque.has-hover ? TintaMini.error : TintaMini.texto;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: nombre;
+        clicked => { root.clic(); }
+    }
+}
+
+export component PanelPuntitos inherits Window {
+    in property <string> nombre;
+    in property <bool> menu;
+    // Queda encima de las demas
+    in property <bool> fija;
+    // Ocupa la pantalla
+    in property <bool> grande;
+    callback tomar();
+    callback llevar();
+    callback soltar();
+    callback hacer(string);
+
+    title: nombre;
+    no-frame: true;
+    background: transparent;
+    default-font-family: "Google Sans Flex";
+    width: 168px;
+    height: 66px;
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 4px;
+        width: 52px;
+        height: 16px;
+        border-radius: 8px;
+        background: mano.has-hover || mano.pressed ? TintaMini.contenedor-alto : TintaMini.superficie;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 5px;
+            for _ in 3: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 5px;
+                    height: 5px;
+                    border-radius: 2.5px;
+                    background: mano.pressed ? TintaMini.primario : TintaMini.texto;
+                }
+            }
+        }
+        mano := TouchArea {
+            mouse-cursor: self.pressed ? grabbing : grab;
+            accessible-role: button;
+            accessible-label: @tr("Move the window");
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left) {
+                    if (e.kind == PointerEventKind.down) {
+                        root.tomar();
+                    } else if (e.kind != PointerEventKind.move) {
+                        root.soltar();
+                    }
+                }
+            }
+            moved => { root.llevar(); }
+        }
+    }
+    if menu: Rectangle {
+        y: 24px;
+        height: 40px;
+        border-radius: 14px;
+        background: TintaMini.superficie;
+        HorizontalLayout {
+            padding: 4px;
+            spacing: 4px;
+            alignment: center;
+            Accion {
+                icono: "\u{f10d}";
+                nombre: @tr("Keep on top");
+                prendido: fija;
+                clic => { root.hacer("fijar"); }
+            }
+            Accion {
+                icono: "\u{e15b}";
+                nombre: @tr("Minimize");
+                clic => { root.hacer("minimizar"); }
+            }
+            Accion {
+                icono: grande ? "\u{e5d1}" : "\u{e5d0}";
+                nombre: grande ? @tr("Back to its size") : @tr("Enlarge");
+                clic => { root.hacer("agrandar"); }
+            }
+            Accion {
+                icono: "\u{e5cd}";
+                nombre: @tr("Close");
+                peligro: true;
+                clic => { root.hacer("cerrar"); }
+            }
+        }
+    }
+}

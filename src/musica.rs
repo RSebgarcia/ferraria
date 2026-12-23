@@ -109,7 +109,7 @@ impl Cancion {
 }
 
 /// El programa que atiende los enlaces "aeri://".
-fn aeri() -> Option<String> {
+pub fn aeri() -> Option<String> {
     use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CLASSES_ROOT, RRF_RT_REG_SZ};
     let mut t = [0u16; 1024];
     let mut n = std::mem::size_of_val(&t) as u32;

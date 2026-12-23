@@ -1,6 +1,7 @@
 //! El apagado programado (CAE-141): cuando toca, cuanto falta y el aviso de un minuto antes. Se elige y se cancela en
 //! el menu de apagado (`ui_sesion`). Queda anotado, asi reiniciar Ferraria no lo pierde.
 
+use crate::idioma::frase;
 use crate::sistema::{self, Energia};
 use crate::ui_avisos::{avisar, Tipo};
 use crate::{estado, ui_sesion};
@@ -50,9 +51,9 @@ fn decir(ms: i64) -> String {
     // Para arriba: recien puesto en una hora dice una hora
     let m = (ms + MINUTO - 1) / MINUTO;
     match (m / 60, m % 60) {
-        (0, m) => format!("{m} min"),
+        (0, m) => frase("{} min", &[&m]),
         (h, 0) => format!("{h} h"),
-        (h, m) => format!("{h} h {m} min"),
+        (h, m) => frase("{} h {} min", &[&h, &m]),
     }
 }
 
@@ -72,14 +73,14 @@ fn a_las(ms: i64) -> String {
 /// Lo que muestra el menu: a que hora y en cuanto, para esos minutos.
 pub fn seria(minutos: i64) -> (String, String) {
     let ms = minutos * MINUTO;
-    (a_las(ms), format!("in {}", decir(ms)))
+    (a_las(ms), frase("in {}", &[&decir(ms)]))
 }
 
 /// Lo mismo, de lo que esta programado.
 pub fn programado() -> Option<(String, String)> {
     let falta = HASTA.get()? - ahora();
     // El segundo que se pierde al redondear no cambia la hora
-    Some((a_las(falta + 500), format!("in {}", decir(falta))))
+    Some((a_las(falta + 500), frase("in {}", &[&decir(falta)])))
 }
 
 /// El ultimo minuto.
@@ -90,7 +91,7 @@ pub fn ya_casi() -> bool {
 pub fn programar(minutos: i64) {
     poner(Some(ahora() + minutos.clamp(MENOS, MAS) * MINUTO));
     if let Some((hora, en)) = programado() {
-        let que = format!("At {hora}, {en}. Cancel it in the power menu");
+        let que = frase("At {}, {}. Cancel it in the power menu", &[&hora, &en]);
         avisar("\u{e425}", "Shutdown scheduled", &que, Tipo::Pedido);
     }
 }

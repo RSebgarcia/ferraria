@@ -72,7 +72,7 @@ export component ProgramarApagado inherits VerticalLayout {
     alignment: center;
 
     Text {
-        text: programado ? (urgente ? "Shutting down soon" : "Shuts down at") : "Shut down at";
+        text: programado ? (urgente ? @tr("Shutting down soon") : @tr("Shuts down at")) : @tr("Shut down at");
         font-size: 15px;
         font-weight: 600;
         color: urgente ? TintaMini.error : TintaMini.texto-suave;
@@ -85,7 +85,7 @@ export component ProgramarApagado inherits VerticalLayout {
             width: 40px;
             if !programado: Redondo {
                 icono: "\u{e15b}";
-                nombre: "Sooner";
+                nombre: @tr("Sooner");
                 clic => {
                     root.paso(false);
                 }
@@ -103,7 +103,7 @@ export component ProgramarApagado inherits VerticalLayout {
             width: 40px;
             if !programado: Redondo {
                 icono: "\u{e145}";
-                nombre: "Later";
+                nombre: @tr("Later");
                 clic => {
                     root.paso(true);
                 }
@@ -119,7 +119,7 @@ export component ProgramarApagado inherits VerticalLayout {
     Rectangle { height: 20px; }
     if !programado: VerticalLayout {
         spacing: 8px;
-        for fila in [[{ m: 30, t: "30 min" }, { m: 60, t: "1 hour" }], [{ m: 120, t: "2 hours" }, { m: 180, t: "3 hours" }]]: HorizontalLayout {
+        for fila in [[{ m: 30, t: @tr("30 min") }, { m: 60, t: @tr("1 hour") }], [{ m: 120, t: @tr("2 hours") }, { m: 180, t: @tr("3 hours") }]]: HorizontalLayout {
             spacing: 8px;
             for o in fila: Largo {
                 width: (root.width - root.padding-left - root.padding-right - 8px) / 2;
@@ -132,7 +132,7 @@ export component ProgramarApagado inherits VerticalLayout {
         }
         Rectangle { height: 4px; }
         Largo {
-            texto: "Schedule";
+            texto: @tr("Schedule");
             principal: true;
             clic => {
                 root.programar();
@@ -142,14 +142,14 @@ export component ProgramarApagado inherits VerticalLayout {
     if programado: VerticalLayout {
         spacing: 8px;
         Largo {
-            texto: "Cancel shutdown";
+            texto: @tr("Cancel shutdown");
             principal: true;
             clic => {
                 root.cancelar();
             }
         }
         Largo {
-            texto: "30 minutes more";
+            texto: @tr("30 minutes more");
             clic => {
                 root.demorar();
             }

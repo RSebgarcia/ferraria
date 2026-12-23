@@ -223,7 +223,7 @@ export component PanelTareas inherits Window {
                         x: parent.width - 68px;
                         y: 174px;
                         icono: v.maximizada ? "\u{e5d1}" : "\u{e5d0}";  // fullscreen_exit / fullscreen
-                        nombre: v.maximizada ? "Restore" : "Maximize";
+                        nombre: v.maximizada ? @tr("Restore") : @tr("Maximize");
                         tinta: texto-suave;
                         clic => {
                             root.vista-maximizar(i);
@@ -233,7 +233,7 @@ export component PanelTareas inherits Window {
                         x: parent.width - 36px;
                         y: 174px;
                         icono: "\u{e5cd}";  // close
-                        nombre: "Close window";
+                        nombre: @tr("Close window");
                         tinta: texto-suave;
                         clic => {
                             root.vista-cerrar(i);
@@ -319,7 +319,7 @@ export component PanelTareas inherits Window {
                                     vertical-alignment: center;
                                 }
                                 equis := Toque {
-                                    ayuda: "Close window";
+                                    ayuda: @tr("Close window");
                                     accessible-role: button;
                                     accessible-label: self.ayuda;
                                     mouse-cursor: pointer;

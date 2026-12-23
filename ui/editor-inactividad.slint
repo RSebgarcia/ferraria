@@ -98,7 +98,7 @@ component Perilla inherits Rectangle {
     in property <float> maximo: 1;
     in property <bool> puede: true;
     callback cambia(float);
-    property <length> largo: self.width - 60px;
+    property <length> largo: self.width - 74px;
     property <length> lugar: largo * (valor - minimo) / (maximo - minimo);
     height: 38px;
     opacity: puede ? 1 : 0.38;
@@ -112,7 +112,7 @@ component Perilla inherits Rectangle {
         color: TintaMini.texto-suave;
     }
     Rectangle {
-        x: 52px;
+        x: 66px;
         width: max(0px, lugar - 6px);
         height: 16px;
         border-radius: 3px;
@@ -121,7 +121,7 @@ component Perilla inherits Rectangle {
         background: TintaMini.primario;
     }
     Rectangle {
-        x: 52px + lugar + 6px;
+        x: 66px + lugar + 6px;
         width: max(0px, largo - lugar - 6px);
         height: 16px;
         border-radius: 3px;
@@ -130,14 +130,14 @@ component Perilla inherits Rectangle {
         background: TintaMini.realce;
     }
     Rectangle {
-        x: 52px + lugar - self.width / 2;
+        x: 66px + lugar - self.width / 2;
         width: toque.pressed ? 2px : 4px;
         height: 30px;
         border-radius: self.width / 2;
         background: TintaMini.primario;
     }
     toque := TouchArea {
-        x: 52px;
+        x: 66px;
         width: largo;
         enabled: puede;
         mouse-cursor: puede ? pointer : default;
@@ -303,19 +303,19 @@ export component Editor inherits Rectangle {
             padding-bottom: 12px;
             alignment: start;
             Text {
-                text: "Idle screen";
+                text: @tr("Idle screen");
                 font-size: 23px;
                 font-weight: 600;
                 color: TintaMini.texto;
             }
             Text {
-                text: "Drag anything on the preview to another spot.";
+                text: @tr("Drag anything on the preview to another spot.");
                 font-size: 14px;
                 color: TintaMini.texto-suave;
             }
 
             Aire { alto: 14px; }
-            Titulo { text: "Start from"; }
+            Titulo { text: @tr("Start from"); }
             Aire { alto: 8px; }
             HorizontalLayout {
                 alignment: start;
@@ -323,19 +323,19 @@ export component Editor inherits Rectangle {
                 Muestra {
                     width: (util - 16px) / 3;
                     clara: root.clara;
-                    nombre: "Quiet";
+                    nombre: @tr("Quiet");
                     bloques: [{ x: 0.08, y: 0.58, w: 0.46, h: 0.24 }, { x: 0.72, y: 0.66, w: 0.2, h: 0.06 }, { x: 0.72, y: 0.78, w: 0.2, h: 0.06 }];
                 }
                 Muestra {
                     width: (util - 16px) / 3;
                     clara: root.clara;
-                    nombre: "Centered";
+                    nombre: @tr("Centered");
                     bloques: [{ x: 0.28, y: 0.34, w: 0.44, h: 0.22 }, { x: 0.36, y: 0.14, w: 0.28, h: 0.06 }, { x: 0.1, y: 0.8, w: 0.18, h: 0.06 }, { x: 0.41, y: 0.8, w: 0.18, h: 0.06 }, { x: 0.72, y: 0.8, w: 0.18, h: 0.06 }];
                 }
                 Muestra {
                     width: (util - 16px) / 3;
                     clara: root.clara;
-                    nombre: "Poster";
+                    nombre: @tr("Poster");
                     bloques: [{ x: 0.62, y: 0.14, w: 0.3, h: 0.32 }, { x: 0.62, y: 0.52, w: 0.3, h: 0.32 }, { x: 0.08, y: 0.14, w: 0.26, h: 0.07 }, { x: 0.08, y: 0.78, w: 0.26, h: 0.07 }];
                 }
             }
@@ -346,28 +346,28 @@ export component Editor inherits Rectangle {
                 Muestra {
                     width: (util - 16px) / 3;
                     clara: root.clara;
-                    nombre: "Lyrics";
+                    nombre: @tr("Lyrics");
                     bloques: [{ x: 0.08, y: 0.14, w: 0.2, h: 0.12 }, { x: 0.08, y: 0.4, w: 0.4, h: 0.05 }, { x: 0.08, y: 0.5, w: 0.56, h: 0.1 }, { x: 0.08, y: 0.65, w: 0.36, h: 0.05 }, { x: 0.08, y: 0.82, w: 0.22, h: 0.06 }];
                 }
                 Muestra {
                     width: (util - 16px) / 3;
                     clara: root.clara;
-                    nombre: "Flip";
+                    nombre: @tr("Flip");
                     negra: true;
                     bloques: [{ x: 0.13, y: 0.3, w: 0.16, h: 0.4 }, { x: 0.31, y: 0.3, w: 0.16, h: 0.4 }, { x: 0.53, y: 0.3, w: 0.16, h: 0.4 }, { x: 0.71, y: 0.3, w: 0.16, h: 0.4 }];
                 }
             }
 
             Aire { alto: 14px; }
-            Titulo { text: "Clock"; }
+            Titulo { text: @tr("Clock"); }
             Aire { alto: 10px; }
             HorizontalLayout {
                 spacing: 4px;
                 for c[i] in [
-                    { nombre: "Soft", letra: "Google Sans Flex", grosor: 600 },
-                    { nombre: "Bold", letra: "Rubik", grosor: 700 },
-                    { nombre: "Light", letra: "Rubik", grosor: 400 },
-                    { nombre: "Flip", letra: "Rubik", grosor: 500 },
+                    { nombre: @tr("Soft"), letra: "Google Sans Flex", grosor: 600 },
+                    { nombre: @tr("Bold"), letra: "Rubik", grosor: 700 },
+                    { nombre: @tr("Regular"), letra: "Rubik", grosor: 400 },
+                    { nombre: @tr("Flip"), letra: "Rubik", grosor: 500 },
                 ]: Parte {
                     width: (util - 12px) / 4;
                     texto: c.nombre;
@@ -385,7 +385,7 @@ export component Editor inherits Rectangle {
             Aire { alto: 8px; }
             Partes {
                 width: util;
-                textos: ["Side by side", "Stacked"];
+                textos: [@tr("Side by side"), @tr("Stacked")];
                 elegida: Diseno.apilado ? 1 : 0;
                 elegir(i) => {
                     Diseno.cambiar("apilado", i);
@@ -393,7 +393,7 @@ export component Editor inherits Rectangle {
             }
             Aire { alto: 10px; }
             Perilla {
-                nombre: "Size";
+                nombre: @tr("Size");
                 valor: Diseno.tamano;
                 minimo: 12;
                 maximo: 52;
@@ -403,11 +403,11 @@ export component Editor inherits Rectangle {
             }
 
             Aire { alto: 13px; }
-            Titulo { text: "Background"; }
+            Titulo { text: @tr("Background"); }
             Aire { alto: 10px; }
             Partes {
                 width: util;
-                textos: ["Wallpaper", "Black"];
+                textos: [@tr("Wallpaper"), @tr("Black")];
                 elegida: Diseno.negro ? 1 : 0;
                 elegir(i) => {
                     Diseno.cambiar("negro", i);
@@ -415,7 +415,7 @@ export component Editor inherits Rectangle {
             }
             Aire { alto: 10px; }
             Perilla {
-                nombre: "Blur";
+                nombre: @tr("Blur");
                 valor: Diseno.blur;
                 maximo: 60;
                 puede: !Diseno.negro;
@@ -424,7 +424,7 @@ export component Editor inherits Rectangle {
                 }
             }
             Perilla {
-                nombre: "Dim";
+                nombre: @tr("Dim");
                 valor: Diseno.dim;
                 maximo: 80;
                 puede: !Diseno.negro;
@@ -434,13 +434,13 @@ export component Editor inherits Rectangle {
             }
 
             Aire { alto: 13px; }
-            Titulo { text: "Show"; }
+            Titulo { text: @tr("Show"); }
             Aire { alto: 10px; }
             for fila in 3: HorizontalLayout {
                 alignment: start;
                 spacing: 8px;
                 padding-bottom: 8px;
-                for f[j] in fila == 0 ? [{ icono: "\u{efd6}", texto: "Clock" }, { icono: "\u{f0d3}", texto: "Greeting" }, { icono: "\u{f172}", texto: "Weather" }] : fila == 1 ? [{ icono: "\u{e405}", texto: "Music" }, { icono: "\u{ec0b}", texto: "Lyrics" }, { icono: "\u{e6b1}", texto: "Next to-do" }] : [{ icono: "\u{e87e}", texto: "Other PC" }, { icono: "\u{e322}", texto: "System" }]: Ficha {
+                for f[j] in fila == 0 ? [{ icono: "\u{efd6}", texto: @tr("Clock") }, { icono: "\u{f0d3}", texto: @tr("Greeting") }, { icono: "\u{f172}", texto: @tr("Weather") }] : fila == 1 ? [{ icono: "\u{e405}", texto: @tr("Music") }, { icono: "\u{ec0b}", texto: @tr("Lyrics") }, { icono: "\u{e6b1}", texto: @tr("Next to-do") }] : [{ icono: "\u{e87e}", texto: @tr("Other PC") }, { icono: "\u{e322}", texto: @tr("System") }]: Ficha {
                     icono: f.icono;
                     texto: f.texto;
                     elegida: Diseno.puestas[fila * 3 + j];
@@ -451,11 +451,11 @@ export component Editor inherits Rectangle {
             }
 
             Aire { alto: 12px; }
-            Titulo { text: "Appears after"; }
+            Titulo { text: @tr("Appears after"); }
             Aire { alto: 10px; }
             Partes {
                 width: util;
-                textos: ["5 min", "10 min", "20 min", "Never"];
+                textos: [@tr("5 min"), @tr("10 min"), @tr("20 min"), @tr("Never")];
                 elegida: Diseno.espera;
                 elegir(i) => {
                     Diseno.cambiar("espera", i);
@@ -467,12 +467,12 @@ export component Editor inherits Rectangle {
                 VerticalLayout {
                     horizontal-stretch: 1;
                     Text {
-                        text: "Even while music plays";
+                        text: @tr("Even while music plays");
                         font-size: 15px;
                         color: TintaMini.texto;
                     }
                     Text {
-                        text: "Never over a video or a full-screen game";
+                        text: @tr("Never over a video or a full-screen game");
                         font-size: 13px;
                         color: TintaMini.texto-suave;
                     }
@@ -501,14 +501,14 @@ export component Editor inherits Rectangle {
         spacing: 10px;
         BotonPie {
             width: (util - 10px) / 2;
-            texto: "Reset";
+            texto: @tr("Reset");
             clic => {
                 Diseno.reponer();
             }
         }
         BotonPie {
             width: (util - 10px) / 2;
-            texto: "Done";
+            texto: @tr("Done");
             principal: true;
             clic => {
                 root.listo();

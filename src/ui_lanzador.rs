@@ -1,6 +1,7 @@
 //! El lanzador (CAE-58): busca y abre apps, hace cuentas y tiene las acciones, los fondos, los colores, los
 //! atajos, los emojis y el portapapeles. Se abre con la tecla Win, Alt+Espacio o el logo.
 
+use crate::agenda;
 use crate::ajustes::Opcion;
 use crate::apps;
 use crate::archivos::{self, Hallado};
@@ -10,17 +11,20 @@ use crate::de_windows::{self, Ajuste};
 use crate::emojis;
 use crate::estado;
 use crate::fondos::{self, Fondo};
+use crate::idioma::{frase, tr};
 use crate::inicio;
 use crate::juegos::{self, Juego};
 use crate::lanzador::{self, entender, normal, puntaje, Modo};
 use crate::lugares::Panel;
 use crate::monitores::{self, Monitor};
 use crate::musica::{self, Cancion};
+use crate::perfiles::{self, Perfil};
 use crate::portapapeles::{self, Copiado};
 use crate::recientes;
 use crate::sharex;
 use crate::sistema::{self, Energia};
 use crate::tema;
+use crate::ui_agenda;
 use crate::ui_avisos::{avisar, Tipo};
 use crate::ui_color;
 use crate::ui_tablero;
@@ -129,7 +133,7 @@ pub const VARIANTES: [(&str, &str); 9] = [
     ("monochrome", "Monochrome"),
 ];
 
-pub const LISTA_ATAJOS: [(&str, &str); 26] = [
+pub const LISTA_ATAJOS: [(&str, &str); 27] = [
     ("Win", "Open the launcher"),
     ("Alt + Space", "Open the launcher"),
     ("Win + Alt + A", "Dashboard"),
@@ -158,6 +162,7 @@ pub const LISTA_ATAJOS: [(&str, &str); 26] = [
         "Actions, wallpapers, colors and clipboard",
     ),
     (": in the launcher", "Find an emoji"),
+    ("/agenda in the launcher", "Your agenda, or add to it: /agenda call the bank tomorrow 15:00"),
     (
         "/pdf, /xls, /app, /settings… in the launcher",
         "Only that kind: also /games /yt /img /doc /ppt /pbi /video /music /folder or any extension",
@@ -205,7 +210,7 @@ fn titular(filas: &mut [(FilaLanzador, Accion)], titulo: &str) {
         filas.last_mut()
     };
     if let Some((f, _)) = una {
-        f.seccion = titulo.into();
+        f.seccion = tr(titulo).into();
     }
 }
 
@@ -252,7 +257,20 @@ enum Accion {
     Ajustes,
     /// La pantalla del reloj, sin esperar (CAE-62)
     Inactividad,
+    Agenda(EnAgenda),
     Energia(Energia),
+}
+
+/// Lo de /agenda (CAE-162).
+#[derive(Clone)]
+enum EnAgenda {
+    /// Crearla en esta PC, o prenderla si estaba apagada
+    Crear,
+    Abrir,
+    /// Lo escrito, para anotar
+    Anotar(String),
+    /// Cambiar esa tarea
+    Tarea(String),
 }
 
 /// Lo que hace cada cosa al costado de una app.
@@ -263,12 +281,18 @@ enum Paso {
     /// Va arriba de todo en el lanzador, o deja de ir (CAE-95)
     Anclar(String),
     Carpeta(String),
+    /// Un mail nuevo con ese archivo (CAE-159)
+    Mail(String),
+    /// Ese navegador, con ese perfil (CAE-163)
+    Perfil(String, String),
 }
 
 /// Lo que se averigua de una app para mostrarlo al costado.
 struct DeLaApp {
     id: String,
     recientes: Vec<(String, Option<Pixeles>)>,
+    /// De un navegador, en lugar de los recientes (CAE-163)
+    perfiles: Vec<(Perfil, Option<Pixeles>)>,
     programa: Option<String>,
     desinstalar: Option<String>,
 }
@@ -705,15 +729,18 @@ impl Lanzador {
         let cambio = self.modo.replace(modo) != modo;
         let (titulo, detalle) = match modo {
             Modo::Apps => (saludo(), ui_tablero::fecha()),
-            Modo::Acciones => ("Actions", "Theme, session and tools".into()),
-            Modo::Fondos => ("Wallpapers", "The colors follow the one you pick".into()),
-            Modo::Variantes => ("Variants", "Material You dynamic palettes".into()),
-            Modo::Esquemas => ("Color schemes", "Fixed palettes, light or dark".into()),
-            Modo::Atajos => ("Shortcuts", "Everything from the keyboard".into()),
-            Modo::Emojis => ("Emojis", "Enter to paste".into()),
-            Modo::Portapapeles => ("Clipboard", "Windows history, Enter to paste".into()),
+            Modo::Acciones => ("Actions", tr("Theme, session and tools").into()),
+            Modo::Fondos => (
+                "Wallpapers",
+                tr("The colors follow the one you pick").into(),
+            ),
+            Modo::Variantes => ("Variants", tr("Material You dynamic palettes").into()),
+            Modo::Esquemas => ("Color schemes", tr("Fixed palettes, light or dark").into()),
+            Modo::Atajos => ("Shortcuts", tr("Everything from the keyboard").into()),
+            Modo::Emojis => ("Emojis", tr("Enter to paste").into()),
+            Modo::Portapapeles => ("Clipboard", tr("Windows history, Enter to paste").into()),
         };
-        p.set_titulo(titulo.into());
+        p.set_titulo(tr(titulo).into());
         p.set_detalle(detalle.into());
         p.set_modo(modo as i32);
         if modo == Modo::Fondos {
@@ -737,7 +764,7 @@ impl Lanzador {
             Modo::Fondos => Vec::new(),
         };
         if matches!(modo, Modo::Acciones | Modo::Variantes | Modo::Esquemas) {
-            let va = |titulo: &str| puntaje(titulo, &t) > 0.0;
+            let va = |titulo: &str| puntaje(tr(titulo), &t) > 0.0;
             // Al pasar a claro la fila cambia de nombre: que no desaparezca de lo buscado
             let luz = va("Light mode") || va("Dark mode");
             v.retain(|(f, a)| va(&f.titulo) || (luz && matches!(a, Accion::Claridad)));
@@ -751,7 +778,7 @@ impl Lanzador {
             },
             _ => "No results",
         };
-        p.set_vacio(vacio.into());
+        p.set_vacio(tr(vacio).into());
         let (mut filas, acciones): (Vec<_>, Vec<_>) = v.into_iter().unzip();
         // La lista va de abajo hacia arriba: cada una sabe cuanto hay debajo (CAE-127)
         let mut pos = 0.0;
@@ -780,6 +807,9 @@ impl Lanzador {
     // --- Las filas de cada modo ---
 
     fn de_apps(self: &Rc<Self>, texto: &str) -> Filas {
+        if let Some(resto) = ui_agenda::buscado(texto) {
+            return de_agenda(resto);
+        }
         let mut v = Vec::new();
         if let Some(n) = lanzador::calcular(texto) {
             let n = lanzador::numero(n);
@@ -887,7 +917,7 @@ impl Lanzador {
         ];
         if let Some((_, filas)) = secciones.iter_mut().find(|(s, _)| Some(*s) == mejor) {
             let (mut f, a) = filas.remove(0);
-            f.seccion = "Top result".into();
+            f.seccion = tr("Top result").into();
             v.push((f, a));
         }
         let desplegadas = self.desplegadas.borrow().1.clone();
@@ -904,7 +934,7 @@ impl Lanzador {
                     .take(if todas { usize::MAX } else { s.tope() }),
             );
             if !todas {
-                let mut f = simbolo("\u{e5cf}", &format!("Show {quedan} more"), "");
+                let mut f = simbolo("\u{e5cf}", &frase("Show {} more", &[&quedan]), "");
                 f.mas = true;
                 v.push((f, Accion::Mas(s)));
             }
@@ -930,7 +960,7 @@ impl Lanzador {
             .map(|(j, i)| (puntaje(&j.nombre, t), j, i))
             .filter(|(p, j, _)| *p > 0.0 && !ya.contains(&normal(&j.nombre)))
             .map(|(p, j, i)| {
-                let mut f = simbolo("\u{e5c3}", &j.nombre, &format!("{} game", j.de));
+                let mut f = suyo("\u{e5c3}", &j.nombre, &frase("{} game", &[&j.de]));
                 if i.size().width > 0 {
                     f.tipo = 1;
                     f.imagen = i.clone();
@@ -976,11 +1006,11 @@ impl Lanzador {
         a.into_iter()
             .map(|(p, a)| {
                 let detalle = if a.programa.is_empty() {
-                    "Open window".into()
+                    tr("Open window").into()
                 } else {
-                    format!("Open window · {}", a.programa)
+                    frase("Open window · {}", &[&a.programa])
                 };
-                let mut f = simbolo("\u{e6fa}", &a.titulo, &detalle);
+                let mut f = suyo("\u{e6fa}", &a.titulo, &detalle);
                 if let Some(i) = &a.icono {
                     f.tipo = 1;
                     f.imagen = apps::para(Some(i.clone()), 32.0, self.panel.window());
@@ -1030,11 +1060,11 @@ impl Lanzador {
             .take(MAXIMO)
             .map(|(_, a, i, favorita, p)| {
                 let detalle = if inicio::de_la_tienda(&a.id) {
-                    "Windows app"
+                    tr("Windows app")
                 } else {
-                    "Application"
+                    tr("Application")
                 };
-                let mut f = simbolo("\u{e5c3}", &a.nombre, detalle);
+                let mut f = suyo("\u{e5c3}", &a.nombre, detalle);
                 if i.size().width > 0 {
                     f.tipo = 1;
                     f.imagen = i.clone();
@@ -1072,7 +1102,8 @@ impl Lanzador {
             } else {
                 donde.to_string()
             };
-            let mut f = simbolo(icono, &h.nombre, &donde);
+            let mut f = suyo(icono, &h.nombre, &donde);
+            f.se_lleva = true;
             if i.size().width > 0 {
                 f.tipo = 1;
                 f.imagen = i.clone();
@@ -1091,7 +1122,7 @@ impl Lanzador {
                 .iter()
                 .map(|r| r.trim_end_matches('\\'))
                 .collect::<Vec<_>>();
-            let titulo = format!("Indexing {}", cuales.join(", "));
+            let titulo = frase("Indexing {}", &[&cuales.join(", ")]);
             let f = simbolo(
                 "\u{e627}",
                 &titulo,
@@ -1113,17 +1144,17 @@ impl Lanzador {
         }
         let mut v = Filas::new();
         match &self.canciones.borrow().1 {
-            Canciones::Buscando => pagina[0].0.detalle = "Searching YouTube Music…".into(),
+            Canciones::Buscando => pagina[0].0.detalle = tr("Searching YouTube Music…").into(),
             Canciones::Fallo => {
-                pagina[0].0.detalle = "No answer here. Enter to search it in the browser".into()
+                pagina[0].0.detalle = tr("No answer here. Enter to search it in the browser").into()
             }
             Canciones::Hay(c) if c.is_empty() => {
-                pagina[0].0.detalle = "No songs found. Enter to search it in the browser".into()
+                pagina[0].0.detalle = tr("No songs found. Enter to search it in the browser").into()
             }
             Canciones::Hay(c) => {
-                pagina[0].0.detalle = "See everything on YouTube Music".into();
+                pagina[0].0.detalle = tr("See everything on YouTube Music").into();
                 for (c, tapa) in c {
-                    let mut f = simbolo("\u{e405}", &c.titulo, &c.detalle);
+                    let mut f = suyo("\u{e405}", &c.titulo, &c.detalle);
                     if tapa.size().width > 0 {
                         f.tipo = 1;
                         f.imagen = tapa.clone();
@@ -1213,10 +1244,10 @@ impl Lanzador {
         let esquema = tema::esquemas()
             .iter()
             .find(|e| e.id == a.esquema)
-            .map_or("From the wallpaper", |e| &e.nombre);
-        let esquema = format!("Current: {esquema}");
+            .map_or(tr("From the wallpaper"), |e| &e.nombre);
+        let esquema = frase("Current: {}", &[&esquema]);
         let variante = (VARIANTES.iter().find(|v| v.0 == a.variante)).map_or("", |v| v.1);
-        let variante = format!("Current: {variante}");
+        let variante = frase("Current: {}", &[&variante]);
         let (luz, claridad) = if a.oscuro() {
             ("\u{e518}", "Light mode")
         } else {
@@ -1228,7 +1259,7 @@ impl Lanzador {
             "Game mode: off"
         };
         let ocultas = self.recuerdo.borrow().ocultas.len();
-        let cuantas = format!("{ocultas} hidden from the launcher");
+        let cuantas = frase("{} hidden from the launcher", &[&ocultas]);
         use Accion::*;
         let todas = [
             (
@@ -1382,7 +1413,7 @@ impl Lanzador {
             .filter(|c| texto.is_empty() || normal(&c.texto).contains(texto))
             .map(|c| {
                 let (icono, titulo) = c.decir();
-                let mut f = simbolo(icono, &titulo, &avisos::hace(c.hora, ahora));
+                let mut f = suyo(icono, &titulo, &avisos::hace(c.hora, ahora));
                 // Un color copiado se muestra (CAE-109)
                 if let Some(c) = ui_color::leer(&c.texto) {
                     f.tipo = 3;
@@ -1433,9 +1464,9 @@ impl Lanzador {
         }
         self.tira.set_vec(filas);
         p.set_vacio(if self.leyendo_fondos.get() {
-            "Loading wallpapers…".into()
+            tr("Loading wallpapers…").into()
         } else {
-            "No wallpaper found".into()
+            tr("No wallpaper found").into()
         });
         *self.vistos.borrow_mut() = v;
         self.pedir_miniaturas();
@@ -1516,7 +1547,12 @@ impl Lanzador {
             let (mut v, actual) = (fondos::lista(&carpeta), fondos::actual());
             v.retain(|f| !actual.as_ref().is_some_and(|a| f.es(a)));
             if v.is_empty() {
-                return avisar("\u{e1bc}", "Wallpaper", "No wallpaper found", Tipo::Alerta);
+                return avisar(
+                    "\u{e1bc}",
+                    "Wallpaper",
+                    tr("No wallpaper found"),
+                    Tipo::Alerta,
+                );
             }
             // La hora en decimas de microsegundo alcanza como azar
             let f = v.swap_remove(avisos::ahora() as usize / 10 % v.len());
@@ -1637,6 +1673,18 @@ impl Lanzador {
                 sistema::abrir("ms-settings:");
                 self.cerrar(false);
             }
+            Accion::Agenda(que) => {
+                self.cerrar(false);
+                let m = self.donde.get();
+                let i = m.and_then(|m| self.mons.iter().position(|x| (x.x, x.y) == (m.x, m.y)));
+                let i = i.unwrap_or(0);
+                match que {
+                    EnAgenda::Crear => ui_agenda::crear(),
+                    EnAgenda::Abrir => crate::ui_agenda_completa::abrir(i),
+                    EnAgenda::Anotar(t) => ui_agenda::anotar(&t),
+                    EnAgenda::Tarea(id) => ui_agenda::editar_en(i, &id),
+                }
+            }
             Accion::Inactividad => {
                 self.cerrar(true);
                 slint::Timer::single_shot(Duration::from_millis(420), ui_inactividad::empezar);
@@ -1678,13 +1726,28 @@ impl Lanzador {
         self.posado.stop();
         let Some(id) = self.app(i) else {
             self.soltar_ficha();
+            // La de un archivo se pide: al pasar el mouse por la lista molestaria (CAE-159)
+            if let Some(ruta) = self.archivo(i).filter(|_| quien != Pedido::Solo) {
+                self.mostrar_archivo(i, quien, ruta);
+                return true;
+            }
             return false;
         };
         let numero = self.ficha.get().wrapping_add(1);
         self.ficha.set(numero);
         let lado = (28.0 * self.escala.get()).round() as u32;
         aparte(move || {
-            let recientes = recientes::archivos(&id, RECIENTES)
+            let programa = inicio::programa(&id);
+            let perfiles: Vec<_> = (perfiles::de(&id, programa.as_deref().unwrap_or_default()))
+                .into_iter()
+                .take(RECIENTES)
+                .map(|p| {
+                    let i = p.icono.as_ref().and_then(|i| icono_de(i, lado));
+                    (p, i)
+                })
+                .collect();
+            let cuantos = if perfiles.is_empty() { RECIENTES } else { 0 };
+            let recientes = recientes::archivos(&id, cuantos)
                 .into_iter()
                 .map(|r| {
                     // El icono de uno de la red puede tardar
@@ -1694,11 +1757,11 @@ impl Lanzador {
                     (r, i)
                 })
                 .collect();
-            let programa = inicio::programa(&id);
             let v = DeLaApp {
                 desinstalar: inicio::desinstalar(&id, programa.as_deref()),
                 id,
                 recientes,
+                perfiles,
                 programa,
             };
             con_el_lanzador(move |l| {
@@ -1710,14 +1773,74 @@ impl Lanzador {
         true
     }
 
+    /// Lo que se puede hacer con un archivo o una carpeta (CAE-159).
+    fn mostrar_archivo(&self, i: i32, quien: Pedido, ruta: String) {
+        // Uno de la red puede tardar en contestar: el tamano, solo de los de aca
+        let mide = (!ruta.starts_with(r"\\"))
+            .then(|| std::fs::metadata(&ruta).ok())
+            .flatten()
+            .filter(|m| m.is_file())
+            .map(|m| crate::red::cantidad(m.len() as f64));
+        let nombre = ruta.trim_end_matches('\\').rsplit('\\').next();
+        let nombre = nombre.unwrap_or(&ruta).to_string();
+        let accion = |icono: &str, titulo: &str, detalle: &str| FilaFicha {
+            titulo: tr(titulo).into(),
+            detalle: tr(detalle).into(),
+            icono: icono.into(),
+            ..Default::default()
+        };
+        let mut acciones = vec![
+            accion("\u{e89e}", "Open", "Open it"),
+            accion("\u{e2c8}", "Folder", "Show it in its folder"),
+        ];
+        let mut pasos = vec![Paso::Abrir(ruta.clone()), Paso::Carpeta(ruta.clone())];
+        if mide.is_some() && !crate::ui_mails::cuentas().is_empty() {
+            acciones.push(accion("\u{e158}", "Mail", "Send it by mail"));
+            pasos.push(Paso::Mail(ruta.clone()));
+        }
+        let p = &self.panel;
+        p.set_ficha_nombre(nombre.into());
+        p.set_ficha_tamano(mide.unwrap_or_default().into());
+        let donde = std::path::Path::new(&ruta).parent();
+        p.set_ficha_ruta(donde.map_or("".into(), |d| d.to_string_lossy().as_ref().into()));
+        p.set_ficha_recientes(ModelRc::default());
+        p.set_ficha_acciones(ModelRc::new(VecModel::from(acciones)));
+        *self.pasos.borrow_mut() = pasos;
+        p.invoke_abrir_ficha(i, quien == Pedido::Teclado);
+    }
+
+    /// Se lo empezo a arrastrar: el lanzador se corre, que taparia a donde va.
+    fn llevar(self: &Rc<Self>, ruta: String) {
+        if !self.panel.get_abierto() {
+            return;
+        }
+        crate::llevar::llevar(ruta.into());
+        // Afuera del aviso del mouse, que todavia esta en curso
+        let yo = self.clone();
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            // El boton se suelta en otro lado: que no lo siga esperando
+            (yo.panel.window()).dispatch_event(slint::platform::WindowEvent::PointerExited);
+            yo.cerrar(true);
+        });
+    }
+
     fn mostrar_ficha(&self, i: i32, quien: Pedido, v: DeLaApp) {
-        if v.recientes.is_empty() && quien == Pedido::Solo {
+        if v.recientes.is_empty() && v.perfiles.is_empty() && quien == Pedido::Solo {
             return self.soltar_ficha();
         }
-        let (recientes, mut pasos): (Vec<_>, Vec<_>) = v
-            .recientes
-            .into_iter()
-            .map(|(ruta, i)| {
+        let programa = v.programa.clone().unwrap_or_default();
+        self.panel.set_ficha_perfiles(!v.perfiles.is_empty());
+        let perfiles = v.perfiles.into_iter().map(|(p, i)| {
+            let f = FilaFicha {
+                titulo: p.nombre.into(),
+                detalle: p.cuenta.into(),
+                icono: "\u{e853}".into(),
+                imagen: i.map(Image::from_rgba8).unwrap_or_default(),
+            };
+            (f, Paso::Perfil(programa.clone(), p.carpeta))
+        });
+        let (recientes, mut pasos): (Vec<_>, Vec<_>) = perfiles
+            .chain(v.recientes.into_iter().map(|(ruta, i)| {
                 let p = std::path::Path::new(&ruta);
                 let parte = |p: Option<&std::ffi::OsStr>| {
                     p.map_or_else(|| ruta.clone(), |n| n.to_string_lossy().into_owned())
@@ -1733,14 +1856,14 @@ impl Lanzador {
                     imagen: i.map(Image::from_rgba8).unwrap_or_default(),
                 };
                 (f, Paso::Abrir(ruta))
-            })
+            }))
             .unzip();
         let anclada = self.recuerdo.borrow().favoritas.contains(&v.id);
         let mut acciones = Vec::new();
         let mut accion = |icono: &str, titulo: &str, detalle: &str, p: Paso| {
             acciones.push(FilaFicha {
-                titulo: titulo.into(),
-                detalle: detalle.into(),
+                titulo: tr(titulo).into(),
+                detalle: tr(detalle).into(),
                 icono: icono.into(),
                 ..Default::default()
             });
@@ -1760,6 +1883,7 @@ impl Lanzador {
             accion("\u{e872}", "Uninstall", detalle, Paso::Abrir(p));
         }
         let p = &self.panel;
+        p.set_ficha_nombre("".into());
         p.set_ficha_recientes(ModelRc::new(VecModel::from(recientes)));
         p.set_ficha_acciones(ModelRc::new(VecModel::from(acciones)));
         *self.pasos.borrow_mut() = pasos;
@@ -1778,6 +1902,16 @@ impl Lanzador {
                 self.cerrar(false);
             }
             Some(Paso::Anclar(id)) => self.anclar(id),
+            Some(Paso::Perfil(programa, carpeta)) => {
+                if let Err(e) = perfiles::abrir(&programa, &carpeta) {
+                    avisar("\u{e853}", "Launcher", &e.to_string(), Tipo::Pedido);
+                }
+                self.cerrar(false);
+            }
+            Some(Paso::Mail(ruta)) => {
+                self.cerrar(true);
+                crate::ui_mails::mandar_archivo(ruta.into());
+            }
             Some(Paso::Carpeta(ruta)) => {
                 sistema::mostrar_en_su_carpeta(&ruta);
                 self.cerrar(false);
@@ -1888,6 +2022,14 @@ impl Lanzador {
         }
     }
 
+    /// El archivo o la carpeta de esa fila.
+    fn archivo(&self, i: i32) -> Option<String> {
+        match self.acciones.borrow().get(usize::try_from(i).ok()?) {
+            Some(Accion::Archivo(ruta)) => Some(ruta.clone()),
+            _ => None,
+        }
+    }
+
     /// Cambia lo que se recuerda entre reinicios.
     fn recordar(&self, f: impl FnOnce(&mut estado::Lanzador)) {
         estado::cambiar(|e| {
@@ -1931,11 +2073,86 @@ fn agrega(base: &str, variante: &str) -> Option<String> {
 
 fn simbolo(icono: &str, titulo: &str, detalle: &str) -> FilaLanzador {
     FilaLanzador {
-        titulo: titulo.into(),
-        detalle: detalle.into(),
+        titulo: tr(titulo).into(),
+        detalle: tr(detalle).into(),
         icono: icono.into(),
         ..Default::default()
     }
+}
+
+/// Con el nombre de algo de la persona (un archivo, una ventana, una tarea): va como esta, sin traducir.
+fn suyo(icono: &str, titulo: &str, detalle: &str) -> FilaLanzador {
+    FilaLanzador {
+        titulo: titulo.into(),
+        ..simbolo(icono, "", detalle)
+    }
+}
+
+/// /agenda (CAE-162): lo de hoy y lo que viene, o anotar lo escrito, diciendo antes como se entendio. Sin agenda en
+/// esta PC, ofrece crearla.
+fn de_agenda(resto: &str) -> Filas {
+    if !ui_agenda::prendida() {
+        let (titulo, detalle) = if ui_agenda::hay_archivo() {
+            (
+                "Turn on my agenda",
+                "Ferraria restarts, it takes two seconds",
+            )
+        } else {
+            (
+                "Create my agenda",
+                "Tasks, reminders and projects, only on this PC. Ferraria restarts",
+            )
+        };
+        let f = simbolo("\u{e878}", titulo, detalle);
+        return vec![(f, Accion::Agenda(EnAgenda::Crear))];
+    }
+    let (a, hoy) = (ui_agenda::leer(), ui_agenda::hoy());
+    let de_tarea = |t: &agenda::Tarea| {
+        let f = ui_agenda::fila(&a, t, 0, &hoy);
+        let partes = [f.fecha.as_str(), f.proyecto.as_str(), f.detalle.as_str()];
+        let partes: Vec<&str> = partes.into_iter().filter(|p| !p.is_empty()).collect();
+        let icono = if t.fecha.is_some() {
+            "\u{e855}"
+        } else {
+            "\u{e836}"
+        };
+        let f = suyo(icono, &t.titulo, &partes.join(" · "));
+        (f, Accion::Agenda(EnAgenda::Tarea(t.id.clone())))
+    };
+    let mut v = Filas::new();
+    let poner = |v: &mut Filas, seccion: &str, tareas: &[&agenda::Tarea], tope: usize| {
+        for (i, t) in tareas.iter().take(tope).enumerate() {
+            let (mut f, a) = de_tarea(t);
+            if i == 0 {
+                f.seccion = tr(seccion).into();
+            }
+            v.push((f, a));
+        }
+    };
+    if resto.is_empty() {
+        let de_hoy = a.de_hoy(&hoy);
+        let detalle = match de_hoy.len() {
+            0 => tr("Nothing for today. Keep typing to add something").into(),
+            n => frase("{} for today. Keep typing to add something", &[&n]),
+        };
+        let f = simbolo("\u{e878}", "Open my agenda", &detalle);
+        v.push((f, Accion::Agenda(EnAgenda::Abrir)));
+        poner(&mut v, "Today", &de_hoy, 5);
+        poner(&mut v, "Next 7 days", &a.proximos(&hoy, 7), 4);
+        return v;
+    }
+    let n = ui_agenda::entender(resto, &hoy, &ui_agenda::ahora());
+    let detalle = frase("Add: {}", &[&ui_agenda::decir(&n, &hoy)]);
+    let f = suyo("\u{e145}", &n.titulo, &detalle);
+    v.push((f, Accion::Agenda(EnAgenda::Anotar(resto.into()))));
+    let palabras = normal(resto);
+    let esta = |t: &&agenda::Tarea| {
+        let titulo = normal(&t.titulo);
+        !t.hecha && a.a_la_vista(t) && palabras.split_whitespace().all(|p| titulo.contains(p))
+    };
+    let iguales: Vec<_> = a.tareas.iter().filter(esta).collect();
+    poner(&mut v, "In your agenda", &iguales, 6);
+    v
 }
 
 /// El circulo de una opcion, lleno si es la elegida.
@@ -1966,7 +2183,7 @@ fn de_variantes() -> Filas {
 
 fn de_esquemas() -> Filas {
     let puesto = tema::ajustes().esquema;
-    let nombre = "From the wallpaper";
+    let nombre = tr("From the wallpaper");
     let detalle = if puesto.is_empty() {
         "Active scheme"
     } else {
@@ -1991,7 +2208,9 @@ fn de_esquemas() -> Filas {
 fn de_atajos(texto: &str) -> Filas {
     LISTA_ATAJOS
         .iter()
-        .filter(|(t, d)| texto.is_empty() || normal(&format!("{t} {d}")).contains(texto))
+        .filter(|(t, d)| {
+            texto.is_empty() || normal(&format!("{} {}", tr(t), tr(d))).contains(texto)
+        })
         .map(|(t, d)| (simbolo("\u{e312}", t, d), Accion::Nada))
         .collect()
 }
@@ -2128,6 +2347,19 @@ pub fn armar(
     let yo = l.clone();
     p.on_ficha_clic(move |i| yo.dar_paso(i));
     let yo = l.clone();
+    p.on_llevar(move |i| {
+        if let Some(ruta) = yo.archivo(i) {
+            yo.llevar(ruta);
+        }
+    });
+    let yo = l.clone();
+    p.on_ficha_llevar(move |i| {
+        let p = yo.pasos.borrow().get(i.max(0) as usize).cloned();
+        if let Some(Paso::Abrir(ruta)) = p {
+            yo.llevar(ruta);
+        }
+    });
+    let yo = l.clone();
     p.on_fondo_elegido(move || yo.pedir_miniaturas());
     let yo = l.clone();
     p.on_favorita(move |i| {
@@ -2181,7 +2413,14 @@ mod tests {
         l.panel.set_abierto(true);
         l.panel.show().unwrap();
         l.leer_apps();
-        let casos = [">", ">scheme ", "/settings display"];
+        ui_agenda::de_prueba();
+        let casos = [
+            ">",
+            ">scheme ",
+            "/settings display",
+            "/agenda",
+            "/agenda llamar al banco mañana 15:00",
+        ];
         for (i, t) in casos.into_iter().enumerate() {
             let (a, b, carpeta) = (l.clone(), l.clone(), carpeta.clone());
             let ms = 4000 * i as u64;
@@ -2196,6 +2435,133 @@ mod tests {
                 }
             });
         }
+        slint::run_event_loop_until_quit().unwrap();
+    }
+
+    /// Lo que sale con el clic derecho en un archivo inventado (CAE-159)
+    #[test]
+    #[ignore]
+    fn dibuja_lo_de_un_archivo() {
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let m = Monitor {
+            x: 0,
+            y: 0,
+            ancho: 1920,
+            alto: 1080,
+            escala: 1.0,
+        };
+        armar(&[m], &crate::config::interna(), Arc::new(|_| {})).unwrap();
+        let l = el_lanzador().unwrap();
+        let w = l.panel.window();
+        w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+        crate::tamano::medir(w, ANCHO + 2.0 * l.med.cajones + FICHA, ALTO);
+        l.panel.set_animar(false);
+        l.panel.set_abierto(true);
+        l.panel.show().unwrap();
+        let t = "presupuesto 2027";
+        let uno = |n: &str, carpeta| {
+            let ruta = format!("D:\\Taller\\Clientes\\Obra nueva\\{n}");
+            let nombre = n.to_string();
+            (
+                Hallado {
+                    ruta,
+                    nombre,
+                    carpeta,
+                },
+                Image::default(),
+            )
+        };
+        *l.archivos.borrow_mut() = (
+            normal(t),
+            vec![
+                uno("Presupuesto 2027 con materiales y mano de obra.xlsx", false),
+                uno("Presupuesto 2027", true),
+            ],
+        );
+        l.escribir(t);
+        let de = |i: &i32| l.archivo(*i).is_some_and(|r| r.ends_with(".xlsx"));
+        let i = (0..20).find(de).expect("no esta el archivo");
+        assert!(!l.ver_ficha(99, Pedido::Clic));
+        assert!(l.ver_ficha(i, Pedido::Clic) && l.panel.get_ficha());
+        assert_eq!(
+            l.pasos.borrow().len(),
+            2,
+            "sin mails y sin medir: abrir y la carpeta"
+        );
+        l.panel.set_ficha_tamano("184 KB".into());
+        let b = l.clone();
+        slint::Timer::single_shot(Duration::from_millis(1500), move || {
+            let f = b.panel.window().take_snapshot().unwrap();
+            let color = image::ColorType::Rgba8;
+            let ruta = format!("{carpeta}/lanzador-archivo.png");
+            image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop_until_quit().unwrap();
+    }
+
+    /// Dibuja la ficha de un navegador, con perfiles inventados (CAE-163):
+    /// `cargo test dibuja_los_perfiles -- --ignored`.
+    #[test]
+    #[ignore]
+    fn dibuja_los_perfiles() {
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let m = Monitor {
+            x: 0,
+            y: 0,
+            ancho: 1920,
+            alto: 1080,
+            escala: 1.0,
+        };
+        armar(&[m], &crate::config::interna(), Arc::new(|_| {})).unwrap();
+        let l = el_lanzador().unwrap();
+        let w = l.panel.window();
+        w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+        crate::tamano::medir(w, ANCHO + 2.0 * l.med.cajones + FICHA, ALTO);
+        l.panel.set_animar(false);
+        l.panel.set_abierto(true);
+        l.panel.show().unwrap();
+        l.escribir(">");
+        let uno = |nombre: &str, cuenta: &str| {
+            let p = Perfil {
+                carpeta: nombre.into(),
+                nombre: nombre.into(),
+                cuenta: cuenta.into(),
+                icono: None,
+            };
+            (p, None)
+        };
+        let v = DeLaApp {
+            id: "MSEdge".into(),
+            recientes: Vec::new(),
+            perfiles: vec![
+                uno("Casa", "nadia@roldan.example"),
+                uno("Taller", "administracion.y.compras@quiroga.example"),
+                uno("Sin cuenta", ""),
+            ],
+            programa: Some(r"C:\x\msedge.exe".into()),
+            desinstalar: None,
+        };
+        // La lista se vuelve a pintar apenas se abre, y eso cierra la ficha
+        let c = l.clone();
+        slint::Timer::single_shot(Duration::from_millis(900), move || {
+            c.mostrar_ficha(1, Pedido::Clic, v);
+            assert_eq!(
+                c.pasos.borrow().len(),
+                5,
+                "tres perfiles, anclar y la carpeta"
+            );
+        });
+        let b = l.clone();
+        slint::Timer::single_shot(Duration::from_millis(1500), move || {
+            let f = b.panel.window().take_snapshot().unwrap();
+            let color = image::ColorType::Rgba8;
+            let ruta = format!("{carpeta}/lanzador-perfiles.png");
+            image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+            slint::quit_event_loop().unwrap();
+        });
         slint::run_event_loop_until_quit().unwrap();
     }
 

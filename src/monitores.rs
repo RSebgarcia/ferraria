@@ -15,8 +15,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, IsZoomed, SetLayeredWindowAttributes, SetPropW, SetWindowLongPtrW, SetWindowPos,
     ShowWindow, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, GWL_STYLE, HWND_BOTTOM, HWND_NOTOPMOST,
     HWND_TOPMOST, LWA_ALPHA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WINDOWPOS, WM_WINDOWPOSCHANGING, WS_CAPTION,
-    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WINDOWPOS, WM_NCACTIVATE, WM_NCPAINT,
+    WM_WINDOWPOSCHANGING, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_VISIBLE,
 };
 
 /// Un monitor, en pixeles fisicos.
@@ -125,6 +126,7 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
         SetPropW(hwnd, w!("NonRudeHWND"), hwnd);
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        SetWindowSubclass(hwnd, Some(sin_marco), 3, 0);
         if matches!(capa, Capa::Fondo | Capa::Escritorio) {
             // Que nunca suba: cada vez que Windows la quiera mover en la pila, va al fondo
             SetWindowSubclass(hwnd, Some(siempre_al_fondo), 1, 0);
@@ -225,6 +227,40 @@ pub fn debajo_de(titulo: &str, de: &str) {
     }
 }
 
+/// A una ventana recortada, Windows le pinta encima su marco de antes cuando recibe un clic: dos franjas blancas a los
+/// costados, y se pierden las curvas (CAE-171). Las nuestras no tienen marco: que no lo dibuje nunca.
+unsafe extern "system" fn sin_marco(
+    hwnd: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    /// Los que usa Windows por dentro para dibujar el titulo y el borde
+    const DIBUJA_TITULO: u32 = 0xAE;
+    const DIBUJA_BORDE: u32 = 0xAF;
+    match msg {
+        WM_NCPAINT | DIBUJA_TITULO | DIBUJA_BORDE => 0,
+        // Al activarse o dejar de estarlo, Windows lo pinta igual y directo sobre la ventana. A una que no se ve no le
+        // dibuja nada: por ese instante dice que no se ve
+        WM_NCACTIVATE => {
+            let como = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            let se_ve = como & WS_VISIBLE as isize != 0;
+            if se_ve {
+                SetWindowLongPtrW(hwnd, GWL_STYLE, como & !(WS_VISIBLE as isize));
+            }
+            let r = DefSubclassProc(hwnd, msg, wp, -1);
+            if se_ve {
+                let como = GetWindowLongPtrW(hwnd, GWL_STYLE);
+                SetWindowLongPtrW(hwnd, GWL_STYLE, como | WS_VISIBLE as isize);
+            }
+            r
+        }
+        _ => DefSubclassProc(hwnd, msg, wp, lp),
+    }
+}
+
 unsafe extern "system" fn siempre_debajo(
     hwnd: HWND,
     msg: u32,
@@ -257,4 +293,57 @@ unsafe extern "system" fn siempre_al_fondo(
         pos.flags &= !SWP_NOZORDER;
     }
     DefSubclassProc(hwnd, msg, wp, lp)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slint::ComponentHandle;
+    use std::time::Duration;
+
+    /// Al activarse, la barra queda como estaba: Windows le pintaba su marco encima (CAE-175).
+    #[test]
+    #[ignore]
+    fn el_marco_de_la_barra() {
+        use windows_sys::Win32::Graphics::Gdi::{GetPixel, GetWindowDC, ReleaseDC};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            IsWindowVisible, SendMessageW, WM_CONTEXTMENU, WM_RBUTTONDOWN, WM_RBUTTONUP,
+        };
+        const NOMBRE: &str = "ferraria-prueba-barra";
+        crate::pruebas::motor_de_dibujo();
+        let p = crate::Barra::new().unwrap();
+        p.set_nombre(NOMBRE.into());
+        crate::tamano::medir(p.window(), 50.0, 900.0);
+        let lejos = slint::PhysicalPosition::new(-30000, 100);
+        p.window().set_position(lejos);
+        p.show().unwrap();
+        slint::Timer::single_shot(Duration::from_millis(900), move || {
+            ubicar(NOMBRE, Capa::Arriba);
+            slint::Timer::single_shot(Duration::from_millis(500), move || {
+                let _viva = &p;
+                let h = ventana(NOMBRE) as HWND;
+                let mirar = || unsafe {
+                    let dc = GetWindowDC(h);
+                    let v = [1, 4, 25, 46].map(|x| GetPixel(dc, x, 500));
+                    ReleaseDC(h, dc);
+                    v
+                };
+                let antes = mirar();
+                for (m, a) in [
+                    (WM_RBUTTONDOWN, 2),
+                    (WM_RBUTTONUP, 0),
+                    (WM_CONTEXTMENU, h as usize),
+                    (WM_NCACTIVATE, 1),
+                    (WM_NCACTIVATE, 0),
+                    (WM_NCPAINT, 1),
+                ] {
+                    unsafe { SendMessageW(h, m, a, 500 << 16 | 25) };
+                    assert_eq!(antes, mirar(), "{m:#x}");
+                }
+                assert!(unsafe { IsWindowVisible(h) } != 0);
+                slint::quit_event_loop().unwrap();
+            });
+        });
+        slint::run_event_loop_until_quit().unwrap();
+    }
 }

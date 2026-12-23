@@ -2,6 +2,7 @@
 //! la ubicacion en ferraria.toml, ipinfo.io para saber la ciudad aproximada. Se apaga en [clima].
 
 use crate::ajustes::{self, si, Ciudad, Opcion};
+use crate::idioma::tr;
 use crate::web::pedir;
 use serde::Deserialize;
 use std::sync::OnceLock;
@@ -162,7 +163,12 @@ fn leer(json: &str, ciudad: &str) -> Option<Clima> {
     };
     let dias = d["time"].as_array().into_iter().flatten().enumerate();
     let (nombre, icono) = describir(v["weather_code"].as_i64()?, v["is_day"].as_i64() != Some(0));
-    let ciudad = if ciudad.is_empty() { "Weather" } else { ciudad };
+    let nombre = tr(nombre);
+    let ciudad = if ciudad.is_empty() {
+        tr("Weather")
+    } else {
+        ciudad
+    };
     Some(Clima {
         icono,
         temperatura: format!("{grados}°"),

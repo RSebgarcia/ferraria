@@ -3,6 +3,7 @@
 
 use crate::ajustes;
 use crate::config::Config;
+use crate::idioma::tr;
 use crate::miniatura::Miniatura;
 use crate::monitores::{self, Monitor};
 use crate::sistema::{self, Detalle, Mirada, Orden};
@@ -71,7 +72,7 @@ pub fn pintar(p: &PanelMini, d: Detalle) {
             p.set_mic_mudo(d.entrada.is_some_and(|e| e.2));
             p.set_volumen_texto(match (&d.salida, s.2) {
                 (None, _) => "—".into(),
-                (_, true) => "Muted".into(),
+                (_, true) => tr("Muted").into(),
                 _ => format!("{} %", s.1).into(),
             });
             poner(p.get_salidas(), aparatos(d.salidas, false), |m| {
@@ -114,12 +115,12 @@ pub fn pintar(p: &PanelMini, d: Detalle) {
             );
             let sin = d.tipo.is_none();
             p.set_red_nombre(if sin {
-                "Offline".into()
+                tr("Offline").into()
             } else {
                 d.nombre.into()
             });
             let datos = if sin {
-                vec![("Status".to_string(), "No connection".to_string())]
+                vec![(tr("Status").to_string(), tr("No connection").to_string())]
             } else {
                 d.datos
             };
@@ -557,6 +558,7 @@ pub fn conectar(
             ui_mails::mostrar((id != 0).then_some(id));
         });
         p.on_correo_leido(ui_mails::todo_leido);
+        p.on_correo_leido_uno(ui_mails::uno_leido);
         let (m, t) = (mini.clone(), tx.clone());
         p.on_alternar_no_molestar(move || {
             avisos::poner_no_molestar(!avisos::no_molestar());
@@ -630,5 +632,120 @@ mod tests {
             slint::quit_event_loop().unwrap();
         });
         slint::run_event_loop_until_quit().unwrap();
+    }
+
+    /// Windows no le pinta su marco a una ventana recortada cuando recibe un clic (CAE-171).
+    /// `cargo test el_clic_no_le_pinta_marco -- --ignored`
+    #[test]
+    #[ignore]
+    fn el_clic_no_le_pinta_marco() {
+        use windows_sys::Win32::Foundation::HWND;
+        use windows_sys::Win32::Graphics::Gdi::{GetPixel, GetWindowDC, ReleaseDC};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SendMessageW, WM_CONTEXTMENU, WM_NCACTIVATE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+        };
+        crate::pruebas::motor_de_dibujo();
+        ui_mails::de_prueba();
+        let p = PanelMini::new().unwrap();
+        p.set_animar(false);
+        p.set_nombre("ferraria-prueba-marco".into());
+        p.set_tipo("correo".into());
+        pintar_correo(&p);
+        p.set_abierto(true);
+        p.window()
+            .set_position(slint::PhysicalPosition::new(-30000, 200));
+        p.show().unwrap();
+        let mirar = |h: isize| -> Vec<u32> {
+            // El borde izquierdo y el derecho, a media altura
+            unsafe {
+                let dc = GetWindowDC(h as HWND);
+                let v = [2, 5, 100, 376].map(|x| GetPixel(dc, x, 90)).to_vec();
+                ReleaseDC(h as HWND, dc);
+                v
+            }
+        };
+        slint::Timer::single_shot(Duration::from_millis(1200), move || {
+            let h = monitores::ventana("ferraria-prueba-marco");
+            monitores::ubicar("ferraria-prueba-marco", monitores::Capa::Arriba);
+            crate::pase::recortar("ferraria-prueba-marco", &p);
+            slint::Timer::single_shot(Duration::from_millis(600), move || {
+                let _viva = &p;
+                let antes = mirar(h);
+                for (m, a) in [
+                    (WM_RBUTTONDOWN, 2),
+                    (WM_RBUTTONUP, 0),
+                    (WM_CONTEXTMENU, h as usize),
+                    (WM_NCACTIVATE, 1),
+                    (WM_NCACTIVATE, 0),
+                ] {
+                    unsafe { SendMessageW(h as HWND, m, a, 90 << 16 | 100) };
+                    println!("{m:#x}: {:x?} -> {:x?}", antes, mirar(h));
+                }
+                assert_eq!(antes, mirar(h));
+                slint::quit_event_loop().unwrap();
+            });
+        });
+        slint::run_event_loop_until_quit().unwrap();
+    }
+
+    /// Un clic derecho corto no hace nada; sostenido, deja leido ese mail y ninguno mas (CAE-172).
+    /// `cargo test el_derecho_sostenido_marca_uno -- --ignored`
+    #[test]
+    #[ignore]
+    fn el_derecho_sostenido_marca_uno() {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        crate::pruebas::motor_de_dibujo();
+        ui_mails::de_prueba();
+        let p = PanelMini::new().unwrap();
+        p.set_animar(false);
+        p.set_tipo("correo".into());
+        pintar_correo(&p);
+        p.set_abierto(true);
+        p.window()
+            .set_position(slint::PhysicalPosition::new(-30000, 200));
+        p.show().unwrap();
+        let hechos = Rc::new(RefCell::new(Vec::new()));
+        let (h, abiertos) = (hechos.clone(), Rc::new(Cell::new(0)));
+        p.on_correo_leido_uno(move |id| h.borrow_mut().push(id));
+        let a = abiertos.clone();
+        p.on_correo_abrir(move |_| a.set(a.get() + 1));
+        let ids: Vec<i32> = slint::Model::iter(&p.get_correos()).map(|c| c.id).collect();
+        assert!(ids.len() > 2);
+        // El segundo mail
+        let position = slint::LogicalPosition::new(400.0, 218.0);
+        let button = PointerEventButton::Right;
+        let toca = move |p: &PanelMini, baja: bool| {
+            p.window().dispatch_event(if baja {
+                WindowEvent::PointerPressed { position, button }
+            } else {
+                WindowEvent::PointerReleased { position, button }
+            });
+        };
+        let en = |ms: u64, f: Box<dyn Fn(&PanelMini)>| {
+            let p = p.clone_strong();
+            slint::Timer::single_shot(Duration::from_millis(ms), move || f(&p));
+        };
+        en(1000, Box::new(move |p| toca(p, true)));
+        en(1250, Box::new(move |p| toca(p, false)));
+        let h = hechos.clone();
+        en(2100, Box::new(move |_| assert!(h.borrow().is_empty())));
+        en(2200, Box::new(move |p| toca(p, true)));
+        en(
+            2500,
+            Box::new(|p| {
+                if let Ok(carpeta) = std::env::var("FERRARIA_VOLCAR") {
+                    let f = p.window().take_snapshot().unwrap();
+                    let color = image::ColorType::Rgba8;
+                    let ruta = format!("{carpeta}/bandejita-sostenido.png");
+                    image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+                }
+            }),
+        );
+        // Sigue apretado mucho mas: igual es uno solo
+        en(4200, Box::new(move |p| toca(p, false)));
+        en(4400, Box::new(|_| slint::quit_event_loop().unwrap()));
+        slint::run_event_loop_until_quit().unwrap();
+        assert_eq!(*hechos.borrow(), vec![ids[1]]);
+        assert_eq!(abiertos.get(), 0);
     }
 }

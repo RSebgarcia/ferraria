@@ -166,6 +166,10 @@ La agenda personal de ella: proyectos, tareas, recordatorios, notas y entreno. E
 que usaba antes, pasada a Ferraria. Se hace por etapas; ya están los datos, el conector de Claude, el panel, el
 Inicio del segundo monitor y la agenda entera.
 
+- **Se crea y se maneja desde Ferraria (CAE-162).** `/agenda` en el lanzador la abre, la crea si no hay, y anota: `/agenda
+  llamar al banco mañana 15:00`. En los ajustes, la página Agenda la prende o apaga (no borra nada) y elige el Inicio, los
+  avisos, el cierre del día y el entreno. Donde ya había agenda, la primera vez queda todo prendido, y Ferraria pasa a
+  castellano si nadie eligió idioma (CAE-161). El conector contesta siempre en castellano.
 - **Los datos** están en `Documentos\Ferraria\ferraria-agenda.json` (afuera del repo y de la instalación, así
   los encuentran igual la Ferraria instalada, la del repo y el conector). No viaja a la otra PC. **No se borra ni se edita a mano:** se cambia con el conector (o, más adelante, desde Ferraria). Una vez por
   día queda una copia de cómo estaba en `ferraria-agenda.respaldo`.
@@ -181,7 +185,7 @@ Inicio del segundo monitor y la agenda entera.
   derecha o el que se elija en los ajustes, en Positions. Muestra hoy, los próximos 7 días, lo que hay para hacer y lo que
   espera a alguien. Ahí se anota (con proyecto y fecha), se tilda, se cambia (clic en la tarea) y se borra (la X
   y otro clic para confirmar). Si Claude la cambia con el panel abierto, se ve enseguida. Abierto con el mouse,
-  se cierra solo al irse; con el atajo, con Esc.
+  se cierra solo al irse, salvo que en los ajustes se elija "Que quede abierto" (CAE-173); con el atajo, con Esc.
 - **El Inicio** queda siempre sobre el escritorio del segundo monitor, a la derecha: hoy, el mes, las notas
   rápidas y el entreno con el bloque de foco (el pomodoro de Ferraria). **Abrir agenda** abre la agenda entera en
   ese monitor: Tablero (lo que viene, cómo vengo y los proyectos), Calendario, Recordatorios y Terminadas.
@@ -189,10 +193,14 @@ Inicio del segundo monitor y la agenda entera.
   las 20, si quedó algo de hoy, otro ofrece pasarlo a mañana. Lo ya atendido queda en `ferraria-agenda-avisos.json`.
 - **En el Inicio** también están el ojo, que muestra u oculta los iconos del escritorio, y los botones de YouTube (en una
   ventana de Edge) y Spotify.
-- **Jira.** Aparece solo si al lado de la agenda está `ferraria-agenda-jira.json`, con `sitio` ("algo.atlassian.net"), `jql`
-  (qué historias traer) y `proyecto` (el id del proyecto de la agenda donde van las nuevas). La clave de Atlassian la pega
-  ella en la agenda, nunca el agente, y queda cifrada en `ferraria-agenda-jira.dat`. Trae cada media hora y en Jira no
-  cambia nada. Ninguno de los dos archivos va al repo.
+- **Jira (CAE-164).** Se conecta desde la agenda entera, en la sección Jira: la dirección, el mail y el token, y después se
+  eligen los proyectos. Cada uno va a un proyecto de la agenda con su nombre. Puede haber varios sitios. Queda en
+  `ferraria-agenda-jira.json`, al lado de la agenda; el que se escribió a mano antes (con `sitio`, `jql` y `proyecto`)
+  sigue andando igual. El token lo pega la persona, nunca el agente, y queda cifrado en `ferraria-agenda-jira.dat`. Trae
+  cada 5 minutos. En Jira no cambia nada, salvo que en ese sitio se elija terminar allá lo que se tilda acá (CAE-174); con
+  la búsqueda escrita a mano esa opción no existe. Ninguno de los dos archivos va al repo.
+- **Dónde está la agenda, para el conector (CAE-165).** Ferraria lo deja anotado en `ferraria-agenda.ruta`, al lado del
+  programa, y el conector lo mira primero: la app de Claude puede ver otra carpeta Documentos.
 - **Solo en esta PC:** Ferraria arma todo esto y toma Win+Alt+H solo si existe ese archivo. En la PC
   de Rodrigo no hay archivo, así que no aparece nada.
 - **Pasar la Mesa de nuevo:** Claude exporta las colecciones de la Mesa (projects, tasks, notes, training) y

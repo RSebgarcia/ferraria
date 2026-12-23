@@ -6,13 +6,15 @@
 
 use crate::agenda::{self, Agenda, CambiosProyecto, Estado, Nueva, Tarea, COLORES};
 use crate::config::{Config, Medidas};
+use crate::idioma::{corto, frase, mayuscula, tr, DIAS, MESES};
 use crate::monitores::{self, Monitor};
 use crate::ui_agenda::{self, arriba, cambios_de, color, fila, hoy, para_escribir, REPETIR};
 use crate::ui_avisos::{avisar, Tipo};
-use crate::ui_inicio::{otro_mes, primero_del_mes};
-use crate::{jira, sistema, ui_reloj};
+use crate::ui_inicio::{mes_y_anio, otro_mes, primero_del_mes};
+use crate::{calendario, jira, sistema, ui_reloj};
 use crate::{ChipAgenda, CosaDia, DiaAgenda, FilaAgenda, PanelAgendaCompleta, ProyectoAgenda};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use crate::{ProyectoJira, SitioJira};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -25,32 +27,10 @@ pub const TITULO: &str = "ferraria-agenda-completa";
 /// Las tareas que se ven en la tarjeta de un proyecto antes de pedir mas.
 const POR_PROYECTO: usize = 8;
 /// Cada cuanto se mira Jira, y cuanto se espera al abrir Ferraria.
-const JIRA: Duration = Duration::from_secs(30 * 60);
+const JIRA: Duration = Duration::from_secs(5 * 60);
+/// Cuanto se espera despues de tildar algo para decirselo a Jira, por si fue sin querer.
+const JIRA_ARREPENTIDA: Duration = Duration::from_secs(8);
 const JIRA_AL_ABRIR: Duration = Duration::from_secs(8);
-const DIAS: [&str; 7] = [
-    "LUNES",
-    "MARTES",
-    "MIÉRCOLES",
-    "JUEVES",
-    "VIERNES",
-    "SÁBADO",
-    "DOMINGO",
-];
-const MESES: [&str; 12] = [
-    "Enero",
-    "Febrero",
-    "Marzo",
-    "Abril",
-    "Mayo",
-    "Junio",
-    "Julio",
-    "Agosto",
-    "Septiembre",
-    "Octubre",
-    "Noviembre",
-    "Diciembre",
-];
-
 struct Completa {
     panel: PanelAgendaCompleta,
     ruta: PathBuf,
@@ -65,31 +45,44 @@ struct Completa {
     cierre: slint::Timer,
     /// Trae lo que cambio en Jira, este abierta o no la agenda
     de_jira: slint::Timer,
+    /// Mira si se tildo algo para decirle, y hasta donde miro
+    a_jira: slint::Timer,
+    dicho: Cell<Option<SystemTime>>,
 }
 
 /// Como viene Jira, en su ventanita.
 fn pintar_jira(p: &PanelAgendaCompleta) {
     let e = jira::estado();
-    p.set_jira(e.disponible);
-    p.set_jira_conectada(e.conectada);
+    let v = jira::conexiones();
+    p.set_jira_conectada(v.iter().any(|c| c.conectada));
+    p.set_jira_escribe(v.iter().any(|c| c.terminar));
+    let v: Vec<_> = (v.into_iter())
+        .map(|c| SitioJira {
+            sitio: c.sitio.into(),
+            detalle: c.detalle.into(),
+            conectada: c.conectada,
+            a_mano: c.a_mano,
+        })
+        .collect();
+    p.set_jira_sitios(ModelRc::new(VecModel::from(v)));
     p.set_jira_ocupada(e.ocupada);
     p.set_jira_error(e.error);
     p.set_jira_mensaje(e.mensaje.into());
 }
 
-/// `sola`: la de cada media hora. Esa avisa solo si algo cambio; un error queda dicho en la ventanita.
-fn traer_jira(nueva: Option<(String, String)>, sola: bool) {
+/// `sola`: la de cada 5 minutos. Esa avisa solo si algo cambio; un error queda dicho en la ventanita.
+fn traer_jira(sola: bool) {
     let (h, m) = ui_reloj::horas_y_minutos();
-    jira::actualizar(nueva, hoy(), format!("{h}:{m}"), move |r| {
+    jira::actualizar(hoy(), format!("{h}:{m}"), move |r, negadas| {
+        if !negadas.is_empty() {
+            let titulo = tr("It stayed the same in Jira");
+            avisar("\u{e629}", titulo, &negadas.join("\n"), Tipo::Alerta);
+        }
         if let (true, Ok(Some(que))) = (sola, &r) {
             avisar("\u{e627}", "Jira", que, Tipo::Comun);
         }
-        let bien = r.is_ok();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(c) = LA_COMPLETA.with_borrow(|c| c.clone()) {
-                if bien {
-                    c.panel.set_jira_clave("".into());
-                }
                 pintar_jira(&c.panel);
             }
         });
@@ -97,6 +90,84 @@ fn traer_jira(nueva: Option<(String, String)>, sola: bool) {
     if let Some(c) = LA_COMPLETA.with_borrow(|c| c.clone()) {
         pintar_jira(&c.panel);
     }
+}
+
+/// Se tildo algo, en Ferraria o con Claude: unos segundos despues se le dice a Jira, si asi se eligio (CAE-174).
+fn decirle_a_jira(c: &Completa) {
+    let Ok(cuando) = std::fs::metadata(&c.ruta).and_then(|m| m.modified()) else {
+        return;
+    };
+    let hace = cuando.elapsed().unwrap_or(JIRA_ARREPENTIDA);
+    if c.dicho.get() == Some(cuando) || hace < JIRA_ARREPENTIDA || jira::estado().ocupada {
+        return;
+    }
+    c.dicho.set(Some(cuando));
+    if jira::hay_por_decir(&c.ruta) {
+        traer_jira(true);
+    }
+}
+
+/// Prueba la clave (la recien escrita, o la guardada si `nueva` es None) y muestra los proyectos para elegir.
+fn elegir_jira(p: &PanelAgendaCompleta, sitio: String, nueva: Option<(String, String)>) {
+    jira::elegir(sitio, nueva, |r| {
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(c) = LA_COMPLETA.with_borrow(|c| c.clone()) else {
+                return;
+            };
+            let p = &c.panel;
+            pintar_jira(p);
+            // La cerraron mientras contestaba
+            if !p.get_jira_abierta() {
+                return jira::soltar();
+            }
+            match r {
+                Ok(Some(o)) => {
+                    p.set_jira_clave("".into());
+                    poner_opciones(p, o);
+                }
+                // Con la busqueda a mano no hay nada que elegir
+                Ok(None) => {
+                    p.set_jira_clave("".into());
+                    p.set_jira_vista(0);
+                    traer_jira(false);
+                }
+                Err(_) => {}
+            }
+        });
+    });
+    pintar_jira(p);
+}
+
+fn poner_opciones(p: &PanelAgendaCompleta, o: jira::Opciones) {
+    let v: Vec<_> = (o.proyectos.into_iter())
+        .map(|x| ProyectoJira {
+            clave: x.clave.into(),
+            nombre: x.nombre.into(),
+            elegido: x.elegido,
+        })
+        .collect();
+    p.set_jira_proyectos(ModelRc::new(VecModel::from(v)));
+    p.set_jira_solo_mias(o.solo_mias);
+    p.set_jira_terminar(o.terminar);
+    p.set_jira_vista(2);
+}
+
+fn guardar_jira(p: &PanelAgendaCompleta) {
+    let v: Vec<_> = (p.get_jira_proyectos().iter())
+        .filter(|x| x.elegido)
+        .map(|x| (x.clave.to_string(), x.nombre.to_string()))
+        .collect();
+    let r = match v.is_empty() {
+        true => Err(tr("Pick at least one project.").to_string()),
+        false => jira::guardar(&v, p.get_jira_solo_mias(), p.get_jira_terminar(), &hoy()),
+    };
+    if let Err(m) = r {
+        p.set_jira_error(true);
+        return p.set_jira_mensaje(m.into());
+    }
+    p.set_jira_vista(0);
+    pintar_jira(p);
+    traer_jira(false);
 }
 
 thread_local! {
@@ -111,21 +182,37 @@ pub fn abrir(i: usize) {
     c.abrir(c.mons.get(i).copied().unwrap_or(c.mons[0]));
 }
 
+/// Cambio lo de Google (CAE-140).
+pub fn repintar() {
+    if let Some(c) = LA_COMPLETA.with_borrow(|c| c.clone()) {
+        c.pintar();
+    }
+}
+
+/// La abre en el monitor del mouse.
+pub fn abrir_aca() {
+    let mons = LA_COMPLETA.with_borrow(|c| c.as_ref().map(|c| c.mons.clone()));
+    if let Some(m) = mons {
+        abrir(monitores::cual(&m, monitores::mouse()).unwrap_or(0));
+    }
+}
+
 fn encabezado(texto: &str, cuenta: usize) -> FilaAgenda {
     FilaAgenda {
         tipo: 0,
-        titulo: texto.into(),
+        titulo: tr(texto).to_uppercase().into(),
         cuenta: cuenta as i32,
         ..Default::default()
     }
 }
 
-/// "LUNES 14/12".
+/// "Monday, Dec 14", "lunes 14/12".
 fn dia_largo(f: &str) -> String {
     let semana = DIAS[agenda::de_la_semana(f).clamp(0, 6) as usize];
     let d: u32 = f.get(8..).and_then(|s| s.parse().ok()).unwrap_or(0);
     let m: u32 = f.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(0);
-    format!("{semana} {d}/{m}")
+    let mes = corto(MESES[(m.clamp(1, 12) - 1) as usize]);
+    frase("{0}, {3} {1}", &[&tr(semana), &d, &m, &mes])
 }
 
 fn estado_de(e: Estado) -> i32 {
@@ -149,7 +236,7 @@ fn lo_que_viene(a: &Agenda, hoy: &str) -> Vec<FilaAgenda> {
     let mut v = Vec::new();
     let de_hoy = a.de_hoy(hoy);
     if !de_hoy.is_empty() {
-        v.push(encabezado("HOY", de_hoy.len()));
+        v.push(encabezado("Today", de_hoy.len()));
         v.extend(de_hoy.iter().map(|t| fila(a, t, 0, hoy)));
     }
     let mut dia = String::new();
@@ -162,7 +249,7 @@ fn lo_que_viene(a: &Agenda, hoy: &str) -> Vec<FilaAgenda> {
                 .filter(|o| o.fecha.as_deref() == Some(f.as_str()))
                 .count();
             let nombre = if f == agenda::sumar(hoy, 1) {
-                "MAÑANA".to_string()
+                "Tomorrow".to_string()
             } else {
                 dia_largo(&f)
             };
@@ -246,8 +333,8 @@ fn terminadas(a: &Agenda, hoy: &str) -> (Vec<FilaAgenda>, usize) {
                 .filter(|o| o.hecha_el.as_deref() == Some(f.as_str()))
                 .count();
             let nombre = match f.as_str() {
-                x if x == hoy => "HOY".to_string(),
-                x if x == agenda::sumar(hoy, -1) => "AYER".to_string(),
+                x if x == hoy => "Today".to_string(),
+                x if x == agenda::sumar(hoy, -1) => "Yesterday".to_string(),
                 x => dia_largo(x),
             };
             v.push(encabezado(&nombre, cuantas));
@@ -273,7 +360,7 @@ impl Completa {
             Ok(a) => {
                 *self.agenda.borrow_mut() = a;
                 self.panel
-                    .set_vacio("Nada para hoy ni para los próximos días.".into());
+                    .set_vacio(tr("Nothing for today or the coming days.").into());
             }
             Err(e) => self.panel.set_vacio(e.into()),
         }
@@ -287,6 +374,7 @@ impl Completa {
         p.set_debajo(debajo.into());
         p.set_entreno(ModelRc::new(VecModel::from(entreno.to_vec())));
         p.set_entreno_hoy(toca);
+        p.set_con_entreno(crate::ajustes::agenda().entreno);
         let tablero = a.en_tablero();
         let mut chips: Vec<ChipAgenda> = (tablero.iter())
             .map(|p| ChipAgenda {
@@ -296,14 +384,17 @@ impl Completa {
             })
             .collect();
         chips.push(ChipAgenda {
-            nombre: "Sin proyecto".into(),
+            nombre: tr("No project").into(),
             ..Default::default()
         });
         if !chips.iter().any(|c| c.id == p.get_nueva_proyecto()) {
             p.set_nueva_proyecto("".into());
         }
         p.set_chips(ModelRc::new(VecModel::from(chips)));
-        p.set_viene(ModelRc::new(VecModel::from(lo_que_viene(&a, &hoy))));
+        p.set_viene(ModelRc::new(VecModel::from(lo_que_viene(
+            &calendario::con_eventos(&a, &hoy),
+            &hoy,
+        ))));
         let abiertos = self.abiertos.borrow();
         let proyectos: Vec<_> = (tablero.iter())
             .map(|x| tarjeta(&a, x, &hoy, abiertos.contains(&x.id)))
@@ -316,28 +407,24 @@ impl Completa {
         let aparte: Vec<_> = aparte.iter().map(|x| tarjeta(&a, x, &hoy, false)).collect();
         p.set_aparte(ModelRc::new(VecModel::from(aparte)));
         // El calendario
+        let con = calendario::con_eventos(&a, "");
         let mes = self.mes.borrow().clone();
-        let n: usize = mes.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(1);
-        p.set_mes(format!("{} {}", MESES[(n - 1).min(11)], mes.get(..4).unwrap_or("")).into());
-        p.set_dias(ModelRc::new(VecModel::from(mes_grande(&a, &mes, &hoy))));
+        p.set_mes(mes_y_anio(&mes).into());
+        p.set_dias(ModelRc::new(VecModel::from(mes_grande(&con, &mes, &hoy))));
         let elegido = p.get_dia_elegido().to_string();
         p.set_dia_titulo(
             if elegido == hoy {
-                "Hoy".to_string()
+                tr("Today").to_string()
             } else {
-                let d = dia_largo(&elegido);
-                let mut l = d.chars();
-                l.next().map_or(String::new(), |c| {
-                    c.to_string() + &l.as_str().to_lowercase()
-                })
+                mayuscula(&dia_largo(&elegido))
             }
             .into(),
         );
-        let del_dia: Vec<_> = (a.calendario(&elegido, &elegido).iter())
+        let del_dia: Vec<_> = (con.calendario(&elegido, &elegido).iter())
             .map(|(_, t, vuelve)| {
-                let mut f = fila(&a, t, 1, &hoy);
+                let mut f = fila(&con, t, 1, &hoy);
                 if *vuelve {
-                    f.fecha = "vuelve ese día".into();
+                    f.fecha = tr("comes back that day").into();
                     f.tono = 0;
                 }
                 f
@@ -398,6 +485,9 @@ impl Completa {
     }
 
     fn editar(&self, id: &str) {
+        if calendario::abrir(id) {
+            return;
+        }
         let a = self.agenda.borrow();
         let Ok(t) = a.tarea(id) else { return };
         let p = &self.panel;
@@ -522,7 +612,7 @@ impl Completa {
         // Lo que se anote va para ese dia
         p.set_nueva_fecha(
             if f == hoy() {
-                "hoy".into()
+                tr("today").into()
             } else {
                 para_escribir(f)
             }
@@ -536,6 +626,7 @@ impl Completa {
     }
 
     fn abrir(self: &Rc<Self>, m: Monitor) {
+        calendario::mirar();
         let (p, med, k) = (&self.panel, &self.med, m.escala);
         let ancho = m.ancho as f32 / k - med.izquierda() - med.derecha();
         let alto = m.alto as f32 / k - med.arriba() - med.pie();
@@ -553,6 +644,7 @@ impl Completa {
             p.set_proyecto_editando("".into());
             p.set_jira_abierta(false);
             p.set_jira_clave("".into());
+            jira::soltar();
             self.abiertos.borrow_mut().clear();
         }
         self.repasar(true);
@@ -612,6 +704,8 @@ pub fn armar(
         vigia: slint::Timer::default(),
         cierre: slint::Timer::default(),
         de_jira: slint::Timer::default(),
+        a_jira: slint::Timer::default(),
+        dicho: Cell::new(None),
     });
     let p = &c.panel;
     pintar_jira(p);
@@ -620,24 +714,48 @@ pub fn armar(
         let p = &yo.panel;
         let dato = |t: slint::SharedString| t.trim().to_string();
         let (correo, clave) = (dato(p.get_jira_correo()), dato(p.get_jira_clave()));
-        if correo.is_empty() || clave.is_empty() {
+        let falta = |que: &str| {
             p.set_jira_error(true);
-            return p.set_jira_mensaje("Faltan el correo o la clave.".into());
+            p.set_jira_mensaje(que.into());
+        };
+        let Some(sitio) = jira::sitio_de(&p.get_jira_sitio()) else {
+            return falta(tr(
+                "That is not a Jira address: it looks like yours.atlassian.net.",
+            ));
+        };
+        if correo.is_empty() || clave.is_empty() {
+            return falta(tr("The email or the token is missing."));
         }
-        traer_jira(Some((correo, clave)), false);
+        elegir_jira(p, sitio, Some((correo, clave)));
     });
-    p.on_jira_actualizar(|| traer_jira(None, false));
     let yo = c.clone();
-    p.on_jira_olvidar(move || {
-        jira::olvidar();
+    p.on_jira_elegir(move |s| elegir_jira(&yo.panel, s.into(), None));
+    let yo = c.clone();
+    p.on_jira_tildar(move |i| {
+        let v = yo.panel.get_jira_proyectos();
+        if let Some(mut x) = v.row_data(i as usize) {
+            x.elegido = !x.elegido;
+            v.set_row_data(i as usize, x);
+        }
+    });
+    let yo = c.clone();
+    p.on_jira_guardar(move || guardar_jira(&yo.panel));
+    p.on_jira_soltar(jira::soltar);
+    p.on_jira_actualizar(|| traer_jira(false));
+    let yo = c.clone();
+    p.on_jira_olvidar(move |s| {
+        jira::olvidar(&s);
         pintar_jira(&yo.panel);
     });
     p.on_jira_pagina(|| sistema::abrir(jira::PAGINA));
-    if jira::estado().disponible {
-        slint::Timer::single_shot(JIRA_AL_ABRIR, || traer_jira(None, true));
-        c.de_jira
-            .start(slint::TimerMode::Repeated, JIRA, || traer_jira(None, true));
-    }
+    // Sin nada conectado no pide nada
+    slint::Timer::single_shot(JIRA_AL_ABRIR, || traer_jira(true));
+    c.de_jira
+        .start(slint::TimerMode::Repeated, JIRA, || traer_jira(true));
+    let yo = c.clone();
+    let ms = Duration::from_secs(3);
+    c.a_jira
+        .start(slint::TimerMode::Repeated, ms, move || decirle_a_jira(&yo));
     let yo = c.clone();
     p.on_cerrar(move || yo.cerrar());
     let yo = c.clone();
@@ -713,7 +831,12 @@ pub fn armar(
             Ok(())
         });
         yo.avisar_si(r);
-        avisar("\u{e8e5}", "Agenda", "Anotado: hoy avanzaste", Tipo::Comun);
+        avisar(
+            "\u{e8e5}",
+            "Agenda",
+            "Noted: you made progress today",
+            Tipo::Comun,
+        );
     });
     let yo = c.clone();
     p.on_ver_proyecto(move |pid| {
@@ -734,7 +857,7 @@ mod tests {
 
     #[test]
     fn dias_y_secciones() {
-        assert_eq!(dia_largo("2026-12-21"), "LUNES 21/12");
+        assert_eq!(dia_largo("2026-12-21"), "Monday, Dec 21");
         let mut a = Agenda::default();
         let hoy = "2026-12-21";
         let p = a.crear_proyecto("Redes", "", hoy).unwrap();
@@ -753,7 +876,7 @@ mod tests {
         }
         let v = lo_que_viene(&a, hoy);
         let titulos: Vec<_> = v.iter().map(|f| f.titulo.to_string()).collect();
-        assert_eq!(titulos, ["HOY", "hoy", "MIÉRCOLES 23/12", "pasado"]);
+        assert_eq!(titulos, ["TODAY", "hoy", "WEDNESDAY, DEC 23", "pasado"]);
         let c = mes_grande(&a, "2026-12-01", hoy);
         assert_eq!(c.len(), 42);
         assert!(c.iter().any(|d| d.hoy));
@@ -765,11 +888,12 @@ mod tests {
     #[ignore]
     fn dibuja_la_agenda_completa() {
         crate::pruebas::motor_de_dibujo();
+        calendario::de_prueba(&hoy());
         let ruta = agenda::carpeta_personal()
             .map(|c| agenda::ruta(&c))
             .filter(|r| r.is_file())
             .unwrap_or_else(|| agenda::ruta(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))));
-        let paneles: Vec<_> = (0..5)
+        let paneles: Vec<_> = (0..8)
             .map(|i| {
                 let p = PanelAgendaCompleta::new().unwrap();
                 let hoy = hoy();
@@ -789,12 +913,53 @@ mod tests {
                     vigia: slint::Timer::default(),
                     cierre: slint::Timer::default(),
                     de_jira: slint::Timer::default(),
+                    a_jira: slint::Timer::default(),
+                    dicho: Cell::new(None),
                 };
                 c.repasar(true);
-                // La ultima, con la ventanita de Jira
+                // Las ultimas, con la ventanita de Jira: los sitios, conectar, y que proyectos
                 c.panel.set_seccion(i % 4);
-                c.panel.set_jira(true);
-                c.panel.set_jira_abierta(i == 4);
+                c.panel.set_jira_abierta((4..7).contains(&i));
+                match i {
+                    4 => {
+                        let uno = |sitio: &str, detalle: &str, conectada| SitioJira {
+                            sitio: sitio.into(),
+                            detalle: detalle.into(),
+                            conectada,
+                            a_mano: !conectada,
+                        };
+                        c.panel.set_jira_sitios(ModelRc::new(VecModel::from(vec![
+                            uno("ejemplo.atlassian.net", "Tienda, Obra nueva", true),
+                            uno("otro.atlassian.net", "", false),
+                        ])));
+                    }
+                    5 => c.panel.set_jira_vista(1),
+                    6 => {
+                        let nombres = ["Tienda", "Obra nueva", "Soporte", "Sitio web", "Compras"];
+                        let proyectos = (0..12).map(|n| jira::Elegible {
+                            clave: format!("P{n}"),
+                            nombre: nombres[n % 5].into(),
+                            elegido: n < 2,
+                        });
+                        poner_opciones(
+                            &c.panel,
+                            jira::Opciones {
+                                sitio: String::new(),
+                                proyectos: proyectos.collect(),
+                                solo_mias: true,
+                                terminar: false,
+                            },
+                        );
+                        c.panel.set_jira_mensaje("Mensaje de prueba".into());
+                    }
+                    // Con el tema vidrio, igual de opaca
+                    7 => {
+                        let t = c.panel.global::<crate::TintaMini>();
+                        let s = t.get_superficie();
+                        t.set_superficie(s.with_alpha(0.5));
+                    }
+                    _ => {}
+                }
                 c.panel.set_abierto(true);
                 let w = c.panel.window();
                 w.set_position(slint::PhysicalPosition::new(-30000, -30000));

@@ -533,4 +533,28 @@ mod tests {
         });
         slint::run_event_loop_until_quit().unwrap();
     }
+
+    /// Un panel abierto con el mouse en la punta de la pantalla no se va mientras siga ahi (CAE-173).
+    #[test]
+    fn la_punta_cuenta_como_adentro() {
+        let m = Monitor {
+            x: -1920,
+            y: 0,
+            ancho: 1920,
+            alto: 1080,
+            escala: 1.0,
+        };
+        for lado in [Lado::Izquierda, Lado::Derecha, Lado::Arriba, Lado::Abajo] {
+            let med = Medidas {
+                barra: 48.0,
+                borde: 8.0,
+                radio: 8.0,
+                cajones: 25.0,
+                lado,
+            };
+            let t = (485.0, 925.0);
+            assert!(Sitio::ArribaDerecha.encima(&m, &med, t, (-1, 0)));
+            assert!(!Sitio::ArribaDerecha.encima(&m, &med, t, (-700, 0)));
+        }
+    }
 }

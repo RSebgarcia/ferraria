@@ -3,6 +3,7 @@
 //! con el boton de apagado de la barra o con Win+Alt+P. Es el unico panel que toma el teclado.
 
 use crate::config::{Config, Medidas};
+use crate::idioma::frase;
 use crate::monitores::{self, Monitor};
 use crate::sistema::{self, Energia};
 use crate::{ajustes, apagado, lugares, ui_inactividad, Barra, PanelSesion};
@@ -94,7 +95,7 @@ pub fn avisar_apagado() {
 impl Sesion {
     fn pintar(&self) {
         let (p, hay) = (&self.panel, apagado::programado());
-        let ayuda = (hay.as_ref()).map_or(String::new(), |h| format!("Shuts down at {}", h.0));
+        let ayuda = (hay.as_ref()).map_or(String::new(), |h| frase("Shuts down at {}", &[&h.0]));
         for b in self.barras.iter().filter_map(|b| b.upgrade()) {
             b.set_apagado_ayuda(ayuda.as_str().into());
         }

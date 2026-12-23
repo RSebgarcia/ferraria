@@ -5,6 +5,7 @@
 //! Windows) y lo que no se descifra se descarta. Cada conexion arranca con un numero al azar de cada lado, que
 //! entra en la cuenta de cada mensaje junto con su turno: uno grabado antes no sirve para despues.
 
+use crate::idioma::tr;
 use crate::notas::Cuaderno;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -541,7 +542,7 @@ impl Casa {
             .take(40)
             .collect();
         let nombre = match nombre.trim() {
-            "" => "The other PC",
+            "" => tr("The other PC"),
             n => n,
         };
         Some((va, viene, nombre.to_string(), version))
