@@ -7,13 +7,6 @@ import { Toque } from "ayuda.slint";
 import { Destacada, Linea, Simbolo } from "panel-tablero.slint";
 import { Forma, Formas } from "formas.slint";
 
-// Una orden de la consola y lo que contesto (CAE-184)
-export struct BloqueConsola {
-    orden: string,
-    salida: string,
-    andando: bool,
-}
-
 export struct FilaLanzador {
     titulo: string,
     detalle: string,
@@ -580,95 +573,6 @@ component Miniatura inherits Rectangle {
     }
 }
 
-// Un boton chico de la consola
-component BotonConsola inherits Rectangle {
-    in property <string> icono;
-    in property <string> texto;
-    callback clic();
-    width: 28px;
-    height: 28px;
-    border-radius: 14px;
-    background: TintaMini.texto.transparentize(toque.pressed ? 0.8 : toque.has-hover ? 0.88 : 1);
-    accessible-role: button;
-    accessible-label: texto;
-    Simbolo {
-        text: icono;
-        font-size: 17px;
-        color: TintaMini.texto-suave;
-    }
-    toque := Toque {
-        ayuda: texto;
-        mouse-cursor: pointer;
-        clicked => {
-            root.clic();
-        }
-    }
-}
-
-// Una orden de la consola y lo que contesto (CAE-184)
-component Orden inherits Rectangle {
-    in property <BloqueConsola> datos;
-    callback copiar() -> bool;
-    callback parar();
-    private property <bool> copiada;
-    border-radius: 18px;
-    background: TintaMini.contenedor;
-    min-height: 44px;
-    VerticalLayout {
-        padding: 8px;
-        padding-left: 16px;
-        spacing: 2px;
-        HorizontalLayout {
-            height: 28px;
-            spacing: 8px;
-            Text {
-                text: ">";
-                font-family: "Consolas";
-                font-size: 14px;
-                font-weight: 700;
-                color: TintaMini.primario;
-                vertical-alignment: center;
-            }
-            Text {
-                horizontal-stretch: 1;
-                text: datos.orden;
-                font-family: "Consolas";
-                font-size: 14px;
-                font-weight: 700;
-                color: TintaMini.texto;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            if datos.andando: BotonConsola {
-                icono: "\u{e047}";  // stop
-                texto: @tr("Stop it (Ctrl + C)");
-                clic => {
-                    root.parar();
-                }
-            }
-            if datos.salida != "": BotonConsola {
-                icono: root.copiada ? "\u{e5ca}" : "\u{e14d}";
-                texto: root.copiada ? @tr("Copied") : @tr("Copy what it says");
-                clic => {
-                    root.copiada = root.copiar();
-                }
-            }
-        }
-        if datos.salida != "": Text {
-            text: datos.salida;
-            font-family: "Consolas";
-            font-size: 12.5px;
-            color: TintaMini.texto-suave;
-            wrap: char-wrap;
-        }
-        if datos.andando && datos.salida == "": Text {
-            text: @tr("Working…");
-            font-size: 12.5px;
-            color: TintaMini.contorno;
-        }
-    }
-}
-
 export component PanelLanzador inherits Window {
     in property <bool> abierto;
     in property <bool> animar: true;
@@ -676,7 +580,7 @@ export component PanelLanzador inherits Window {
     // De donde sale (CAE-142): ver Cajon
     in property <int> lado: 3;
     in property <int> esquina: 0;
-    // 0 apps, 1 acciones, 2 fondos, 3 variantes, 4 esquemas, 5 atajos, 6 emojis, 7 portapapeles, 8 consola
+    // 0 apps, 1 acciones, 2 fondos, 3 variantes, 4 esquemas, 5 atajos, 6 emojis, 7 portapapeles (8, la consola, tiene su panel)
     in property <int> modo;
     in property <string> titulo;
     in property <string> detalle;
@@ -706,19 +610,6 @@ export component PanelLanzador inherits Window {
     callback cerrar();
     // Los ajustes del lanzador (CAE-93)
     callback ajustes();
-
-    // La consola (CAE-184): lo que va despues de ">"
-    in property <[BloqueConsola]> bloques;
-    callback consola-en-ventana();
-    // El historial: -1 mas viejo, 1 mas nuevo
-    callback recorrer(int);
-    callback parar();
-    callback copiar-salida(int) -> bool;
-    property <bool> con-consola: modo == 8;
-    property <bool> algo-anda: bloques.length > 0 && bloques[bloques.length - 1].andando;
-    public function consola-al-final() {
-        consola.al-final();
-    }
 
     // Lo de una app, al costado (CAE-94, CAE-95)
     in property <[FilaFicha]> ficha-recientes;
@@ -757,7 +648,7 @@ export component PanelLanzador inherits Window {
     property <length> tapa: [104px, 60px, 0px][cabecera];
     property <length> lista-y: de-arriba ? 76px : 14px + tapa;
     property <bool> con-fondos: modo == 2;
-    property <int> cuantos: con-fondos ? fondos.length : con-consola ? bloques.length : filas.length;
+    property <int> cuantos: con-fondos ? fondos.length : filas.length;
     property <length> alto-lista: con-fondos ? 214px : 380px;
     animate alto-lista { duration: animar ? 500ms : 0ms; easing: cubic-bezier(0.38, 1.21, 0.22, 1); }
     // Donde esta la tira de fondos, en lugares
@@ -1019,7 +910,7 @@ export component PanelLanzador inherits Window {
                 root.ficha = false;
                 root.ficha-elegida = -1;
             }
-            visible: !root.con-fondos && !root.con-consola;
+            visible: !root.con-fondos;
             x: 14px;
             y: root.lista-y;
             width: 612px;
@@ -1078,37 +969,6 @@ export component PanelLanzador inherits Window {
                 // Mientras se abre pasa por abajo del mouse: ese clic era para la fila
                 if (root.abre == 270px) {
                     root.ficha-clic(i);
-                }
-            }
-        }
-
-        consola := Flickable {
-            function al-final() {
-                self.content-y = min(0px, self.height - self.content-height);
-            }
-            // Las lineas tardan un paso en medirse
-            changed content-height => {
-                self.al-final();
-            }
-            visible: root.con-consola;
-            x: 14px;
-            y: root.lista-y;
-            width: 612px + root.abre;
-            height: 380px;
-            content-width: self.width;
-            content-height: max(self.height, dichas.preferred-height);
-            dichas := VerticalLayout {
-                width: consola.width;
-                spacing: 8px;
-                alignment: end;
-                for b[i] in root.bloques: Orden {
-                    datos: b;
-                    copiar => {
-                        return root.copiar-salida(i);
-                    }
-                    parar => {
-                        root.parar();
-                    }
                 }
             }
         }
@@ -1190,14 +1050,6 @@ export component PanelLanzador inherits Window {
                 font-size: 22px;
                 color: TintaMini.texto-suave;
             }
-            // Lo escrito para la consola: que se sepa que se puede hacer
-            if root.con-consola && entrada.text == ">": Linea {
-                x: 68px;
-                width: parent.width - 86px;
-                text: root.algo-anda ? @tr("Answer it, or Ctrl + C to stop it") : @tr("Enter runs it here, Ctrl + Enter in a window");
-                font-size: 14px;
-                color: TintaMini.contorno;
-            }
             if entrada.text == "": Linea {
                 x: 52px;
                 width: parent.width - 70px;
@@ -1225,26 +1077,6 @@ export component PanelLanzador inherits Window {
                         root.escrito();
                     }
                     key-pressed(e) => {
-                        if (root.con-consola) {
-                            if (e.text == Key.Escape) {
-                                root.cerrar();
-                            } else if (e.text == Key.Return) {
-                                if (!e.repeat && e.modifiers.control) {
-                                    root.consola-en-ventana();
-                                } else if (!e.repeat) {
-                                    root.ejecutar(0);
-                                }
-                            } else if (e.text == Key.UpArrow) {
-                                root.recorrer(-1);
-                            } else if (e.text == Key.DownArrow) {
-                                root.recorrer(1);
-                            } else if (e.text == "c" && e.modifiers.control && !e.modifiers.alt && root.algo-anda && self.cursor-position-byte-offset == self.anchor-position-byte-offset) {
-                                root.parar();
-                            } else if (e.text != Key.Tab && e.text != Key.Backtab) {
-                                return reject;
-                            }
-                            return accept;
-                        }
                         // Adentro de lo de una app: los recientes van de arriba abajo y las acciones, de costado
                         if (root.ficha && root.ficha-elegida >= 0) {
                             if (e.text == Key.Escape || (e.text == Key.LeftArrow && root.ficha-elegida <= root.ficha-recientes.length)) {

@@ -1,0 +1,434 @@
+// La consola (CAE-184): al escribir ">" el lanzador se agranda y queda esto. Se esconde con Escape o Win; un clic en
+// otra ventana no la cierra. Desanclada es una ventana comun de Windows, con lo mismo adentro.
+import { Cajon, Sitio } from "cajon.slint";
+import { TintaMini } from "panel-mini.slint";
+import { Toque } from "ayuda.slint";
+import { Simbolo, Linea } from "panel-tablero.slint";
+import { Recorrido } from "panel-mails.slint";
+
+// Una orden y lo que contesto
+export struct BloqueConsola {
+    orden: string,
+    salida: string,
+    andando: bool,
+}
+
+component Boton inherits Rectangle {
+    in property <string> icono;
+    in property <string> texto;
+    callback clic();
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    background: TintaMini.texto.transparentize(toque.pressed ? 0.8 : toque.has-hover ? 0.88 : 1);
+    accessible-role: button;
+    accessible-label: texto;
+    accessible-action-default => { root.clic(); }
+    Simbolo {
+        text: icono;
+        font-size: 18px;
+        color: TintaMini.texto-suave;
+    }
+    toque := Toque {
+        ayuda: texto;
+        mouse-cursor: pointer;
+        clicked => { root.clic(); }
+    }
+}
+
+component Orden inherits Rectangle {
+    in property <BloqueConsola> datos;
+    callback copiar() -> bool;
+    callback parar();
+    private property <bool> copiada;
+    border-radius: 18px;
+    background: TintaMini.contenedor;
+    VerticalLayout {
+        padding: 8px;
+        padding-left: 16px;
+        padding-bottom: datos.salida != "" || datos.andando ? 12px : 8px;
+        spacing: 2px;
+        HorizontalLayout {
+            height: 32px;
+            spacing: 8px;
+            Text {
+                text: ">";
+                font-family: "Consolas";
+                font-size: 14.5px;
+                font-weight: 700;
+                color: TintaMini.primario;
+                vertical-alignment: center;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: datos.orden;
+                font-family: "Consolas";
+                font-size: 14.5px;
+                font-weight: 700;
+                color: TintaMini.texto;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if datos.andando: Boton {
+                icono: "\u{e047}";  // stop
+                texto: @tr("Stop it (Ctrl + C)");
+                clic => { root.parar(); }
+            }
+            if datos.salida != "": Boton {
+                icono: root.copiada ? "\u{e5ca}" : "\u{e14d}";
+                texto: root.copiada ? @tr("Copied") : @tr("Copy what it says");
+                clic => { root.copiada = root.copiar(); }
+            }
+        }
+        // Se puede elegir una parte y copiarla
+        if datos.salida != "": TextInput {
+            text: datos.salida;
+            read-only: true;
+            single-line: false;
+            font-family: "Consolas";
+            font-size: 13px;
+            color: TintaMini.texto-suave;
+            selection-background-color: TintaMini.primario;
+            selection-foreground-color: TintaMini.sobre-primario;
+            wrap: char-wrap;
+        }
+        if datos.andando && datos.salida == "": Text {
+            text: @tr("Working…");
+            font-size: 13px;
+            color: TintaMini.texto-suave;
+        }
+    }
+}
+
+component Interior inherits Rectangle {
+    in property <[BloqueConsola]> bloques;
+    in property <string> carpeta;
+    in property <bool> suelta;
+    // Mientras el panel crece, los renglones ya tienen su ancho final
+    in property <length> ancho-final: self.width;
+    in property <float> a-la-vista: 1;
+    callback ejecutar(string);
+    callback aparte(string);
+    // El historial: -1 mas viejo, 1 mas nuevo
+    callback recorrer(int);
+    callback parar();
+    callback copiar(int) -> bool;
+    callback limpiar();
+    callback cambiar();
+    callback ocultar();
+    out property <bool> con-teclado: entrada.has-focus;
+    property <bool> algo-anda: bloques.length > 0 && bloques[bloques.length - 1].andando;
+    // Si la persona subio a leer, lo nuevo no la baja
+    property <bool> abajo: true;
+
+    public function enfocar() { entrada.focus(); }
+    public function poner(t: string) {
+        entrada.text = t;
+        entrada.set-selection-offsets(t.character-count * 4, t.character-count * 4);
+    }
+    public function al-final() {
+        self.abajo = true;
+        lista.bajar();
+    }
+
+    // Un clic en cualquier parte deja escribir
+    TouchArea {
+        clicked => { entrada.focus(); }
+    }
+
+    teclas := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                if (!e.repeat) {
+                    root.ocultar();
+                }
+                return accept;
+            }
+            // Eligiendo algo para copiar tambien se puede seguir escribiendo
+            if (!entrada.has-focus && !e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta && e.text != "" && e.text >= " " && e.text < "\u{e000}" && e.text != Key.Delete) {
+                root.poner(entrada.text + e.text);
+                entrada.focus();
+                return accept;
+            }
+            return reject;
+        }
+
+        // Donde esta parada y sus botones
+        Rectangle {
+            y: 0px;
+            height: 36px;
+            opacity: root.a-la-vista;
+            Simbolo {
+                x: 12px;
+                width: 20px;
+                text: "\u{e2c7}";
+                font-size: 19px;
+                color: TintaMini.primario;
+            }
+            Linea {
+                x: 42px;
+                width: parent.width - 52px - botones.width;
+                text: root.carpeta;
+                font-size: 14px;
+                color: TintaMini.texto-suave;
+            }
+            botones := HorizontalLayout {
+                x: parent.width - self.width - 4px;
+                y: 2px;
+                width: self.preferred-width;
+                height: 32px;
+                spacing: 4px;
+                if root.bloques.length > (root.algo-anda ? 1 : 0): Boton {
+                    icono: "\u{e0b8}";
+                    texto: @tr("Clear what is done");
+                    clic => { root.limpiar(); entrada.focus(); }
+                }
+                Boton {
+                    icono: root.suelta ? "\u{f1cf}" : "\u{e89e}";
+                    texto: root.suelta ? @tr("Dock it back") : @tr("Undock it as a window");
+                    clic => { root.cambiar(); }
+                }
+                if !root.suelta: Boton {
+                    icono: "\u{e5cf}";
+                    texto: @tr("Hide it (Esc)");
+                    clic => { root.ocultar(); }
+                }
+            }
+        }
+
+        lista := Flickable {
+            function bajar() {
+                self.content-y = min(0px, self.height - self.content-height);
+            }
+            y: 44px;
+            height: parent.height - 108px;
+            opacity: root.a-la-vista;
+            interactive: false;
+            content-width: self.width;
+            content-height: max(self.height, dichas.preferred-height);
+            // Los renglones tardan un paso en medirse
+            changed content-height => {
+                if (root.abajo) { self.bajar(); }
+            }
+            changed height => {
+                if (root.abajo) { self.bajar(); }
+            }
+            flicked => {
+                root.abajo = self.content-y <= self.height - self.content-height + 4px;
+            }
+            dichas := VerticalLayout {
+                y: lista.content-height - self.height;
+                width: root.ancho-final;
+                height: self.preferred-height;
+                spacing: 8px;
+                for b[i] in root.bloques: Orden {
+                    datos: b;
+                    copiar => { return root.copiar(i); }
+                    parar => { root.parar(); }
+                }
+            }
+        }
+        Recorrido {
+            x: parent.width + 5px;
+            y: lista.y;
+            height: lista.height;
+            opacity: root.a-la-vista;
+            total: lista.content-height;
+            corrido: lista.content-y;
+        }
+
+        if root.bloques.length == 0: VerticalLayout {
+            y: lista.y;
+            height: lista.height;
+            opacity: root.a-la-vista;
+            alignment: center;
+            spacing: 8px;
+            Simbolo {
+                text: "\u{eb8e}";
+                font-size: 40px;
+                color: TintaMini.primario;
+            }
+            Text {
+                text: @tr("Type a command and press Enter");
+                font-size: 17px;
+                font-weight: 500;
+                color: TintaMini.texto;
+                horizontal-alignment: center;
+            }
+        }
+
+        Rectangle {
+            y: parent.height - 52px;
+            height: 52px;
+            border-radius: 26px;
+            background: TintaMini.contenedor;
+            TouchArea {
+                mouse-cursor: text;
+                clicked => { entrada.focus(); }
+            }
+            Text {
+                x: 22px;
+                text: ">";
+                font-family: "Consolas";
+                font-size: 17px;
+                font-weight: 700;
+                color: TintaMini.primario;
+            }
+            if entrada.text == "": Linea {
+                x: 46px;
+                width: parent.width - 66px;
+                text: root.algo-anda ? @tr("Answer it, or Ctrl + C to stop it") : @tr("Enter runs it here, Ctrl + Enter in a real terminal");
+                font-size: 14px;
+                color: TintaMini.texto-suave;
+            }
+            Rectangle {
+                x: 44px;
+                width: parent.width - 64px;
+                clip: true;
+                entrada := TextInput {
+                    x: 0px;
+                    width: max(parent.width, self.preferred-width + 4px);
+                    height: parent.height;
+                    single-line: true;
+                    vertical-alignment: center;
+                    font-family: "Consolas";
+                    font-size: 15.5px;
+                    color: TintaMini.texto;
+                    selection-background-color: TintaMini.primario;
+                    selection-foreground-color: TintaMini.sobre-primario;
+                    text-cursor-width: 2px;
+                    accessible-role: text-input;
+                    accessible-label: @tr("Write a command");
+                    cursor-position-changed(c) => {
+                        if (self.x + c.x < 0px) {
+                            self.x = -c.x;
+                        } else if (self.x + c.x > parent.width - 4px) {
+                            self.x = parent.width - 4px - c.x;
+                        }
+                    }
+                    key-pressed(e) => {
+                        if (e.text == Key.Return) {
+                            if (!e.repeat && e.modifiers.control) {
+                                root.aparte(self.text);
+                            } else if (!e.repeat) {
+                                root.ejecutar(self.text);
+                            }
+                        } else if (e.text == Key.UpArrow) {
+                            root.recorrer(-1);
+                        } else if (e.text == Key.DownArrow) {
+                            root.recorrer(1);
+                        } else if (e.text == "c" && e.modifiers.control && !e.modifiers.alt && root.algo-anda && self.cursor-position-byte-offset == self.anchor-position-byte-offset) {
+                            root.parar();
+                        } else if (e.text != Key.Tab && e.text != Key.Backtab) {
+                            return reject;
+                        }
+                        return accept;
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component PanelConsola inherits Window {
+    in property <bool> abierto;
+    in property <bool> animar: true;
+    in property <length> radio: 25px;
+    in property <int> lado: 3;
+    in property <int> esquina: 0;
+    // Lo que mide abierto del todo, y de donde arranca: lo que media el lanzador
+    in property <length> ancho: 940px;
+    in property <length> alto: 640px;
+    in property <length> desde-alto: 574px;
+    in property <bool> crecido;
+    property <float> crece: crecido ? 1 : 0;
+    animate crece { duration: animar && crecido ? 420ms : 0ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+    property <length> va-ancho: 640px + (ancho - 640px) * crece;
+    property <length> va-alto: desde-alto + (alto - desde-alto) * crece;
+
+    in property <[BloqueConsola]> bloques;
+    in property <string> carpeta;
+    out property <bool> con-teclado: adentro.con-teclado;
+    callback ejecutar <=> adentro.ejecutar;
+    callback aparte <=> adentro.aparte;
+    callback recorrer <=> adentro.recorrer;
+    callback parar <=> adentro.parar;
+    callback copiar <=> adentro.copiar;
+    callback limpiar <=> adentro.limpiar;
+    callback cambiar <=> adentro.cambiar;
+    callback ocultar <=> adentro.ocultar;
+    public function enfocar() { adentro.enfocar(); }
+    public function poner(t: string) { adentro.poner(t); }
+    public function al-final() { adentro.al-final(); }
+
+    in property <string> titulo;
+    title: root.titulo;
+    default-font-family: "Google Sans Flex";
+    no-frame: true;
+    background: transparent;
+    width: ancho + Sitio.curva-x(lado, esquina, radio);
+    height: alto + Sitio.curva-y(lado, esquina, radio);
+
+    // Mientras crece, que se redibuje entera (como en el lanzador)
+    Rectangle {
+        background: root.crece >= 0 ? transparent : black;
+    }
+
+    Cajon {
+        x: Sitio.x(root.lado, root.esquina, root.ancho - root.va-ancho);
+        y: Sitio.y(root.lado, root.alto - root.va-alto);
+        width: root.va-ancho + Sitio.curva-x(root.lado, root.esquina, root.radio);
+        height: root.va-alto + Sitio.curva-y(root.lado, root.esquina, root.radio);
+        lado: root.lado;
+        esquina: root.esquina;
+        abierto: root.abierto;
+        animar: root.animar;
+        radio: root.radio;
+        superficie: TintaMini.superficie;
+        TouchArea { }
+        adentro := Interior {
+            x: 14px;
+            y: 12px;
+            width: root.va-ancho - 28px;
+            height: root.va-alto - 24px;
+            ancho-final: root.ancho - 28px;
+            a-la-vista: clamp((root.crece - 0.35) / 0.5, 0, 1);
+            bloques: root.bloques;
+            carpeta: root.carpeta;
+        }
+    }
+}
+
+export component VentanaConsola inherits Window {
+    in property <[BloqueConsola]> bloques;
+    in property <string> carpeta;
+    out property <bool> con-teclado: adentro.con-teclado;
+    callback ejecutar <=> adentro.ejecutar;
+    callback aparte <=> adentro.aparte;
+    callback recorrer <=> adentro.recorrer;
+    callback parar <=> adentro.parar;
+    callback copiar <=> adentro.copiar;
+    callback limpiar <=> adentro.limpiar;
+    callback cambiar <=> adentro.cambiar;
+    callback ocultar <=> adentro.ocultar;
+    public function enfocar() { adentro.enfocar(); }
+    public function poner(t: string) { adentro.poner(t); }
+    public function al-final() { adentro.al-final(); }
+
+    title: @tr("Console");
+    default-font-family: "Google Sans Flex";
+    background: TintaMini.superficie.with-alpha(1);
+    preferred-width: 940px;
+    preferred-height: 600px;
+    min-width: 460px;
+    min-height: 300px;
+    adentro := Interior {
+        x: 14px;
+        y: 8px;
+        width: parent.width - 28px;
+        height: parent.height - 22px;
+        suelta: true;
+        bloques: root.bloques;
+        carpeta: root.carpeta;
+    }
+}

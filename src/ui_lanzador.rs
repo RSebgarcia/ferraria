@@ -31,8 +31,8 @@ use crate::ui_tablero;
 use crate::ventanas;
 use crate::widgets::Forma;
 use crate::{
-    ajustes, consola, ui_ajustes, ui_inactividad, ui_utilidades, AppFijada, BloqueConsola,
-    FilaFicha, FilaLanzador, FondoLanzador, PanelLanzador,
+    ajustes, ui_ajustes, ui_inactividad, ui_utilidades, AppFijada, FilaFicha, FilaLanzador,
+    FondoLanzador, PanelLanzador,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -361,7 +361,6 @@ struct Lanzador {
 
     modo: Cell<Modo>,
     filas: Rc<VecModel<FilaLanzador>>,
-    bloques: Rc<VecModel<BloqueConsola>>,
     acciones: RefCell<Vec<Accion>>,
     recuerdo: RefCell<estado::Lanzador>,
     apps: RefCell<Vec<(inicio::App, Image)>>,
@@ -383,9 +382,6 @@ struct Lanzador {
     copiado: RefCell<Historial>,
     /// Cuantas veces Windows no contesto
     intentos: Cell<u32>,
-    /// Lo ultimo que se mostro de la consola y por donde va el historial (CAE-184)
-    vuelta: Cell<u32>,
-    anterior: Cell<Option<usize>>,
     dibujos: RefCell<HashMap<&'static str, Image>>,
 
     tira: Rc<VecModel<FondoLanzador>>,
@@ -431,7 +427,7 @@ fn aparte(f: impl FnOnce() + Send + 'static) {
 pub fn alternar(i: Option<usize>, escrito: &'static str) {
     let Some(l) = el_lanzador() else { return };
     // Es el lanzador agrandado: la misma tecla lo cierra (CAE-150)
-    if crate::ui_mails::cerrar() {
+    if crate::ui_mails::cerrar() || crate::ui_consola::ocultar() {
         return;
     }
     if l.panel.get_abierto() {
@@ -555,9 +551,6 @@ impl Lanzador {
 
     /// Mientras esta abierto: si otra ventana toma el teclado, se cierra.
     fn vigilar(self: &Rc<Self>) {
-        if self.modo.get() == Modo::Consola && self.vuelta.get() != consola::vuelta() {
-            self.pintar_consola();
-        }
         let mia = monitores::ventana(TITULO);
         if ventanas::activa() == mia {
             self.tuvo.set(true);
@@ -622,70 +615,17 @@ impl Lanzador {
             });
             return;
         }
-        self.pintar(true)
-    }
-
-    // --- La consola (CAE-184) ---
-
-    fn pintar_consola(&self) {
-        self.vuelta.set(consola::vuelta());
-        let p = &self.panel;
-        let bloques = consola::ver().into_iter().map(|b| BloqueConsola {
-            orden: b.orden.into(),
-            salida: b.salida.into(),
-            andando: b.andando,
-        });
-        let v: Vec<_> = bloques.collect();
-        let igual = self.bloques.row_count() == v.len();
-        if igual {
-            // Solo lo que cambio: volver a armar todo haria saltar la lista
-            for (i, b) in v.into_iter().enumerate() {
-                if self.bloques.row_data(i).as_ref() != Some(&b) {
-                    self.bloques.set_row_data(i, b);
-                }
-            }
-        } else {
-            self.bloques.set_vec(v);
-        }
-        p.set_detalle(consola::carpeta().into());
-        p.invoke_consola_al_final();
-    }
-
-    fn a_la_consola(self: &Rc<Self>, en_ventana: bool) {
-        let (_, orden) = entender(&self.panel.get_consulta());
-        self.anterior.set(None);
-        let r = if en_ventana {
+        // La consola tambien es el lanzador agrandado (CAE-184)
+        if let (true, Some(m)) = (t.starts_with(CONSOLA), self.donde.get()) {
+            let alto = ALTO - BAJO[self.panel.get_cabecera() as usize];
+            crate::ui_consola::abrir(m, &t[CONSOLA.len()..], alto, self.antes.get());
             self.cerrar(false);
-            consola::en_ventana(&orden)
-        } else {
-            self.panel.invoke_poner(CONSOLA.into());
-            consola::escribir(&orden)
-        };
-        if let Err(e) = r {
-            avisar(
-                "\u{eb8e}",
-                "The console did not open",
-                &e.to_string(),
-                Tipo::Alerta,
-            );
+            slint::Timer::single_shot(Duration::from_millis(50), || {
+                monitores::mostrar(TITULO, false)
+            });
+            return;
         }
-        if !en_ventana {
-            self.pintar_consola();
-        }
-    }
-
-    /// Lo que se escribio antes: -1 = mas viejo, 1 = mas nuevo.
-    fn recorrer(&self, d: i32) {
-        let h = consola::historial();
-        let ahora = self.anterior.get().unwrap_or(h.len());
-        let i = if d < 0 {
-            ahora.saturating_sub(1)
-        } else {
-            (ahora + 1).min(h.len())
-        };
-        self.anterior.set(Some(i));
-        let t = h.get(i).map_or("", String::as_str);
-        self.panel.invoke_poner(format!("{CONSOLA}{t}").into());
+        self.pintar(true)
     }
 
     /// Llego algo que estaba faltando: si se esta viendo ese modo, se vuelve a armar.
@@ -830,7 +770,7 @@ impl Lanzador {
         let (titulo, detalle) = match modo {
             Modo::Apps => (saludo(), ui_tablero::fecha()),
             Modo::Acciones => ("Commands", tr("Theme, session and tools").into()),
-            Modo::Consola => ("Console", consola::carpeta()),
+            Modo::Consola => ("Console", String::new()),
             Modo::Fondos => (
                 "Wallpapers",
                 tr("The colors follow the one you pick").into(),
@@ -849,12 +789,6 @@ impl Lanzador {
                 self.leer_fondos();
             }
             return self.pintar_fondos(&texto, desde_cero || cambio);
-        }
-        if modo == Modo::Consola {
-            p.set_vacio(tr("Type a command and press Enter").into());
-            self.filas.set_vec(Vec::new());
-            self.acciones.borrow_mut().clear();
-            return self.pintar_consola();
         }
         if cambio && modo == Modo::Portapapeles {
             self.leer_copiado();
@@ -1717,9 +1651,6 @@ impl Lanzador {
         if !self.panel.get_abierto() {
             return;
         }
-        if self.modo.get() == Modo::Consola {
-            return self.a_la_consola(false);
-        }
         if self.modo.get() == Modo::Fondos {
             let f = self.vistos.borrow().get(i).cloned();
             if let Some(f) = f {
@@ -2386,8 +2317,6 @@ pub fn armar(
     let (filas, tira) = (Rc::new(VecModel::default()), Rc::new(VecModel::default()));
     panel.set_filas(ModelRc::from(filas.clone()));
     panel.set_fondos(ModelRc::from(tira.clone()));
-    let bloques = Rc::new(VecModel::default());
-    panel.set_bloques(ModelRc::from(bloques.clone()));
     panel.show()?;
     let debil = panel.as_weak();
     let l = Rc::new(Lanzador {
@@ -2408,7 +2337,6 @@ pub fn armar(
         ficha: Cell::new(0),
         modo: Cell::new(Modo::Apps),
         filas,
-        bloques,
         acciones: RefCell::default(),
         recuerdo: RefCell::default(),
         apps: RefCell::default(),
@@ -2423,8 +2351,6 @@ pub fn armar(
         abiertas: RefCell::default(),
         copiado: RefCell::new(Historial::Leyendo),
         intentos: Cell::new(0),
-        vuelta: Cell::new(0),
-        anterior: Cell::new(None),
         dibujos: RefCell::default(),
         tira,
         fondos: RefCell::default(),
@@ -2443,10 +2369,7 @@ pub fn armar(
         ui_ajustes::abrir_en_el_lanzador();
     });
     let yo = l.clone();
-    p.on_escrito(move || {
-        yo.anterior.set(None);
-        yo.escrito()
-    });
+    p.on_escrito(move || yo.escrito());
     let yo = l.clone();
     p.on_retroceder(move || {
         // De "/clip " se vuelve a las ordenes de una
@@ -2479,16 +2402,6 @@ pub fn armar(
     });
     let yo = l.clone();
     p.on_ejecutar(move |i| yo.ejecutar(i.max(0) as usize));
-    let yo = l.clone();
-    p.on_consola_en_ventana(move || yo.a_la_consola(true));
-    let yo = l.clone();
-    p.on_recorrer(move |d| yo.recorrer(d));
-    p.on_parar(consola::parar);
-    let yo = l.clone();
-    p.on_copiar_salida(move |i| {
-        let b = yo.bloques.row_data(i.max(0) as usize);
-        b.is_some_and(|b| portapapeles::copiar(&b.salida.replace('\n', "\r\n")))
-    });
     let yo = l.clone();
     p.on_posado(move |i| yo.posar(i));
     let yo = l.clone();
@@ -2579,29 +2492,18 @@ mod tests {
             "/agenda llamar al banco mañana 15:00",
             "/apag",
             "/wal",
-            ">",
-            ">dir",
         ];
         for (i, t) in casos.into_iter().enumerate() {
             let (a, b, carpeta) = (l.clone(), l.clone(), carpeta.clone());
             let ms = 4000 * i as u64;
             slint::Timer::single_shot(Duration::from_millis(2500 + ms), move || a.escribir(t));
             slint::Timer::single_shot(Duration::from_millis(6000 + ms), move || {
-                if t == ">" {
-                    // Para el dibujo que sigue
-                    consola::tests::hacer(&[
-                        "cd /d C:\\Windows\\Media",
-                        "ping -n 2 127.0.0.1",
-                        "ping -t 127.0.0.1",
-                    ]);
-                }
                 b.pintar(false);
                 let f = b.panel.window().take_snapshot().unwrap();
                 let ruta = format!("{carpeta}/pag-lanzador-{i}.png");
                 let color = image::ColorType::Rgba8;
                 image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
                 if i == casos.len() - 1 {
-                    consola::cerrar();
                     slint::quit_event_loop().unwrap();
                 }
             });

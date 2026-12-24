@@ -94,6 +94,15 @@ pub fn andando() -> bool {
     con(|c| c.andando)
 }
 
+/// Saca de la vista lo que ya termino.
+pub fn limpiar() {
+    con(|c| {
+        let desde = c.hechas.len() - usize::from(c.andando && !c.hechas.is_empty());
+        c.hechas.drain(..desde);
+    });
+    cambio();
+}
+
 /// Lo que escribio la persona, de lo mas viejo a lo mas nuevo.
 pub fn historial() -> Vec<String> {
     con(|c| c.historial.clone())
@@ -479,18 +488,6 @@ pub mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         panic!("no llego: {:?}", ver());
-    }
-
-    /// Para los dibujos: la ultima queda andando.
-    pub fn hacer(ordenes: &[&str]) {
-        std::thread::scope(|s| {
-            s.spawn(|| {
-                for o in ordenes {
-                    esperar(|| !andando());
-                    escribir(o).unwrap();
-                }
-            });
-        });
     }
 
     /// Todo junto: la consola es una sola

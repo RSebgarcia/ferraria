@@ -586,6 +586,9 @@ msgstr "despejado"
 msgid "Clear the date"
 msgstr "Sacar la fecha"
 
+msgid "Clear what is done"
+msgstr "Borrar lo que ya terminó"
+
 msgid "Click the clock or press Win + Alt + A"
 msgstr "Clic en el reloj o Win + Alt + A"
 
@@ -907,6 +910,9 @@ msgstr "Descartar"
 msgid "Do not disturb"
 msgstr "No molestar"
 
+msgid "Dock it back"
+msgstr "Volver a anclarla"
+
 msgid "Done"
 msgstr "Listo"
 
@@ -994,8 +1000,8 @@ msgstr "Cierre del día"
 msgid "Enlarge"
 msgstr "Agrandar"
 
-msgid "Enter runs it here, Ctrl + Enter in a window"
-msgstr "Enter lo hace acá, Ctrl + Enter en una ventana"
+msgid "Enter runs it here, Ctrl + Enter in a real terminal"
+msgstr "Enter lo hace acá, Ctrl + Enter en una terminal aparte"
 
 msgid "Enter to copy the result"
 msgstr "Enter para copiar el resultado"
@@ -1362,6 +1368,9 @@ msgstr "Ocultar de la barra"
 
 msgid "Hide from the launcher"
 msgstr "Ocultar del lanzador"
+
+msgid "Hide it (Esc)"
+msgstr "Ocultarla (Esc)"
 
 msgid "Hide the desktop icons"
 msgstr "Ocultar los iconos del escritorio"
@@ -3400,6 +3409,9 @@ msgstr "En marcha"
 msgid "Undo"
 msgstr "Deshacer"
 
+msgid "Undock it as a window"
+msgstr "Desanclarla como ventana"
+
 msgid "Uninstall"
 msgstr "Desinstalar"
 
@@ -3771,6 +3783,9 @@ msgstr "Escritorios y ventanas en mosaico"
 
 msgid "Write"
 msgstr "Escribir"
+
+msgid "Write a command"
+msgstr "Escribir un comando"
 
 msgid "Write a note"
 msgstr "Escribí una nota"
