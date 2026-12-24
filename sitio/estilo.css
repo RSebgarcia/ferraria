@@ -31,6 +31,7 @@ h1, h2, h3 { line-height: 1.12; text-wrap: balance; }
 .nav, .pie, .ancho { width: min(1240px, 100% - 48px); margin-inline: auto; }
 .nav { display: flex; align-items: center; justify-content: space-between; height: 72px; }
 .nav nav, .pie nav { display: flex; gap: 28px; }
+.pie nav { flex-wrap: wrap; gap: 8px 28px; }
 .nav nav a, .pie a { color: var(--suave); text-decoration: none; }
 .nav nav a:hover, .nav nav a[aria-current], .pie a:hover { color: var(--texto); }
 .marca { display: flex; align-items: center; gap: 12px; color: var(--texto); font-weight: 700; font-size: 1.15rem; text-decoration: none; }
@@ -107,6 +108,10 @@ figcaption b { color: var(--texto); font-weight: 700; }
 
 .sitio { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 64px; align-items: center; }
 
+.porque { align-items: start; }
+.porque p { font-size: clamp(1.25rem, 2.1vw, 1.6rem); line-height: 1.5; max-width: 40ch; }
+.porque p + p { margin-top: 24px; color: var(--suave); }
+
 /* Todo lo que hace */
 .todo { margin-top: 44px; }
 .todo div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 9fr); gap: 32px; padding-block: 24px; border-top: 1px solid var(--linea); }
@@ -136,6 +141,9 @@ figcaption b { color: var(--texto); font-weight: 700; }
 .version ul { margin: 16px 0 0; padding-left: 1.15em; color: var(--suave); }
 .version li { margin-top: 9px; padding-left: 4px; }
 .version li::marker { color: var(--acento); }
+.version p { color: var(--suave); max-width: 65ch; }
+.version p + p { margin-top: 12px; }
+.historia code { font: .9em ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--texto); overflow-wrap: anywhere; }
 .version b { color: var(--texto); font-weight: 500; }
 
 .texto { width: min(720px, 100% - 48px); margin-inline: auto; padding-block: 56px 96px; }
@@ -146,6 +154,17 @@ figcaption b { color: var(--texto); font-weight: 700; }
 .texto .fecha { font-size: .95rem; }
 .texto .grande { margin-top: 32px; font-size: 1.3rem; line-height: 1.55; color: var(--texto); }
 .texto .recuadro { margin-top: 28px; padding: 20px 24px; border-radius: var(--radio); background: var(--alto); color: var(--texto); }
+.texto pre { scrollbar-width: thin; scrollbar-color: var(--linea) transparent; margin: 16px 0 0; padding: 16px 20px; overflow-x: auto; border-radius: var(--radio); background: var(--alto); color: var(--texto); font: 400 .95rem/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.texto code { font: .92em ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--texto); overflow-wrap: anywhere; }
+.texto pre code { font-size: 1em; overflow-wrap: normal; }
+.texto ul { margin: 16px 0 0; padding-left: 1.15em; color: var(--suave); }
+.texto li { margin-top: 9px; padding-left: 4px; }
+.texto li::marker { color: var(--acento); }
+.texto b { color: var(--texto); font-weight: 500; }
+
+/* Lo que toca: que, como y como se deshace */
+.toca dd p + p { margin-top: 10px; }
+.toca b { color: var(--texto); font-weight: 500; }
 .servicios { margin-top: 24px; }
 .servicios div { display: grid; grid-template-columns: 150px 1fr; gap: 24px; padding-block: 16px; border-top: 1px solid var(--linea); }
 .servicios dt { font-weight: 700; }

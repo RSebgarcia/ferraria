@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What it touches | Ferraria</title>
+<meta name="description" content="Everything Ferraria does to Windows and to other programs, why it does it, and how to undo it.">
+<meta name="theme-color" content="#1b1416">
+<link rel="icon" href="img/ferraria.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="nav">
+  <a class="marca" href="./"><img src="img/ferraria.png" alt="" width="32" height="32">Ferraria</a>
+  <nav><a class="ancha" href="./#everything">Features</a><a href="changelog.html">Changelog</a><a class="ancha" href="privacy.html">Privacy</a><a href="https://github.com/RSebgarcia/ferraria">Source code</a></nav>
+</header>
+
+<main class="historia">
+  <h1>What Ferraria touches</h1>
+  <p>A program that replaces part of the desktop has to get close to Windows. This is each thing it does there, why, and how to undo it. It never asks for administrator rights.</p>
+  <dl class="todo toca">
+    <div><dt>The keyboard</dt><dd>
+      <p>Windows shows Ferraria each key press, so it can tell the Win key on its own from Win+E, and catch Win+Alt+K. It keeps no record of what you type and sends it nowhere. <a href="https://github.com/RSebgarcia/ferraria/blob/main/src/tecla_win.rs">This is the code that does it.</a></p>
+      <p><b>To undo it:</b> turn off "Win key opens the launcher" in the settings and Win opens the Start menu again. Closing Ferraria stops it completely.</p>
+    </dd></div>
+    <div><dt>The taskbar</dt><dd>
+      <p>It hides the Windows taskbar and reserves the space of its own bar. A second, very small Ferraria process waits in the background: if the main one crashes, it brings the taskbar back and opens Ferraria again.</p>
+      <p><b>To undo it:</b> close Ferraria, or turn off "Replace the Windows taskbar". There is also a "Ferraria - Restore the taskbar" shortcut in the Start menu.</p>
+    </dd></div>
+    <div><dt>The system tray</dt><dd>
+      <p>Windows 11 has no way to read the tray from outside. Ferraria presents itself as the tray, receives the icons that programs send and passes them on to the real one.</p>
+      <p><b>To undo it:</b> close Ferraria.</p>
+    </dd></div>
+    <div><dt>Notifications</dt><dd>
+      <p>It reads the ones Windows has, to show them in its own style, and hides the Windows pop-up so you see each one once. What they say stays in memory. On disk it only notes which ones you dismissed.</p>
+      <p><b>To undo it:</b> turn off "Only the island" to get the Windows pop-ups back.</p>
+    </dd></div>
+    <div><dt>The clipboard</dt><dd>
+      <p>When you open the clipboard list, it reads the history that Windows already keeps (Win+V). Ferraria stores no copy.</p>
+      <p><b>To undo it:</b> turn off clipboard history in the Windows settings.</p>
+    </dd></div>
+    <div><dt>Windows and tabs</dt><dd>
+      <p>It reads the titles of your open windows and, when you open the list of a browser, the titles of its tabs. It moves and minimizes windows when you ask.</p>
+      <p><b>To undo it:</b> close Ferraria.</p>
+    </dd></div>
+    <div><dt>Your files</dt><dd>
+      <p>To find files as you type, it goes through your internal drives and saves an index with their names and folders in <code>%LOCALAPPDATA%\Ferraria\archivos</code>. It does not open the files for that, and the index never leaves your PC.</p>
+      <p><b>To undo it:</b> delete that folder after uninstalling. While Ferraria is installed it builds the index again.</p>
+    </dd></div>
+    <div><dt>Windows settings</dt><dd>
+      <p>It uses the same switches as Windows for night light, do not disturb, Wi-Fi, Bluetooth, volume, brightness and the wallpaper. In the registry it writes the night light, the installed version and, if you chose it when installing, that it starts with Windows.</p>
+      <p><b>To undo it:</b> change them in Windows as always. Uninstalling removes its own entries.</p>
+    </dd></div>
+    <div><dt>Other programs</dt><dd>
+      <p><b>Aeri:</b> if you use it, Ferraria adds a theme and a file with its colors. If you wrote your own <code>theme.conf</code>, it leaves it alone. <b>GlazeWM:</b> if there is no configuration it creates one. In an existing one it changes the window mode you choose, rules so games are left alone and its own old margins. <b>Edge:</b> it prepares a theme and a new tab page in its own folder, and they do nothing until you load them in Edge.</p>
+      <p><b>To undo it:</b> pick another theme in Aeri or Edge. GlazeWM keeps its configuration file, and you can edit or delete it.</p>
+    </dd></div>
+    <div><dt>The internet</dt><dd>
+      <p>Weather, lyrics, music search, updates and the accounts you connect. The <a href="privacy.html#services">privacy policy</a> lists each service and what it receives.</p>
+      <p><b>To undo it:</b> weather and lyrics have a switch in the settings. Mail, calendar and Jira do nothing until you connect them.</p>
+    </dd></div>
+  </dl>
+  <section class="version">
+    <header><h2>Where it lives</h2></header>
+    <div><ul>
+      <li><b>The program and your settings:</b> <code>%LOCALAPPDATA%\Programs\Ferraria</code></li>
+      <li><b>The index of file names:</b> <code>%LOCALAPPDATA%\Ferraria</code></li>
+      <li><b>Your agenda:</b> the <code>Ferraria</code> folder in your Documents</li>
+    </ul></div>
+  </section>
+  <section class="version">
+    <header><h2>Uninstalling</h2></header>
+    <div>
+      <p>Disconnect your mail, calendar and Jira accounts first: that deletes the permissions saved on your PC. Then uninstall it from the Windows settings, like any other program. It asks whether to delete your settings, notes and to-do list too.</p>
+      <p>Your agenda stays in Documents, because it is yours. The index of file names stays as well. You can delete both folders by hand.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="pie"><span>Free software under the GPL-3.0 license.</span><nav><a href="./">Home</a><a href="what-it-touches.html">What it touches</a><a href="claude.html">Agenda and Claude</a><a href="changelog.html">Changelog</a><a href="privacy.html">Privacy</a></nav></footer>
+</body>
+</html>

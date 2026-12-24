@@ -131,7 +131,7 @@
       <div><dt>Utilities</dt><dd>To-do list with reminders, focus timer, what you copied last, keep awake, screen capture, recording, reading the text in an area of the screen, color picker, game mode and do not disturb.</dd></div>
       <div><dt>Mail</dt><dd>Several Gmail accounts in one list, with search, replies, attachments, aliases and signatures. Unread messages in the bar and a notice when one arrives, if you want them.</dd></div>
       <div><dt>Notices</dt><dd>One card for each message in place of the Windows one, grouped by app. Volume and brightness have their own panel, with a night light button.</dd></div>
-      <div><dt>Agenda</dt><dd>Projects, tasks, reminders and notes in a file on your PC. It can also show your Google Calendar and your Jira issues. A connector lets Claude read it and write in it if you ask it to.</dd></div>
+      <div><dt>Agenda</dt><dd>Projects, tasks, reminders and notes in a file on your PC. It can also show your Google Calendar and your Jira issues. <a href="claude.html">A connector for Claude</a> can read it and write in it when you ask.</dd></div>
       <div><dt>Session</dt><dd>Lock, sleep, sign out, restart and shut down, or schedule the shutdown for later.</dd></div>
       <div><dt>Languages</dt><dd>English and Spanish, in every panel and in the installer.</dd></div>
       <div><dt>Look</dt><dd>Dark, light or automatic. 24 fixed schemes, colors from the wallpaper (Wallpaper Engine too), glass with the transparency you like, and sizes for the interface and the panels.</dd></div>
@@ -143,10 +143,18 @@
   <section class="tramo ancho" id="respect">
     <h2>It asks for little and gives it back</h2>
     <div class="cuidado">
-      <div><h3>No administrator rights</h3><p>It installs in your user folder. It changes no Windows files, and the taskbar returns when you close Ferraria.</p></div>
+      <div><h3>No administrator rights</h3><p>It installs in your user folder. It changes no Windows files, and the taskbar returns when you close Ferraria. <a href="what-it-touches.html">See everything it touches</a>, and how to undo it.</p></div>
       <div><h3>No account, ads or tracking</h3><p>There are no Ferraria servers. The <a href="privacy.html">privacy policy</a> lists every service it contacts and what each one receives.</p></div>
       <div><h3>Nothing hidden</h3><p>All the code is <a href="https://github.com/RSebgarcia/ferraria">public on GitHub</a>, and the installer is built there from that same code.</p></div>
       <div><h3>Windows will warn you once</h3><p>The installer is not signed yet. The first time, choose More info and then Run anyway. It needs Windows 11, 64-bit.</p></div>
+    </div>
+  </section>
+
+  <section class="tramo sitio porque ancho" id="why">
+    <h2>Not a product</h2>
+    <div>
+      <p>Ferraria is a homemade answer to a technical whim. Nobody is selling it. It is public to honor the people who made the tools it grew from.</p>
+      <p>It may not be for you, and that is fine. Don't like Ferraria? Build your own. I can't wait to see it &lt;3</p>
     </div>
   </section>
 
@@ -158,7 +166,7 @@
   </section>
 </main>
 
-<footer class="pie"><span>Free software under the GPL-3.0 license.</span><nav><a href="./">Home</a><a href="changelog.html">Changelog</a><a href="privacy.html">Privacy</a></nav></footer>
+<footer class="pie"><span>Free software under the GPL-3.0 license.</span><nav><a href="./">Home</a><a href="what-it-touches.html">What it touches</a><a href="claude.html">Agenda and Claude</a><a href="changelog.html">Changelog</a><a href="privacy.html">Privacy</a></nav></footer>
 <script>
 // Tocar un esquema pinta la pagina con sus colores, como hace Ferraria
 const vars = ["--fondo", "--alto", "--alza", "--linea", "--texto", "--suave", "--acento", "--sobre"];
