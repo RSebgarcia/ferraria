@@ -21,9 +21,9 @@ use crate::videos::Musica;
 use crate::widgets::{self, Forma, Widget, DEL_TABLERO, UTILES};
 use crate::{
     actualizar, avisos, calendario, campanita, clima, estado, extras, fondos, inactividad, inicio,
-    lanzador, tema, ui_agenda, ui_agenda_completa, ui_bandeja, ui_inactividad, ui_inicio, ui_mails,
-    ui_notas, ui_osd, ui_pendientes, ui_reloj, ui_sesion, ui_tablero, ui_utilidades, ventanas,
-    Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
+    lanzador, portapapeles, tema, ui_agenda, ui_agenda_completa, ui_bandeja, ui_inactividad,
+    ui_inicio, ui_mails, ui_notas, ui_osd, ui_pendientes, ui_reloj, ui_sesion, ui_tablero,
+    ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -113,6 +113,8 @@ struct Ventana {
     /// En el mapa de Positions (CAE-142): lo elegido (None = la barra) y lo que paso recien
     elegido: Cell<Option<Panel>>,
     paso: RefCell<String>,
+    /// Si se acaba de copiar lo que conecta a Claude, y si se pudo (CAE-180)
+    copiado: Cell<Option<bool>>,
     /// Lo que esta abierto en Mail (CAE-155)
     mail: RefCell<mails::Abierto>,
     /// Donde estaba el mouse dentro de la ventana al empezar a moverla
@@ -575,6 +577,7 @@ fn regla(
 
 impl Ventana {
     fn abrir(self: &Rc<Self>, pagina: Option<usize>) {
+        self.copiado.set(None);
         if let Some(p) = pagina {
             self.pagina.set(p.min(ACERCA));
             self.panel.set_busca("".into());
@@ -749,7 +752,7 @@ impl Ventana {
                 seccion("How it opens", vec![sale(Some(Panel::Lanzador))]),
             ],
             MAILS => self.mails(),
-            AGENDA => agenda(),
+            AGENDA => agenda(self.copiado.get()),
             AVISOS => self.avisos(),
             ATAJOS => self.atajos(),
             EXTRAS => vec![seccion("Programs", de_extras(&extras::estan()))],
@@ -1905,6 +1908,12 @@ impl Ventana {
             q if q.starts_with("calendario_soltar:") => {
                 calendario::soltar(q.split_once(':').map_or("", |p| p.1));
             }
+            "claude_copiar" => {
+                self.copiado
+                    .set(orden_de_claude().map(|o| portapapeles::copiar(&o)));
+                self.pintar(false);
+            }
+            "claude_guia" => sistema::abrir(GUIA_DE_CLAUDE),
             "agenda_carpeta" => {
                 if let Some(c) = agenda::carpeta_personal() {
                     sistema::abrir(&c.to_string_lossy());
@@ -2199,8 +2208,51 @@ fn de_google() -> SeccionAjuste {
     seccion("Google Calendar", filas)
 }
 
+const GUIA_DE_CLAUDE: &str = "https://rsebgarcia.github.io/ferraria/claude.html";
+
+/// Lo que hay que pegar en PowerShell para que Claude Code use la agenda (CAE-180), si el conector esta al lado.
+fn orden_de_claude() -> Option<String> {
+    let conector = std::env::current_exe()
+        .ok()?
+        .with_file_name("ferraria-agenda.exe");
+    conector.is_file().then(|| orden_con(&conector))
+}
+
+/// Entre comillas simples PowerShell no interpreta nada: una carpeta puede tener espacios o un $.
+fn orden_con(conector: &std::path::Path) -> String {
+    let ruta = conector.to_string_lossy().replace('\'', "''");
+    format!("claude mcp add --scope user ferraria-agenda -- '{ruta}'")
+}
+
+/// Conectar Claude a la agenda (CAE-180). Es optativo y lo hace la persona.
+fn de_claude(copiado: Option<bool>) -> SeccionAjuste {
+    let detalle = match copiado {
+        None => "For Claude Code: copy the command and paste it in PowerShell",
+        Some(true) => "Copied. Paste it in PowerShell, then close Claude and open it again",
+        Some(false) => "Could not copy it. The command is in the guide",
+    };
+    let b = if copiado == Some(true) {
+        ("\u{e5ca}", "Copied")
+    } else {
+        ("\u{e14d}", "Copy command")
+    };
+    seccion(
+        "Claude",
+        vec![
+            boton("claude_copiar", "\u{e157}", "Connect Claude", detalle, b),
+            boton(
+                "claude_guia",
+                "\u{e873}",
+                "What Claude can do and see",
+                "It reads and changes this agenda when you ask. What it reads goes to Anthropic",
+                ("\u{e89e}", "Open guide"),
+            ),
+        ],
+    )
+}
+
 /// La pagina de la agenda (CAE-162).
-fn agenda() -> Vec<SeccionAjuste> {
+fn agenda(copiado: Option<bool>) -> Vec<SeccionAjuste> {
     if !ui_agenda::hay_archivo() {
         return vec![seccion(
             "",
@@ -2349,6 +2401,9 @@ fn agenda() -> Vec<SeccionAjuste> {
                 sale(Some(Panel::Agenda)),
             ],
         ));
+    }
+    if orden_de_claude().is_some() || cfg!(test) {
+        v.push(de_claude(copiado));
     }
     v
 }
@@ -2674,6 +2729,7 @@ pub fn armar(
         apps: RefCell::default(),
         elegido: Cell::new(Some(Panel::Tablero)),
         paso: RefCell::default(),
+        copiado: Cell::default(),
         mail: RefCell::default(),
         agarre: Cell::default(),
         cierre: slint::Timer::default(),
@@ -2685,6 +2741,7 @@ pub fn armar(
     p.on_elegir_pagina(move |i| {
         yo.panel.set_busca("".into());
         yo.pagina.set(i as usize);
+        yo.copiado.set(None);
         yo.pintar(true);
     });
     let yo = v.clone();
@@ -2825,6 +2882,20 @@ mod tests {
             slint::quit_event_loop().unwrap();
         });
         slint::run_event_loop_until_quit().unwrap();
+    }
+
+    #[test]
+    fn el_comando_de_claude_aguanta_cualquier_carpeta() {
+        let c = |r: &str| orden_con(std::path::Path::new(r));
+        let antes = "claude mcp add --scope user ferraria-agenda -- ";
+        assert_eq!(
+            c(r"C:\Mis cosas\a.exe"),
+            format!(r"{antes}'C:\Mis cosas\a.exe'")
+        );
+        assert_eq!(
+            c(r"C:\O'Hara\$x.exe"),
+            format!(r"{antes}'C:\O''Hara\$x.exe'")
+        );
     }
 
     fn v(t: &str) -> Vec<String> {

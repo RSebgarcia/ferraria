@@ -676,6 +676,9 @@ msgstr "Comunidad"
 msgid "Connect"
 msgstr "Conectar"
 
+msgid "Connect Claude"
+msgstr "Conectar Claude"
+
 msgid "Connect Gmail"
 msgstr "Conectar Gmail"
 
@@ -697,8 +700,14 @@ msgstr "Contenido"
 msgid "Copied"
 msgstr "Copiado"
 
+msgid "Copied. Paste it in PowerShell, then close Claude and open it again"
+msgstr "Copiado. Pegalo en PowerShell, y después cerrá Claude y abrilo de nuevo"
+
 msgid "Copy a color from the screen (Win+Alt+C)"
 msgstr "Copiar un color de la pantalla (Win+Alt+C)"
+
+msgid "Copy command"
+msgstr "Copiar comando"
 
 msgid "Copy text"
 msgstr "Copiar texto"
@@ -711,6 +720,9 @@ msgstr "Copiar {}"
 
 msgid "Could not copy it"
 msgstr "No se pudo copiar"
+
+msgid "Could not copy it. The command is in the guide"
+msgstr "No se pudo copiar. El comando está en la guía"
 
 msgid "Could not reach GitHub. Try again later"
 msgstr "No se pudo llegar a GitHub. Probá más tarde"
@@ -1117,6 +1129,9 @@ msgstr "Carpetas"
 msgid "Folders cannot be attached. Zip them first"
 msgstr "No se pueden adjuntar carpetas. Comprimilas primero"
 
+msgid "For Claude Code: copy the command and paste it in PowerShell"
+msgstr "Para Claude Code: copiá el comando y pegalo en PowerShell"
+
 msgid "Four icons stay visible, the rest go behind an arrow"
 msgstr "Quedan cuatro íconos a la vista, los demás van detrás de una flecha"
 
@@ -1491,6 +1506,9 @@ msgstr "Tiene que estar prendida, con el código a la vista"
 
 msgid "It is already archived"
 msgstr "Ya está archivado"
+
+msgid "It reads and changes this agenda when you ask. What it reads goes to Anthropic"
+msgstr "Lee y cambia esta agenda cuando se lo pedís. Lo que lee va a Anthropic"
 
 msgid "It starts the next time Ferraria opens, or restart now from Settings, About"
 msgstr "Arranca la próxima vez que se abra Ferraria, o reiniciá ahora desde Ajustes, Acerca de"
@@ -2163,6 +2181,9 @@ msgstr "Abrir carpeta"
 
 msgid "Open GlazeWM with Ferraria"
 msgstr "Abrir GlazeWM con Ferraria"
+
+msgid "Open guide"
+msgstr "Abrir la guía"
 
 msgid "Open in Google Calendar"
 msgstr "Abrir en Google Calendar"
@@ -3492,6 +3513,9 @@ msgstr "Bienvenida"
 
 msgid "Welcome to Ferraria"
 msgstr "Esta es Ferraria"
+
+msgid "What Claude can do and see"
+msgstr "Qué puede hacer y ver Claude"
 
 msgid "What follows goes to the other end"
 msgstr "Lo que sigue va a la otra punta"
