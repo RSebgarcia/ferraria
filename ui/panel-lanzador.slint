@@ -580,7 +580,7 @@ export component PanelLanzador inherits Window {
     // De donde sale (CAE-142): ver Cajon
     in property <int> lado: 3;
     in property <int> esquina: 0;
-    // 0 apps, 1 acciones, 2 fondos, 3 variantes, 4 esquemas, 5 atajos, 6 emojis, 7 portapapeles
+    // 0 apps, 1 acciones, 2 fondos, 3 variantes, 4 esquemas, 5 atajos, 6 emojis, 7 portapapeles (8, la consola, tiene su panel)
     in property <int> modo;
     in property <string> titulo;
     in property <string> detalle;
@@ -605,7 +605,7 @@ export component PanelLanzador inherits Window {
     callback favorita(int);
     callback ocultar(int);
     callback fondo-elegido();
-    // Borrar sobre una orden sola (">clip "): true si ya se ocupo el programa
+    // Borrar sobre una orden sola ("/clip "): true si ya se ocupo el programa
     callback retroceder() -> bool;
     callback cerrar();
     // Los ajustes del lanzador (CAE-93)
@@ -655,8 +655,8 @@ export component PanelLanzador inherits Window {
     property <float> centro: elegido;
     animate centro { duration: animar && con-fondos ? 400ms : 0ms; easing: cubic-bezier(0.34, 0.8, 0.34, 1); }
 
-    private property <[string]> iconos: ["\u{ef7a}", "\u{eb8e}", "\u{e1bc}", "\u{e429}", "\u{e40a}", "\u{e312}", "\u{ea22}", "\u{e14f}"];
-    private property <[string]> formas: [Formas.galleta, Formas.gema, Formas.flor, Formas.estallido, Formas.flor, Formas.trebol, Formas.sol, Formas.concha];
+    private property <[string]> iconos: ["\u{ef7a}", "\u{ea0b}", "\u{e1bc}", "\u{e429}", "\u{e40a}", "\u{e312}", "\u{ea22}", "\u{e14f}", "\u{eb8e}"];
+    private property <[string]> formas: [Formas.galleta, Formas.gema, Formas.flor, Formas.estallido, Formas.flor, Formas.trebol, Formas.sol, Formas.concha, Formas.gema];
 
     public function enfocar() {
         entrada.focus();
@@ -1053,7 +1053,7 @@ export component PanelLanzador inherits Window {
             if entrada.text == "": Linea {
                 x: 52px;
                 width: parent.width - 70px;
-                text: @tr("Search, calculate, or type > for actions");
+                text: @tr("Search, calculate, or type / for commands");
                 font-size: 15px;
                 color: TintaMini.contorno;
             }

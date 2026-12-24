@@ -114,12 +114,13 @@ const FRESCO: Duration = Duration::from_secs(600);
 /// Cuantas miniaturas se preparan a cada lado de la elegida.
 const ALREDEDOR: usize = 6;
 
-pub const FONDOS: &str = ">wallpaper ";
-pub const ATAJOS: &str = ">shortcuts ";
+pub const FONDOS: &str = "/wallpaper ";
+pub const ATAJOS: &str = "/shortcuts ";
 pub const EMOJIS: &str = ":";
-pub const PORTAPAPELES: &str = ">clip ";
-const VARIANTE: &str = ">variant ";
-const ESQUEMA: &str = ">scheme ";
+pub const PORTAPAPELES: &str = "/clip ";
+const VARIANTE: &str = "/variant ";
+const ESQUEMA: &str = "/scheme ";
+const CONSOLA: &str = ">";
 
 pub const VARIANTES: [(&str, &str); 9] = [
     ("tonalspot", "Tonal Spot"),
@@ -133,7 +134,7 @@ pub const VARIANTES: [(&str, &str); 9] = [
     ("monochrome", "Monochrome"),
 ];
 
-pub const LISTA_ATAJOS: [(&str, &str); 27] = [
+pub const LISTA_ATAJOS: [(&str, &str); 28] = [
     ("Win", "Open the launcher"),
     ("Alt + Space", "Open the launcher"),
     ("Win + Alt + A", "Dashboard"),
@@ -158,8 +159,12 @@ pub const LISTA_ATAJOS: [(&str, &str); 27] = [
     ("Win + Shift + S", "Capture an area"),
     ("Win + Alt + R", "Record the screen (Xbox Game Bar)"),
     (
+        "/ in the launcher",
+        "Every command: wallpapers, colors, clipboard, power and more",
+    ),
+    (
         "> in the launcher",
-        "Actions, wallpapers, colors and clipboard",
+        "A console: type a command and see what it answers",
     ),
     (": in the launcher", "Find an emoji"),
     ("/agenda in the launcher", "Your agenda, or add to it: /agenda call the bank tomorrow 15:00"),
@@ -422,7 +427,7 @@ fn aparte(f: impl FnOnce() + Send + 'static) {
 pub fn alternar(i: Option<usize>, escrito: &'static str) {
     let Some(l) = el_lanzador() else { return };
     // Es el lanzador agrandado: la misma tecla lo cierra (CAE-150)
-    if crate::ui_mails::cerrar() {
+    if crate::ui_mails::cerrar() || crate::ui_consola::ocultar() {
         return;
     }
     if l.panel.get_abierto() {
@@ -595,7 +600,32 @@ impl Lanzador {
     /// Escribe por el usuario.
     fn escribir(self: &Rc<Self>, t: &str) {
         self.panel.invoke_poner(t.into());
-        self.pintar(true);
+        self.escrito();
+    }
+
+    fn escrito(self: &Rc<Self>) {
+        let t = self.panel.get_consulta();
+        if let (true, Some(m)) = (crate::ui_mails::es(&t), self.donde.get()) {
+            // Se agranda y pasa a ser la bandeja (CAE-150): ella lo tapa y recien ahi este se va, sin animacion
+            let alto = ALTO - BAJO[self.panel.get_cabecera() as usize];
+            crate::ui_mails::abrir(m, &t, alto, self.antes.get());
+            self.cerrar(false);
+            slint::Timer::single_shot(Duration::from_millis(50), || {
+                monitores::mostrar(TITULO, false)
+            });
+            return;
+        }
+        // La consola tambien es el lanzador agrandado (CAE-184)
+        if let (true, Some(m)) = (t.starts_with(CONSOLA), self.donde.get()) {
+            let alto = ALTO - BAJO[self.panel.get_cabecera() as usize];
+            crate::ui_consola::abrir(m, &t[CONSOLA.len()..], alto, self.antes.get());
+            self.cerrar(false);
+            slint::Timer::single_shot(Duration::from_millis(50), || {
+                monitores::mostrar(TITULO, false)
+            });
+            return;
+        }
+        self.pintar(true)
     }
 
     /// Llego algo que estaba faltando: si se esta viendo ese modo, se vuelve a armar.
@@ -726,10 +756,21 @@ impl Lanzador {
         self.soltar_ficha();
         self.pintar_fijadas();
         let (modo, texto) = entender(&p.get_consulta());
+        let t = normal(&texto);
+        // "/rpp" no es ninguna orden: son los archivos de ese tipo
+        let ordenes = (modo == Modo::Acciones)
+            .then(|| self.de_ordenes(&t))
+            .filter(|v| !v.is_empty());
+        let (modo, texto) = if modo == Modo::Acciones && ordenes.is_none() {
+            (Modo::Apps, p.get_consulta().trim().to_string())
+        } else {
+            (modo, texto)
+        };
         let cambio = self.modo.replace(modo) != modo;
         let (titulo, detalle) = match modo {
             Modo::Apps => (saludo(), ui_tablero::fecha()),
-            Modo::Acciones => ("Actions", tr("Theme, session and tools").into()),
+            Modo::Acciones => ("Commands", tr("Theme, session and tools").into()),
+            Modo::Consola => ("Console", String::new()),
             Modo::Fondos => (
                 "Wallpapers",
                 tr("The colors follow the one you pick").into(),
@@ -752,22 +793,18 @@ impl Lanzador {
         if cambio && modo == Modo::Portapapeles {
             self.leer_copiado();
         }
-        let t = normal(&texto);
         let mut v = match modo {
             Modo::Apps => self.de_apps(&texto),
-            Modo::Acciones => self.de_acciones(),
+            Modo::Acciones => ordenes.unwrap_or_default(),
             Modo::Variantes => de_variantes(),
             Modo::Esquemas => de_esquemas(),
             Modo::Atajos => de_atajos(&t),
             Modo::Emojis => self.de_emojis(&texto),
             Modo::Portapapeles => self.de_copiado(&t),
-            Modo::Fondos => Vec::new(),
+            Modo::Fondos | Modo::Consola => Vec::new(),
         };
-        if matches!(modo, Modo::Acciones | Modo::Variantes | Modo::Esquemas) {
-            let va = |titulo: &str| puntaje(tr(titulo), &t) > 0.0;
-            // Al pasar a claro la fila cambia de nombre: que no desaparezca de lo buscado
-            let luz = va("Light mode") || va("Dark mode");
-            v.retain(|(f, a)| va(&f.titulo) || (luz && matches!(a, Accion::Claridad)));
+        if matches!(modo, Modo::Variantes | Modo::Esquemas) {
+            v.retain(|(f, _)| puntaje(&f.titulo, &t) > 0.0);
         }
         let vacio = match modo {
             Modo::Apps if self.apps.borrow().is_empty() => "Loading applications…",
@@ -1239,6 +1276,20 @@ impl Lanzador {
         });
     }
 
+    /// Las ordenes que se llaman como lo escrito despues de "/".
+    fn de_ordenes(&self, t: &str) -> Filas {
+        let mut v = self.de_acciones();
+        let va = |titulo: &str| lanzador::nombra(titulo, t);
+        // Al pasar a claro la fila cambia de nombre: que no desaparezca de lo buscado
+        let luz = va(tr("Light mode")) || va(tr("Dark mode"));
+        v.retain(|(f, a)| match a {
+            Accion::Claridad if luz => true,
+            Accion::Escribir(o) if !t.is_empty() && o[1..].starts_with(t) => true,
+            _ => va(&f.titulo),
+        });
+        v
+    }
+
     fn de_acciones(&self) -> Filas {
         let a = tema::ajustes();
         let esquema = tema::esquemas()
@@ -1267,6 +1318,36 @@ impl Lanzador {
                 "Shortcuts",
                 "Cheat sheet of every shortcut",
                 Escribir(ATAJOS),
+            ),
+            (
+                "\u{eb8e}",
+                "Console",
+                "Run a command and see what it answers: >",
+                Escribir(CONSOLA),
+            ),
+            (
+                "\u{e878}",
+                "Agenda",
+                "Open it or add to it: /agenda",
+                Escribir("/agenda "),
+            ),
+            (
+                "\u{e158}",
+                "Mail",
+                "Read and write from your accounts: /mail",
+                Escribir("/mail "),
+            ),
+            (
+                "\u{e405}",
+                "YouTube Music",
+                "Search a song: /yt",
+                Escribir("/yt "),
+            ),
+            (
+                "\u{ea28}",
+                "Games",
+                "Only your games: /games",
+                Escribir("/games "),
             ),
             (
                 "\u{e1bc}",
@@ -1356,6 +1437,7 @@ impl Lanzador {
         let mut v: Filas = todas
             .into_iter()
             .filter(|t| ocultas > 0 || !matches!(t.3, MostrarOcultas))
+            .filter(|t| !matches!(t.3, Escribir("/mail ")) || crate::ui_mails::es("/mail"))
             .map(|(icono, titulo, detalle, a)| (simbolo(icono, titulo, detalle), a))
             .collect();
         // Al lado de la otra captura
@@ -2287,27 +2369,15 @@ pub fn armar(
         ui_ajustes::abrir_en_el_lanzador();
     });
     let yo = l.clone();
-    p.on_escrito(move || {
-        let t = yo.panel.get_consulta();
-        if let (true, Some(m)) = (crate::ui_mails::es(&t), yo.donde.get()) {
-            // Se agranda y pasa a ser la bandeja (CAE-150): ella lo tapa y recien ahi este se va, sin animacion
-            let alto = ALTO - BAJO[yo.panel.get_cabecera() as usize];
-            crate::ui_mails::abrir(m, &t, alto, yo.antes.get());
-            yo.cerrar(false);
-            slint::Timer::single_shot(Duration::from_millis(50), || {
-                monitores::mostrar(TITULO, false)
-            });
-            return;
-        }
-        yo.pintar(true)
-    });
+    p.on_escrito(move || yo.escrito());
     let yo = l.clone();
     p.on_retroceder(move || {
-        // De ">clip " se vuelve a las acciones de una
+        // De "/clip " se vuelve a las ordenes de una
         let t = yo.panel.get_consulta();
-        let orden = t.starts_with('>') && t.len() > 2 && t.find(' ') == Some(t.len() - 1);
+        let suya = !matches!(entender(&t).0, Modo::Apps | Modo::Acciones | Modo::Consola);
+        let orden = suya && t.starts_with('/') && t.find(' ') == Some(t.len() - 1);
         if orden {
-            yo.escribir(">");
+            yo.escribir("/");
         }
         orden
     });
@@ -2374,7 +2444,7 @@ pub fn armar(
         avisar(
             "\u{e8f5}",
             "Hidden from the launcher",
-            "Type > and pick “Show hidden apps” to bring it back",
+            "Type / and pick “Show hidden apps” to bring it back",
             Tipo::Comun,
         );
         yo.pintar(false);
@@ -2415,17 +2485,20 @@ mod tests {
         l.leer_apps();
         ui_agenda::de_prueba();
         let casos = [
-            ">",
-            ">scheme ",
+            "/",
+            "/scheme ",
             "/settings display",
             "/agenda",
             "/agenda llamar al banco mañana 15:00",
+            "/apag",
+            "/wal",
         ];
         for (i, t) in casos.into_iter().enumerate() {
             let (a, b, carpeta) = (l.clone(), l.clone(), carpeta.clone());
             let ms = 4000 * i as u64;
             slint::Timer::single_shot(Duration::from_millis(2500 + ms), move || a.escribir(t));
             slint::Timer::single_shot(Duration::from_millis(6000 + ms), move || {
+                b.pintar(false);
                 let f = b.panel.window().take_snapshot().unwrap();
                 let ruta = format!("{carpeta}/pag-lanzador-{i}.png");
                 let color = image::ColorType::Rgba8;
@@ -2523,7 +2596,7 @@ mod tests {
         l.panel.set_animar(false);
         l.panel.set_abierto(true);
         l.panel.show().unwrap();
-        l.escribir(">");
+        l.escribir("/");
         let uno = |nombre: &str, cuenta: &str| {
             let p = Perfil {
                 carpeta: nombre.into(),

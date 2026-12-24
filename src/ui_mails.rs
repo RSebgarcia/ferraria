@@ -367,6 +367,7 @@ pub fn es(t: &str) -> bool {
 
 /// El lanzador, que media `alto`, pasa a ser la bandeja. `antes`: a quien se le devuelve el teclado.
 pub fn abrir(m: Monitor, escrito: &str, alto: f32, antes: isize) {
+    crate::ui_consola::ocultar();
     if let Some(b) = LA_BANDEJA.with_borrow(|b| b.clone()) {
         b.abrir(m, escrito, alto, antes);
     }

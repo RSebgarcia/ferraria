@@ -11,9 +11,11 @@ pub enum Modo {
     Atajos,
     Emojis,
     Portapapeles,
+    /// Lo que va despues de ">" lo hace la consola (CAE-184)
+    Consola,
 }
 
-/// Las palabras que abren cada modo despues de ">", en ingles y en castellano, sin acentos. Alcanza con las
+/// Las palabras que abren cada modo despues de "/", en ingles y en castellano, sin acentos. Alcanza con las
 /// primeras letras si sigue un espacio; si no, con la palabra hasta el largo indicado.
 const PALABRAS: [(Modo, usize, &[&str]); 6] = [
     (Modo::Fondos, 4, &["wall", "fondo"]),
@@ -33,12 +35,18 @@ pub fn entender(escrito: &str) -> (Modo, String) {
     if let Some(r) = escrito.strip_prefix(':') {
         return (Modo::Emojis, r.trim().into());
     }
-    let Some(resto) = escrito.strip_prefix('>') else {
+    if let Some(r) = escrito.trim_start().strip_prefix('>') {
+        return (Modo::Consola, r.trim().into());
+    }
+    let Some(resto) = escrito.trim_start().strip_prefix('/') else {
         return (Modo::Apps, escrito.trim().into());
     };
-    let resto = resto.trim_start();
     let (orden, texto) = resto.split_once(char::is_whitespace).unwrap_or((resto, ""));
     let clave = normal(orden);
+    // "/pdf", "/games", "/agenda": los contesta la busqueda de siempre
+    if grupo(&clave).is_some() || ["agenda", "mail"].contains(&clave.as_str()) {
+        return (Modo::Apps, escrito.trim().into());
+    }
     for (modo, largo, palabras) in PALABRAS {
         let empieza = palabras.iter().any(|p| clave.starts_with(p));
         if empieza && (resto.len() > orden.len() || clave.len() >= largo) {
@@ -46,6 +54,12 @@ pub fn entender(escrito: &str) -> (Modo, String) {
         }
     }
     (Modo::Acciones, resto.trim().into())
+}
+
+/// Si lo buscado (ya normalizado) es el principio de una palabra del titulo y lo que sigue.
+pub fn nombra(titulo: &str, buscado: &str) -> bool {
+    let t = normal(titulo);
+    t.starts_with(buscado) || t.contains(&format!(" {buscado}"))
 }
 
 /// En minuscula y sin acentos.
@@ -257,6 +271,23 @@ const GRUPOS: [(&[&str], &[&str]); 10] = [
     (&["txt", "texto", "text"], &["txt", "md", "log"]),
 ];
 
+/// Lo que quiere decir esa palabra (ya normalizada), si tiene un nombre.
+fn grupo(w: &str) -> Option<Filtro> {
+    Some(match w {
+        "app" | "apps" | "programa" => Filtro::Apps,
+        "game" | "games" | "juego" | "juegos" | "steam" => Filtro::Juegos,
+        "settings" | "setting" | "config" | "configuracion" | "ajustes" | "windows" => {
+            Filtro::Ajustes
+        }
+        "folder" | "folders" | "dir" | "carpeta" | "carpetas" => Filtro::Carpetas,
+        "yt" | "ytm" | "youtube" | "ytmusic" => Filtro::YouTube,
+        _ => {
+            let (_, e) = GRUPOS.iter().find(|(n, _)| n.contains(&w))?;
+            Filtro::Extensiones(e.iter().map(|e| e.to_string()).collect())
+        }
+    })
+}
+
 /// Separa la palabra con "/" de lo demas: "/pdf ventas" -> (Some(pdf), "ventas"). Va en cualquier lugar.
 pub fn filtro(t: &str) -> (Option<Filtro>, String) {
     let mut filtro = None;
@@ -266,21 +297,7 @@ pub fn filtro(t: &str) -> (Option<Filtro>, String) {
             Some(w)
                 if filtro.is_none() && !w.is_empty() && w.chars().all(char::is_alphanumeric) =>
             {
-                filtro = Some(match w.as_str() {
-                    "app" | "apps" | "programa" => Filtro::Apps,
-                    "game" | "games" | "juego" | "juegos" | "steam" => Filtro::Juegos,
-                    "settings" | "setting" | "config" | "configuracion" | "ajustes" | "windows" => {
-                        Filtro::Ajustes
-                    }
-                    "folder" | "folders" | "dir" | "carpeta" | "carpetas" => Filtro::Carpetas,
-                    "yt" | "ytm" | "youtube" | "ytmusic" => Filtro::YouTube,
-                    _ => Filtro::Extensiones(
-                        (GRUPOS.iter().find(|(n, _)| n.contains(&w.as_str()))).map_or_else(
-                            || vec![w.clone()],
-                            |(_, e)| e.iter().map(|e| e.to_string()).collect(),
-                        ),
-                    ),
-                });
+                filtro = grupo(&w).or(Some(Filtro::Extensiones(vec![w])));
             }
             _ => resto.push(p),
         }
@@ -296,14 +313,34 @@ mod tests {
     fn modos() {
         assert_eq!(entender(" edge "), (Modo::Apps, "edge".into()));
         assert_eq!(entender(":fuego"), (Modo::Emojis, "fuego".into()));
-        assert_eq!(entender(">"), (Modo::Acciones, "".into()));
-        assert_eq!(entender(">wal"), (Modo::Acciones, "wal".into()));
-        assert_eq!(entender(">wallpaper mar"), (Modo::Fondos, "mar".into()));
-        assert_eq!(entender(">clip "), (Modo::Portapapeles, "".into()));
-        assert_eq!(entender(">scheme nord").0, Modo::Esquemas);
-        assert_eq!(entender(">variant ").0, Modo::Variantes);
-        assert_eq!(entender(">shortcuts ").0, Modo::Atajos);
-        assert_eq!(entender(">notepad a.txt").0, Modo::Acciones);
+        assert_eq!(entender("/"), (Modo::Acciones, "".into()));
+        assert_eq!(entender("/wal"), (Modo::Acciones, "wal".into()));
+        assert_eq!(entender("/wallpaper mar"), (Modo::Fondos, "mar".into()));
+        assert_eq!(entender("/clip "), (Modo::Portapapeles, "".into()));
+        assert_eq!(entender("/scheme nord").0, Modo::Esquemas);
+        assert_eq!(entender("/variant ").0, Modo::Variantes);
+        assert_eq!(entender("/shortcuts ").0, Modo::Atajos);
+        // Los filtros de antes y lo que tiene su lugar propio
+        for t in [
+            "/pdf ventas",
+            "/games",
+            "/settings red",
+            "/yt a",
+            "/agenda",
+            "/mail x",
+        ] {
+            assert_eq!(entender(t), (Modo::Apps, t.into()));
+        }
+        let consola = |t: &str| (Modo::Consola, t.to_string());
+        assert_eq!(entender(">"), consola(""));
+        assert_eq!(entender("> wallpaper"), consola("wallpaper"));
+        assert_eq!(entender(">cd /d C:"), consola("cd /d C:"));
+    }
+
+    #[test]
+    fn nombra_por_palabras() {
+        assert!(nombra("Modo oscuro", "osc") && nombra("Modo oscuro", "modo osc"));
+        assert!(!nombra("Reproducir", "rpp") && !nombra("Modo oscuro", "scu"));
     }
 
     #[test]

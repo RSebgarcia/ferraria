@@ -254,7 +254,8 @@ fn va_en_la_barra(hwnd: HWND) -> bool {
         }
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, &mut pid);
-        if pid == GetCurrentProcessId() {
+        // Las nuestras no van, salvo la consola suelta (CAE-184)
+        if pid == GetCurrentProcessId() && hwnd as isize != crate::ui_consola::suelta() {
             return false;
         }
     }
