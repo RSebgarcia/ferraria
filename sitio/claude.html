@@ -46,11 +46,19 @@
 
   <h2>How to connect it</h2>
   <p>First open your agenda once: press Win and type <code>/agenda</code>.</p>
-  <h3>Claude Code</h3>
-  <p>Paste this in PowerShell, then close Claude and open it again:</p>
+  <p>After version 0.2.7, Settings, Agenda has buttons that copy the message and the command below, with the folder already filled in.</p>
+  <h3>The Claude app, Code tab</h3>
+  <p>Claude can connect itself. Paste this message in the Code tab, with your Windows user name in place of <code>YOU</code>. Then close Claude completely and open it again:</p>
+  <pre tabindex="0"><code>Connect yourself to my Ferraria agenda, for all my projects.
+Add this local MCP server to "mcpServers" in the .claude.json
+file of my user folder, and leave the rest as it is.
+Name: ferraria-agenda. Type: stdio. No arguments. Program:
+C:\Users\YOU\AppData\Local\Programs\Ferraria\ferraria-agenda.exe</code></pre>
+  <h3>Claude Code in the terminal</h3>
+  <p>The Claude app does not include the <code>claude</code> command. If you installed Claude Code for the terminal, paste this in PowerShell, then close Claude and open it again:</p>
   <pre tabindex="0"><code>claude mcp add --scope user ferraria-agenda -- "$env:LOCALAPPDATA\Programs\Ferraria\ferraria-agenda.exe"</code></pre>
-  <h3>The Claude app for Windows</h3>
-  <p>In its settings, open Developer and choose Edit Config. Add this, with your Windows user name in place of <code>YOU</code>, and open Claude again:</p>
+  <h3>The Claude app, in every chat</h3>
+  <p>In the settings of the app, open Developer and choose Edit Config. Add this, with your Windows user name in place of <code>YOU</code>, and open Claude again:</p>
   <pre tabindex="0"><code>{
   "mcpServers": {
     "ferraria-agenda": {
@@ -61,7 +69,7 @@
   <p>It is a standard MCP server, so other programs that support MCP should be able to use it too. Its own answers are in Spanish for now. Claude still talks to you in your language.</p>
 
   <h2>How to disconnect it</h2>
-  <p>In Claude Code, run <code>claude mcp remove --scope user ferraria-agenda</code>. In the Claude app, delete those lines. Your agenda stays as it is.</p>
+  <p>In the Code tab, ask Claude to remove the ferraria-agenda server from your <code>.claude.json</code>. In the terminal, run <code>claude mcp remove --scope user ferraria-agenda</code>. If you edited the settings of the app, delete those lines. Your agenda stays as it is.</p>
 </main>
 
 <footer class="pie"><span>Free software under the GPL-3.0 license.</span><nav><a href="./">Home</a><a href="what-it-touches.html">What it touches</a><a href="claude.html">Agenda and Claude</a><a href="changelog.html">Changelog</a><a href="privacy.html">Privacy</a></nav></footer>

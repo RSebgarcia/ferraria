@@ -21,9 +21,9 @@ use crate::videos::Musica;
 use crate::widgets::{self, Forma, Widget, DEL_TABLERO, UTILES};
 use crate::{
     actualizar, avisos, calendario, campanita, clima, estado, extras, fondos, inactividad, inicio,
-    lanzador, tema, ui_agenda, ui_agenda_completa, ui_bandeja, ui_inactividad, ui_inicio, ui_mails,
-    ui_notas, ui_osd, ui_pendientes, ui_reloj, ui_sesion, ui_tablero, ui_utilidades, ventanas,
-    Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
+    lanzador, portapapeles, tema, ui_agenda, ui_agenda_completa, ui_bandeja, ui_inactividad,
+    ui_inicio, ui_mails, ui_notas, ui_osd, ui_pendientes, ui_reloj, ui_sesion, ui_tablero,
+    ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -113,6 +113,8 @@ struct Ventana {
     /// En el mapa de Positions (CAE-142): lo elegido (None = la barra) y lo que paso recien
     elegido: Cell<Option<Panel>>,
     paso: RefCell<String>,
+    /// Si se acaba de copiar lo que conecta a Claude, y si se pudo (CAE-180)
+    copiado: Cell<Option<(PorDonde, bool)>>,
     /// Lo que esta abierto en Mail (CAE-155)
     mail: RefCell<mails::Abierto>,
     /// Donde estaba el mouse dentro de la ventana al empezar a moverla
@@ -575,6 +577,7 @@ fn regla(
 
 impl Ventana {
     fn abrir(self: &Rc<Self>, pagina: Option<usize>) {
+        self.copiado.set(None);
         if let Some(p) = pagina {
             self.pagina.set(p.min(ACERCA));
             self.panel.set_busca("".into());
@@ -749,7 +752,7 @@ impl Ventana {
                 seccion("How it opens", vec![sale(Some(Panel::Lanzador))]),
             ],
             MAILS => self.mails(),
-            AGENDA => agenda(),
+            AGENDA => agenda(self.copiado.get()),
             AVISOS => self.avisos(),
             ATAJOS => self.atajos(),
             EXTRAS => vec![seccion("Programs", de_extras(&extras::estan()))],
@@ -1905,6 +1908,18 @@ impl Ventana {
             q if q.starts_with("calendario_soltar:") => {
                 calendario::soltar(q.split_once(':').map_or("", |p| p.1));
             }
+            "claude_app" | "claude_terminal" => {
+                let por = if que == "claude_app" {
+                    PorDonde::App
+                } else {
+                    PorDonde::Terminal
+                };
+                let bien =
+                    conector().is_some_and(|c| portapapeles::copiar(&para_conectar(por, &c)));
+                self.copiado.set(Some((por, bien)));
+                self.pintar(false);
+            }
+            "claude_guia" => sistema::abrir(GUIA_DE_CLAUDE),
             "agenda_carpeta" => {
                 if let Some(c) = agenda::carpeta_personal() {
                     sistema::abrir(&c.to_string_lossy());
@@ -2199,8 +2214,86 @@ fn de_google() -> SeccionAjuste {
     seccion("Google Calendar", filas)
 }
 
+const GUIA_DE_CLAUDE: &str = "https://rsebgarcia.github.io/ferraria/claude.html";
+
+/// Las dos formas de conectar Claude Code con la agenda (CAE-180). La app no trae el comando `claude`: ahi se le
+/// pide a Claude mismo que se conecte.
+#[derive(Clone, Copy, PartialEq)]
+enum PorDonde {
+    App,
+    Terminal,
+}
+
+/// El conector, si esta al lado de Ferraria.
+fn conector() -> Option<std::path::PathBuf> {
+    let c = std::env::current_exe()
+        .ok()?
+        .with_file_name("ferraria-agenda.exe");
+    c.is_file().then_some(c)
+}
+
+fn para_conectar(por: PorDonde, conector: &std::path::Path) -> String {
+    let ruta = conector.to_string_lossy();
+    match por {
+        PorDonde::App => frase(
+            "Connect yourself to my Ferraria agenda, for all my projects. Add this local MCP server to \"mcpServers\" in the .claude.json file of my user folder, and leave the rest of the file as it is. Name: ferraria-agenda. Type: stdio. Program: {} (no arguments). If it is already there, just tell me. When you finish, remind me to close Claude completely and open it again.",
+            &[&ruta],
+        ),
+        // Entre comillas simples PowerShell no interpreta nada: una carpeta puede tener espacios o un $
+        PorDonde::Terminal => format!(
+            "claude mcp add --scope user ferraria-agenda -- '{}'",
+            ruta.replace('\'', "''")
+        ),
+    }
+}
+
+/// Conectar Claude a la agenda (CAE-180). Es optativo y lo hace la persona.
+fn de_claude(copiado: Option<(PorDonde, bool)>) -> SeccionAjuste {
+    let copiar = |por, clave, icono, titulo, antes, hecho, texto| {
+        let (detalle, b) = match copiado {
+            Some((p, true)) if p == por => (hecho, ("\u{e5ca}", "Copied")),
+            Some((p, false)) if p == por => (
+                "Could not copy it. It is also in the guide",
+                ("\u{e14d}", texto),
+            ),
+            _ => (antes, ("\u{e14d}", texto)),
+        };
+        boton(clave, icono, titulo, detalle, b)
+    };
+    seccion(
+        "Claude",
+        vec![
+            copiar(
+                PorDonde::App,
+                "claude_app",
+                "\u{e157}",
+                "Connect the Claude app",
+                "Copy a message and paste it to Claude in the Code tab",
+                "Copied. Paste it to Claude in the Code tab, and it connects itself",
+                "Copy message",
+            ),
+            copiar(
+                PorDonde::Terminal,
+                "claude_terminal",
+                "\u{eb8e}",
+                "Connect Claude Code in the terminal",
+                "Only if you installed it: copy the command and paste it in PowerShell",
+                "Copied. Paste it in PowerShell, then close Claude and open it again",
+                "Copy command",
+            ),
+            boton(
+                "claude_guia",
+                "\u{e873}",
+                "What Claude can do and see",
+                "It reads and changes this agenda when you ask. What it reads goes to Anthropic",
+                ("\u{e89e}", "Open guide"),
+            ),
+        ],
+    )
+}
+
 /// La pagina de la agenda (CAE-162).
-fn agenda() -> Vec<SeccionAjuste> {
+fn agenda(copiado: Option<(PorDonde, bool)>) -> Vec<SeccionAjuste> {
     if !ui_agenda::hay_archivo() {
         return vec![seccion(
             "",
@@ -2349,6 +2442,9 @@ fn agenda() -> Vec<SeccionAjuste> {
                 sale(Some(Panel::Agenda)),
             ],
         ));
+    }
+    if conector().is_some() || cfg!(test) {
+        v.push(de_claude(copiado));
     }
     v
 }
@@ -2674,6 +2770,7 @@ pub fn armar(
         apps: RefCell::default(),
         elegido: Cell::new(Some(Panel::Tablero)),
         paso: RefCell::default(),
+        copiado: Cell::default(),
         mail: RefCell::default(),
         agarre: Cell::default(),
         cierre: slint::Timer::default(),
@@ -2685,6 +2782,7 @@ pub fn armar(
     p.on_elegir_pagina(move |i| {
         yo.panel.set_busca("".into());
         yo.pagina.set(i as usize);
+        yo.copiado.set(None);
         yo.pintar(true);
     });
     let yo = v.clone();
@@ -2825,6 +2923,18 @@ mod tests {
             slint::quit_event_loop().unwrap();
         });
         slint::run_event_loop_until_quit().unwrap();
+    }
+
+    #[test]
+    fn lo_que_conecta_a_claude_lleva_la_carpeta() {
+        let c = |por, r: &str| para_conectar(por, std::path::Path::new(r));
+        let r = r"C:\O'Hara y yo\$x.exe";
+        let antes = "claude mcp add --scope user ferraria-agenda -- ";
+        assert_eq!(
+            c(PorDonde::Terminal, r),
+            format!(r"{antes}'C:\O''Hara y yo\$x.exe'")
+        );
+        assert!(c(PorDonde::App, r).contains(r));
     }
 
     fn v(t: &str) -> Vec<String> {

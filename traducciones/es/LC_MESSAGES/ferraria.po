@@ -676,6 +676,9 @@ msgstr "Comunidad"
 msgid "Connect"
 msgstr "Conectar"
 
+msgid "Connect Claude Code in the terminal"
+msgstr "Conectar Claude Code en la terminal"
+
 msgid "Connect Gmail"
 msgstr "Conectar Gmail"
 
@@ -684,6 +687,12 @@ msgstr "Conectar Google Calendar"
 
 msgid "Connect Jira"
 msgstr "Conectar Jira"
+
+msgid "Connect the Claude app"
+msgstr "Conectar la app de Claude"
+
+msgid "Connect yourself to my Ferraria agenda, for all my projects. Add this local MCP server to \"mcpServers\" in the .claude.json file of my user folder, and leave the rest of the file as it is. Name: ferraria-agenda. Type: stdio. Program: {} (no arguments). If it is already there, just tell me. When you finish, remind me to close Claude completely and open it again."
+msgstr "Conectate a mi agenda de Ferraria, para todos mis proyectos. Agregá este servidor MCP local en \"mcpServers\", en el archivo .claude.json de mi carpeta de usuario, y dejá el resto del archivo como está. Nombre: ferraria-agenda. Tipo: stdio. Programa: {} (sin argumentos). Si ya está, sólo avisame. Cuando termines, recordame cerrar Claude por completo y abrirlo de nuevo."
 
 msgid "Connected. Stories update by themselves every half hour while Ferraria is open. Nothing changes in Jira."
 msgstr "Conectada. Las historias se actualizan solas cada media hora mientras Ferraria está abierta. En Jira no se cambia nada."
@@ -697,8 +706,23 @@ msgstr "Contenido"
 msgid "Copied"
 msgstr "Copiado"
 
+msgid "Copied. Paste it in PowerShell, then close Claude and open it again"
+msgstr "Copiado. Pegalo en PowerShell, y después cerrá Claude y abrilo de nuevo"
+
+msgid "Copied. Paste it to Claude in the Code tab, and it connects itself"
+msgstr "Copiado. Pegáselo a Claude en la pestaña Code y se conecta solo"
+
 msgid "Copy a color from the screen (Win+Alt+C)"
 msgstr "Copiar un color de la pantalla (Win+Alt+C)"
+
+msgid "Copy a message and paste it to Claude in the Code tab"
+msgstr "Copiá un mensaje y pegáselo a Claude en la pestaña Code"
+
+msgid "Copy command"
+msgstr "Copiar comando"
+
+msgid "Copy message"
+msgstr "Copiar mensaje"
 
 msgid "Copy text"
 msgstr "Copiar texto"
@@ -711,6 +735,9 @@ msgstr "Copiar {}"
 
 msgid "Could not copy it"
 msgstr "No se pudo copiar"
+
+msgid "Could not copy it. It is also in the guide"
+msgstr "No se pudo copiar. También está en la guía"
 
 msgid "Could not reach GitHub. Try again later"
 msgstr "No se pudo llegar a GitHub. Probá más tarde"
@@ -1492,6 +1519,9 @@ msgstr "Tiene que estar prendida, con el código a la vista"
 msgid "It is already archived"
 msgstr "Ya está archivado"
 
+msgid "It reads and changes this agenda when you ask. What it reads goes to Anthropic"
+msgstr "Lee y cambia esta agenda cuando se lo pedís. Lo que lee va a Anthropic"
+
 msgid "It starts the next time Ferraria opens, or restart now from Settings, About"
 msgstr "Arranca la próxima vez que se abra Ferraria, o reiniciá ahora desde Ajustes, Acerca de"
 
@@ -2125,6 +2155,9 @@ msgstr "Una línea, 64 px menos"
 msgid "One moment…"
 msgstr "Un momento…"
 
+msgid "Only if you installed it: copy the command and paste it in PowerShell"
+msgstr "Sólo si lo instalaste: copiá el comando y pegalo en PowerShell"
+
 msgid "Only that kind: also /games /yt /img /doc /ppt /pbi /video /music /folder or any extension"
 msgstr "Sólo ese tipo: también /games /yt /img /doc /ppt /pbi /video /music /folder o cualquier extensión"
 
@@ -2163,6 +2196,9 @@ msgstr "Abrir carpeta"
 
 msgid "Open GlazeWM with Ferraria"
 msgstr "Abrir GlazeWM con Ferraria"
+
+msgid "Open guide"
+msgstr "Abrir la guía"
 
 msgid "Open in Google Calendar"
 msgstr "Abrir en Google Calendar"
@@ -3492,6 +3528,9 @@ msgstr "Bienvenida"
 
 msgid "Welcome to Ferraria"
 msgstr "Esta es Ferraria"
+
+msgid "What Claude can do and see"
+msgstr "Qué puede hacer y ver Claude"
 
 msgid "What follows goes to the other end"
 msgstr "Lo que sigue va a la otra punta"
