@@ -89,7 +89,29 @@ pub struct Guardados {
     /// "en" o "es" (CAE-161)
     idioma: Option<String>,
     agenda: Option<DeAgenda>,
+    busqueda: Option<Busqueda>,
     si: BTreeMap<String, bool>,
+}
+
+/// Que archivos encuentra el lanzador (CAE-185). De fabrica, los de todos los discos.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Busqueda {
+    pub prendida: bool,
+    /// "E:\\"
+    pub sin_discos: Vec<String>,
+    /// Enteras, con todo lo de adentro
+    pub sin_carpetas: Vec<String>,
+}
+
+impl Default for Busqueda {
+    fn default() -> Self {
+        Busqueda {
+            prendida: true,
+            sin_discos: Vec::new(),
+            sin_carpetas: Vec::new(),
+        }
+    }
 }
 
 /// Para el clima. Sin lugar = la ciudad aproximada, por la conexion a internet.
@@ -180,6 +202,7 @@ pub struct Otros {
     /// Lo de los mails (CAE-155)
     pub mails: buzon::Opciones,
     pub agenda: DeAgenda,
+    pub busqueda: Busqueda,
 }
 
 static OTROS: LazyLock<Mutex<Otros>> = LazyLock::new(Mutex::default);
@@ -218,6 +241,7 @@ pub fn arrancar(c: &mut Config) {
     let mut lugares = guardados.lugares.unwrap_or_default();
     let encabezados = guardados.encabezados.clone().unwrap_or_default();
     let mails = guardados.mails.clone().unwrap_or_default();
+    let busqueda = guardados.busqueda.clone().unwrap_or_default();
     let agenda = (guardados.agenda.clone()).unwrap_or_else(|| DeAgenda::nueva(false));
     mezclar(c, guardados);
     // El borde de la barra tambien se puede cambiar en el archivo
@@ -228,7 +252,7 @@ pub fn arrancar(c: &mut Config) {
     cargar(c);
     con(|o| {
         (o.lugares, o.encabezados, o.mails) = (lugares, encabezados, mails);
-        o.agenda = agenda;
+        (o.agenda, o.busqueda) = (agenda, busqueda);
     });
 }
 
@@ -289,6 +313,7 @@ pub fn cargar(c: &Config) {
             encabezados: Encabezados::default(),
             mails: buzon::Opciones::default(),
             agenda: DeAgenda::default(),
+            busqueda: Busqueda::default(),
         }
     });
 }
@@ -415,6 +440,18 @@ pub fn cambiar_encabezados(f: impl FnOnce(&mut Encabezados)) {
 
 pub fn mails() -> buzon::Opciones {
     con(|o| o.mails.clone())
+}
+
+pub fn busqueda() -> Busqueda {
+    con(|o| o.busqueda.clone())
+}
+
+pub fn cambiar_busqueda(f: impl FnOnce(&mut Busqueda)) {
+    let v = con(|o| {
+        f(&mut o.busqueda);
+        o.busqueda.clone()
+    });
+    estado::cambiar(|e| e.ajustes.busqueda = Some(v));
 }
 
 /// Mira algo de lo de los mails sin copiarlo todo.

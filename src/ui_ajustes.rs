@@ -20,10 +20,11 @@ use crate::ui_notas::Pareja;
 use crate::videos::Musica;
 use crate::widgets::{self, Forma, Widget, DEL_TABLERO, UTILES};
 use crate::{
-    actualizar, avisos, calendario, campanita, clima, estado, extras, fondos, inactividad, inicio,
-    lanzador, portapapeles, tema, ui_agenda, ui_agenda_completa, ui_bandeja, ui_inactividad,
-    ui_inicio, ui_mails, ui_notas, ui_osd, ui_pendientes, ui_reloj, ui_sesion, ui_tablero,
-    ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes, SeccionAjuste,
+    actualizar, archivos, avisos, calendario, campanita, clima, estado, extras, fondos,
+    inactividad, inicio, lanzador, portapapeles, tema, ui_agenda, ui_agenda_completa, ui_bandeja,
+    ui_inactividad, ui_inicio, ui_mails, ui_notas, ui_osd, ui_pendientes, ui_reloj, ui_sesion,
+    ui_tablero, ui_utilidades, ventanas, Barra, FilaAjuste, OpcionAjuste, PanelAjustes,
+    SeccionAjuste,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -154,6 +155,15 @@ pub fn alternar() {
     } else {
         abrir(None);
     }
+}
+
+/// Un disco empezo o termino de recorrerse (CAE-185). Desde otro hilo.
+pub fn cambio_la_busqueda() {
+    con_la_ventana(|w| {
+        if w.panel.get_abierto() && w.pagina.get() == LANZADOR {
+            w.pintar(false);
+        }
+    });
 }
 
 /// None = en la pagina en que quedo.
@@ -748,6 +758,7 @@ impl Ventana {
             UTILIDADES => self.utilidades(),
             LANZADOR => vec![
                 seccion("", self.del_lanzador()),
+                seccion("Files it finds", de_la_busqueda()),
                 seccion("Header", vec![del_alto_del_lanzador()]),
                 seccion("How it opens", vec![sale(Some(Panel::Lanzador))]),
             ],
@@ -1683,6 +1694,42 @@ impl Ventana {
         ajustes::poner_orden(v);
     }
 
+    fn cambiar_busqueda(&self, f: impl FnOnce(&mut ajustes::Busqueda)) {
+        ajustes::cambiar_busqueda(f);
+        archivos::elegir(&ajustes::busqueda());
+    }
+
+    /// Saca de la busqueda la carpeta que se elija (CAE-185).
+    fn sacar_carpeta(self: &Rc<Self>) {
+        let encima = monitores::ventana(TITULO);
+        std::thread::spawn(move || {
+            let Some(c) = cual_carpeta(encima) else {
+                return;
+            };
+            con_la_ventana(move |w| {
+                let raiz = c.get(..3).unwrap_or_default().to_string();
+                if !archivos::discos()
+                    .iter()
+                    .any(|d| d.raiz.eq_ignore_ascii_case(&raiz))
+                {
+                    let que = "The launcher only looks in the drives of this PC";
+                    return avisar("\u{e2c7}", "It was already out", que, Tipo::Comun);
+                }
+                w.cambiar_busqueda(|b| {
+                    // Un disco entero es su llave
+                    if c.len() <= 3 {
+                        if !b.sin_discos.contains(&raiz) {
+                            b.sin_discos.push(raiz);
+                        }
+                    } else if !b.sin_carpetas.iter().any(|x| x.eq_ignore_ascii_case(&c)) {
+                        b.sin_carpetas.push(c);
+                    }
+                });
+                w.pintar(false);
+            });
+        });
+    }
+
     fn alternar(self: &Rc<Self>, clave: &str, v: bool) {
         if self.alternar_mail(clave, v) {
             return;
@@ -1710,6 +1757,16 @@ impl Ventana {
                 });
                 ui_inicio::repasar();
                 ui_pendientes::cambio_de_juntas();
+            }
+            "buscar_archivos" => self.cambiar_busqueda(|b| b.prendida = v),
+            c if c.starts_with("buscar_disco:") => {
+                let d = c.split_once(':').map_or("", |p| p.1).to_string();
+                self.cambiar_busqueda(|b| {
+                    b.sin_discos.retain(|x| *x != d);
+                    if !v {
+                        b.sin_discos.push(d);
+                    }
+                });
             }
             "cab_linea" | "cab_cielo" | "cab_titulos" => {
                 ajustes::cambiar_encabezados(|e| match clave {
@@ -1920,6 +1977,7 @@ impl Ventana {
                 self.copiado.set(Some((por, bien)));
                 self.pintar(false);
             }
+            "carpeta_afuera" => self.sacar_carpeta(),
             "claude_guia" => sistema::abrir(GUIA_DE_CLAUDE),
             "agenda_carpeta" => {
                 if let Some(c) = agenda::carpeta_personal() {
@@ -1965,6 +2023,9 @@ impl Ventana {
                     extras::instalar(nombre);
                 } else if let Some(clave) = que.strip_prefix("mostrar_icono:") {
                     ui_bandeja::ocultar(clave, false);
+                    self.pintar(false);
+                } else if let Some(c) = que.strip_prefix("carpeta_vuelve:") {
+                    self.cambiar_busqueda(|b| b.sin_carpetas.retain(|x| x != c));
                     self.pintar(false);
                 } else if let Some(id) = que.strip_prefix("mostrar_app:") {
                     estado::cambiar(|e| e.lanzador.ocultas.retain(|o| o != id));
@@ -2632,6 +2693,103 @@ fn del_tablero(orden: &[String], resalta: &str) -> Vec<FilaAjuste> {
     let (puestas, faltan) = (puestas.map(una).collect(), faltan.map(una).collect());
     v.extend(en_filas(puestas, faltan, |i| widgets::donde(&orden, i)));
     v
+}
+
+/// Que discos y carpetas mira el lanzador (CAE-185).
+fn de_la_busqueda() -> Vec<FilaAjuste> {
+    let b = ajustes::busqueda();
+    let mut v = vec![FilaAjuste {
+        prendido: b.prendida,
+        ..fila(
+            0,
+            "buscar_archivos",
+            "\u{e8b6}",
+            "Find files and folders",
+            "By their name, as you type. The list never leaves this PC",
+        )
+    }];
+    if !b.prendida {
+        return v;
+    }
+    v.extend(archivos::discos().into_iter().map(|d| {
+        let detalle = match () {
+            _ if !d.entra => tr("Left out").into(),
+            _ if d.andando && d.cuantos == 0 => {
+                tr("Reading it for the first time. A big one takes a while").into()
+            }
+            _ if d.andando => tr("Updating the list").into(),
+            _ if d.cuantos == 0 => tr("Starts in a moment").into(),
+            _ => frase("{} files and folders", &[&en_miles(d.cuantos)]),
+        };
+        let nombre = frase("Drive {}", &[&d.raiz.trim_end_matches('\\')]);
+        let clave = format!("buscar_disco:{}", d.raiz);
+        FilaAjuste {
+            prendido: d.entra,
+            ..fila(0, &clave, "\u{e1db}", &nombre, &detalle)
+        }
+    }));
+    v.extend(b.sin_carpetas.iter().map(|c| {
+        let nombre = c.rsplit('\\').next().unwrap_or(c);
+        boton(
+            &format!("carpeta_vuelve:{c}"),
+            "\u{e2c7}",
+            nombre,
+            &frase("Left out · {}", &[c]),
+            ("\u{e145}", "Include"),
+        )
+    }));
+    v.push(boton(
+        "carpeta_afuera",
+        "\u{e8f5}",
+        "Leave a folder out",
+        "Nothing inside it shows up in the launcher",
+        ("\u{e2c7}", "Choose"),
+    ));
+    v
+}
+
+/// 1234567 -> "1.234.567" o "1,234,567", segun el idioma.
+fn en_miles(n: usize) -> String {
+    let t = n.to_string();
+    let punto = if crate::idioma::actual() == "es" {
+        '.'
+    } else {
+        ','
+    };
+    let mut s = String::new();
+    for (i, c) in t.chars().enumerate() {
+        if i > 0 && (t.len() - i).is_multiple_of(3) {
+            s.push(punto);
+        }
+        s.push(c);
+    }
+    s
+}
+
+/// La ventana de Windows para elegir una carpeta. Frena el hilo: va en uno aparte.
+fn cual_carpeta(encima: isize) -> Option<String> {
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::{
+        FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+    };
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let d: IFileOpenDialog =
+            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let como = d.GetOptions().ok()?;
+        d.SetOptions(como | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)
+            .ok()?;
+        let _ = d.SetTitle(&windows_core::HSTRING::from(tr("Leave a folder out")));
+        d.Show(Some(windows::Win32::Foundation::HWND(encima as *mut _)))
+            .ok()?;
+        let r = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let t = r.to_string().ok();
+        CoTaskMemFree(Some(r.0 as *const _));
+        t
+    }
 }
 
 fn del_alto_del_lanzador() -> FilaAjuste {

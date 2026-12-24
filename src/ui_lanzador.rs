@@ -1125,6 +1125,15 @@ impl Lanzador {
         if letras < if con_filtro { 1 } else { 2 } {
             return Default::default();
         }
+        if !ajustes::busqueda().prendida {
+            let f = simbolo(
+                "\u{e8b6}",
+                "File search is off",
+                "Turn it on in Settings, Launcher",
+            );
+            let aviso = con_filtro.then_some((f, Accion::Ajustes));
+            return (Filas::new(), Filas::new(), aviso.into_iter().collect());
+        }
         let (buscado, hallados) = &*self.archivos.borrow();
         if buscado != t {
             self.pedir_archivos(t);

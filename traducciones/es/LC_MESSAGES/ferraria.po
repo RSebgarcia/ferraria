@@ -427,6 +427,9 @@ msgstr "Ocupado"
 msgid "By hand"
 msgstr "A mano"
 
+msgid "By their name, as you type. The list never leaves this PC"
+msgstr "Por su nombre, mientras escribís. La lista no sale de esta PC"
+
 msgid "caelestia-dots: the original design, colors and motion (GPL-3.0)"
 msgstr "caelestia-dots: el diseño, los colores y el movimiento originales (GPL-3.0)"
 
@@ -943,6 +946,9 @@ msgstr "Arrastrá las tarjetas para cambiarles el orden."
 msgid "Drag the widgets to change their order. The music goes at either end."
 msgstr "Arrastrá los widgets para cambiarles el orden. La música va en una de las puntas."
 
+msgid "Drive {}"
+msgstr "Disco {}"
+
 msgid "drizzle"
 msgstr "llovizna"
 
@@ -1105,8 +1111,14 @@ msgstr "Ferraria {} está lista"
 msgid "Fidelity"
 msgstr "Fidelidad"
 
+msgid "File search is off"
+msgstr "La búsqueda de archivos está apagada"
+
 msgid "Files"
 msgstr "Archivos"
+
+msgid "Files it finds"
+msgstr "Archivos que encuentra"
 
 msgid "Fills up as the day goes by"
 msgstr "Se llena a medida que pasa el día"
@@ -1116,6 +1128,9 @@ msgstr "Buscar un emoji"
 
 msgid "Find and paste an emoji (Win+Alt+.)"
 msgstr "Buscar y pegar un emoji (Win+Alt+.)"
+
+msgid "Find files and folders"
+msgstr "Encontrar archivos y carpetas"
 
 msgid "Finish in Jira what I tick off here"
 msgstr "Terminar en Jira lo que tildo acá"
@@ -1495,6 +1510,9 @@ msgstr "En tus Documentos, con una copia del día anterior"
 msgid "in {}"
 msgstr "en {}"
 
+msgid "Include"
+msgstr "Incluir"
+
 msgid "Indexing {}"
 msgstr "Indexando {}"
 
@@ -1566,6 +1584,9 @@ msgstr "Queda en tus Documentos. Ferraria se reinicia, tarda dos segundos"
 
 msgid "It uses Ferraria's timer"
 msgstr "Usa el temporizador de Ferraria"
+
+msgid "It was already out"
+msgstr "Ya estaba afuera"
 
 msgid "Its files show up here when it finishes"
 msgstr "Sus archivos aparecen acá cuando termine"
@@ -1648,11 +1669,20 @@ msgstr "Lanzador"
 msgid "Launcher settings"
 msgstr "Ajustes del lanzador"
 
+msgid "Leave a folder out"
+msgstr "Dejar una carpeta afuera"
+
 msgid "Leave it"
 msgstr "Dejar así"
 
 msgid "Left"
 msgstr "Izquierda"
+
+msgid "Left out"
+msgstr "Queda afuera"
+
+msgid "Left out · {}"
+msgstr "Queda afuera · {}"
 
 msgid "Left undone: {}"
 msgstr "«{}» quedó sin hacer"
@@ -2077,6 +2107,9 @@ msgstr "No hay nada"
 msgid "Nothing here."
 msgstr "Nada anotado."
 
+msgid "Nothing inside it shows up in the launcher"
+msgstr "Nada de lo que tiene adentro aparece en el lanzador"
+
 msgid "Nothing left to do"
 msgstr "No queda nada pendiente"
 
@@ -2497,6 +2530,9 @@ msgstr "Leé, contestá y ordená sin abrir el navegador. Entrás en la página 
 msgid "Reading"
 msgstr "Lectura"
 
+msgid "Reading it for the first time. A big one takes a while"
+msgstr "Recorriéndolo por primera vez. Uno grande tarda un rato"
+
 msgid "Reading the clipboard…"
 msgstr "Leyendo el portapapeles…"
 
@@ -2905,6 +2941,9 @@ msgstr "Empezar foco"
 msgid "Start from"
 msgstr "Empezar con"
 
+msgid "Starts in a moment"
+msgstr "Empieza en un momento"
+
 msgid "Status"
 msgstr "Estado"
 
@@ -3132,6 +3171,9 @@ msgstr "No se pudo borrar el token."
 
 msgid "the last 30 days. Click the circle to reopen one."
 msgstr "los últimos 30 días. Tocá el círculo para volver a abrir una."
+
+msgid "The launcher only looks in the drives of this PC"
+msgstr "El lanzador sólo busca en los discos de esta PC"
 
 msgid "The launcher, the dashboard and everything that slides out"
 msgstr "El lanzador, el tablero y todo lo que sale de los bordes"
@@ -3376,6 +3418,9 @@ msgstr "Mar"
 msgid "Tuesday"
 msgstr "martes"
 
+msgid "Turn it on in Settings, Launcher"
+msgstr "Prendela en Ajustes, Lanzador"
+
 msgid "Turn on in Settings"
 msgstr "Prenderlo en Configuración"
 
@@ -3474,6 +3519,9 @@ msgstr "Actualizar ahora"
 
 msgid "Updates"
 msgstr "Actualizaciones"
+
+msgid "Updating the list"
+msgstr "Actualizando la lista"
 
 msgid "Upload"
 msgstr "Subida"
@@ -3948,6 +3996,9 @@ msgstr "No se pudo abrir {}"
 
 msgid "{} d ago"
 msgstr "hace {} d"
+
+msgid "{} files and folders"
+msgstr "{} archivos y carpetas"
 
 msgid "{} for today"
 msgstr "{} para hoy"

@@ -786,7 +786,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
     }
     let carteles_agenda = ui_agenda_avisos::armar(&mons, &cfg.medidas)?;
     // Los archivos de los discos, para el lanzador (CAE-81)
-    archivos::arrancar();
+    archivos::arrancar(&ajustes::busqueda());
     let (de_atajos, con_glaze) = (glaze.clone(), cfg.glazewm.abrir);
     atajos::arrancar(move |jugando| {
         if con_glaze {
