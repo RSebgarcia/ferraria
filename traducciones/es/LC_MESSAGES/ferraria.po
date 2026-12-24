@@ -22,6 +22,9 @@ msgstr "+{} más"
 msgid ", the bar goes there now"
 msgstr ", ahora la barra va ahí"
 
+msgid "/ in the launcher"
+msgstr "/ en el lanzador"
+
 msgid "/agenda in the launcher"
 msgstr "/agenda en el lanzador"
 
@@ -93,6 +96,9 @@ msgstr "Un fondo en blanco y negro da una paleta sin color"
 
 msgid "A card with Finish it and In an hour"
 msgstr "Un cartel con Hecho y En una hora"
+
+msgid "A console: type a command and see what it answers"
+msgstr "Una consola: escribí un comando y mirá qué contesta"
 
 msgid "A full palette from your wallpaper, dark or light."
 msgstr "Una paleta completa sacada de tu fondo, oscura o clara."
@@ -231,6 +237,9 @@ msgstr "Lo está usando otro programa"
 
 msgid "Another program is using the clipboard"
 msgstr "Otro programa está usando el portapapeles"
+
+msgid "Answer it, or Ctrl + C to stop it"
+msgstr "Contestale, o Ctrl + C para cortarlo"
 
 msgid "ANSWERED"
 msgstr "CONTESTÓ"
@@ -670,6 +679,9 @@ msgstr "vuelve"
 msgid "comes back that day"
 msgstr "vuelve ese día"
 
+msgid "Commands"
+msgstr "Comandos"
+
 msgid "Community"
 msgstr "Comunidad"
 
@@ -700,6 +712,9 @@ msgstr "Conectada. Las historias se actualizan solas cada media hora mientras Fe
 msgid "Connected. The notes are in the dashboard"
 msgstr "Conectada. Las notas están en el tablero"
 
+msgid "Console"
+msgstr "Consola"
+
 msgid "Content"
 msgstr "Contenido"
 
@@ -729,6 +744,9 @@ msgstr "Copiar texto"
 
 msgid "Copy the text in a part of the screen"
 msgstr "Copiar el texto de una parte de la pantalla"
+
+msgid "Copy what it says"
+msgstr "Copiar lo que dice"
 
 msgid "Copy {}"
 msgstr "Copiar {}"
@@ -976,6 +994,9 @@ msgstr "Cierre del día"
 msgid "Enlarge"
 msgstr "Agrandar"
 
+msgid "Enter runs it here, Ctrl + Enter in a window"
+msgstr "Enter lo hace acá, Ctrl + Enter en una ventana"
+
 msgid "Enter to copy the result"
 msgstr "Enter para copiar el resultado"
 
@@ -1005,6 +1026,9 @@ msgstr "Aunque suene música"
 
 msgid "every 2 weeks"
 msgstr "cada 2 semanas"
+
+msgid "Every command: wallpapers, colors, clipboard, power and more"
+msgstr "Todos los comandos: fondos, colores, portapapeles, apagado y más"
 
 msgid "every day"
 msgstr "todos los días"
@@ -2170,6 +2194,9 @@ msgstr "Sólo las asignadas a mí"
 msgid "Only the video window. Bring the mouse to its top edge to move or close it"
 msgstr "Sólo la página. Acercá el mouse al borde de arriba para moverla o cerrarla"
 
+msgid "Only your games: /games"
+msgstr "Sólo tus juegos: /games"
+
 msgid "Only your pinned apps"
 msgstr "Sólo tus apps fijadas"
 
@@ -2211,6 +2238,9 @@ msgstr "Abrirlo"
 
 msgid "Open it or add to it by typing /agenda in the launcher."
 msgstr "Se abre y se anota escribiendo /agenda en el lanzador."
+
+msgid "Open it or add to it: /agenda"
+msgstr "Abrila o anotá algo: /agenda"
 
 msgid "Open its folder"
 msgstr "Abrir su carpeta"
@@ -2446,6 +2476,9 @@ msgstr "Fondo al azar"
 msgid "Read"
 msgstr "Leído"
 
+msgid "Read and write from your accounts: /mail"
+msgstr "Leé y escribí desde tus cuentas: /mail"
+
 msgid "Read the text of an area of the screen"
 msgstr "Leer el texto de una zona de la pantalla"
 
@@ -2557,6 +2590,9 @@ msgstr "Clic derecho en un ícono de la barra abre su menú, con la opción de o
 msgid "Room for what is left to do"
 msgstr "Con lugar para lo que queda por hacer"
 
+msgid "Run a command and see what it answers: >"
+msgstr "Hacé un comando y mirá qué contesta: >"
+
 msgid "Sat"
 msgstr "Sáb"
 
@@ -2602,6 +2638,9 @@ msgstr "Capturas largas y GIF en las utilidades"
 msgid "Search"
 msgstr "Buscar"
 
+msgid "Search a song: /yt"
+msgstr "Buscá una canción: /yt"
+
 msgid "Search mail"
 msgstr "Buscar mails"
 
@@ -2611,8 +2650,8 @@ msgstr "Buscar en YouTube Music"
 msgid "Search settings"
 msgstr "Buscar ajustes"
 
-msgid "Search, calculate, or type > for actions"
-msgstr "Buscá, calculá o escribí > para ver acciones"
+msgid "Search, calculate, or type / for commands"
+msgstr "Buscá, calculá, o escribí / para los comandos"
 
 msgid "Searching"
 msgstr "Buscando"
@@ -2878,6 +2917,9 @@ msgstr "Este mail se está cargando"
 msgid "Stop"
 msgstr "Parar"
 
+msgid "Stop it (Ctrl + C)"
+msgstr "Cortarlo (Ctrl + C)"
+
 msgid "Storage"
 msgstr "Discos"
 
@@ -3042,6 +3084,9 @@ msgstr "De acá salen los colores de todo."
 
 msgid "The colors of everything come from your wallpaper."
 msgstr "Los colores de todo salen de tu fondo."
+
+msgid "The console did not open"
+msgstr "La consola no abrió"
 
 msgid "The curves and bounces of Material 3 Expressive."
 msgstr "Las curvas y los rebotes de Material 3 Expressive."
@@ -3337,8 +3382,11 @@ msgstr "Apaga las animaciones"
 msgid "Turns off the animations of the panels"
 msgstr "Apaga las animaciones de los paneles"
 
-msgid "Type > and pick “Show hidden apps” to bring it back"
-msgstr "Escribí > y elegí “Mostrar las apps ocultas” para que vuelva"
+msgid "Type / and pick “Show hidden apps” to bring it back"
+msgstr "Escribí / y elegí “Mostrar las apps ocultas” para que vuelva"
+
+msgid "Type a command and press Enter"
+msgstr "Escribí un comando y apretá Enter"
 
 msgid "Type a song to search it, or Enter to open"
 msgstr "Escribí una canción para buscarla, o Enter para abrir"
@@ -3687,6 +3735,9 @@ msgstr "Sin el permiso del firewall, la otra PC puede no poder entrar"
 
 msgid "Work"
 msgstr "Trabajo"
+
+msgid "Working…"
+msgstr "Trabajando…"
 
 msgid "WORKOUT"
 msgstr "ENTRENO"

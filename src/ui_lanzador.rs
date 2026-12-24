@@ -31,8 +31,8 @@ use crate::ui_tablero;
 use crate::ventanas;
 use crate::widgets::Forma;
 use crate::{
-    ajustes, ui_ajustes, ui_inactividad, ui_utilidades, AppFijada, FilaFicha, FilaLanzador,
-    FondoLanzador, PanelLanzador,
+    ajustes, consola, ui_ajustes, ui_inactividad, ui_utilidades, AppFijada, BloqueConsola,
+    FilaFicha, FilaLanzador, FondoLanzador, PanelLanzador,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -114,12 +114,13 @@ const FRESCO: Duration = Duration::from_secs(600);
 /// Cuantas miniaturas se preparan a cada lado de la elegida.
 const ALREDEDOR: usize = 6;
 
-pub const FONDOS: &str = ">wallpaper ";
-pub const ATAJOS: &str = ">shortcuts ";
+pub const FONDOS: &str = "/wallpaper ";
+pub const ATAJOS: &str = "/shortcuts ";
 pub const EMOJIS: &str = ":";
-pub const PORTAPAPELES: &str = ">clip ";
-const VARIANTE: &str = ">variant ";
-const ESQUEMA: &str = ">scheme ";
+pub const PORTAPAPELES: &str = "/clip ";
+const VARIANTE: &str = "/variant ";
+const ESQUEMA: &str = "/scheme ";
+const CONSOLA: &str = ">";
 
 pub const VARIANTES: [(&str, &str); 9] = [
     ("tonalspot", "Tonal Spot"),
@@ -133,7 +134,7 @@ pub const VARIANTES: [(&str, &str); 9] = [
     ("monochrome", "Monochrome"),
 ];
 
-pub const LISTA_ATAJOS: [(&str, &str); 27] = [
+pub const LISTA_ATAJOS: [(&str, &str); 28] = [
     ("Win", "Open the launcher"),
     ("Alt + Space", "Open the launcher"),
     ("Win + Alt + A", "Dashboard"),
@@ -158,8 +159,12 @@ pub const LISTA_ATAJOS: [(&str, &str); 27] = [
     ("Win + Shift + S", "Capture an area"),
     ("Win + Alt + R", "Record the screen (Xbox Game Bar)"),
     (
+        "/ in the launcher",
+        "Every command: wallpapers, colors, clipboard, power and more",
+    ),
+    (
         "> in the launcher",
-        "Actions, wallpapers, colors and clipboard",
+        "A console: type a command and see what it answers",
     ),
     (": in the launcher", "Find an emoji"),
     ("/agenda in the launcher", "Your agenda, or add to it: /agenda call the bank tomorrow 15:00"),
@@ -356,6 +361,7 @@ struct Lanzador {
 
     modo: Cell<Modo>,
     filas: Rc<VecModel<FilaLanzador>>,
+    bloques: Rc<VecModel<BloqueConsola>>,
     acciones: RefCell<Vec<Accion>>,
     recuerdo: RefCell<estado::Lanzador>,
     apps: RefCell<Vec<(inicio::App, Image)>>,
@@ -377,6 +383,9 @@ struct Lanzador {
     copiado: RefCell<Historial>,
     /// Cuantas veces Windows no contesto
     intentos: Cell<u32>,
+    /// Lo ultimo que se mostro de la consola y por donde va el historial (CAE-184)
+    vuelta: Cell<u32>,
+    anterior: Cell<Option<usize>>,
     dibujos: RefCell<HashMap<&'static str, Image>>,
 
     tira: Rc<VecModel<FondoLanzador>>,
@@ -546,6 +555,9 @@ impl Lanzador {
 
     /// Mientras esta abierto: si otra ventana toma el teclado, se cierra.
     fn vigilar(self: &Rc<Self>) {
+        if self.modo.get() == Modo::Consola && self.vuelta.get() != consola::vuelta() {
+            self.pintar_consola();
+        }
         let mia = monitores::ventana(TITULO);
         if ventanas::activa() == mia {
             self.tuvo.set(true);
@@ -595,7 +607,85 @@ impl Lanzador {
     /// Escribe por el usuario.
     fn escribir(self: &Rc<Self>, t: &str) {
         self.panel.invoke_poner(t.into());
-        self.pintar(true);
+        self.escrito();
+    }
+
+    fn escrito(self: &Rc<Self>) {
+        let t = self.panel.get_consulta();
+        if let (true, Some(m)) = (crate::ui_mails::es(&t), self.donde.get()) {
+            // Se agranda y pasa a ser la bandeja (CAE-150): ella lo tapa y recien ahi este se va, sin animacion
+            let alto = ALTO - BAJO[self.panel.get_cabecera() as usize];
+            crate::ui_mails::abrir(m, &t, alto, self.antes.get());
+            self.cerrar(false);
+            slint::Timer::single_shot(Duration::from_millis(50), || {
+                monitores::mostrar(TITULO, false)
+            });
+            return;
+        }
+        self.pintar(true)
+    }
+
+    // --- La consola (CAE-184) ---
+
+    fn pintar_consola(&self) {
+        self.vuelta.set(consola::vuelta());
+        let p = &self.panel;
+        let bloques = consola::ver().into_iter().map(|b| BloqueConsola {
+            orden: b.orden.into(),
+            salida: b.salida.into(),
+            andando: b.andando,
+        });
+        let v: Vec<_> = bloques.collect();
+        let igual = self.bloques.row_count() == v.len();
+        if igual {
+            // Solo lo que cambio: volver a armar todo haria saltar la lista
+            for (i, b) in v.into_iter().enumerate() {
+                if self.bloques.row_data(i).as_ref() != Some(&b) {
+                    self.bloques.set_row_data(i, b);
+                }
+            }
+        } else {
+            self.bloques.set_vec(v);
+        }
+        p.set_detalle(consola::carpeta().into());
+        p.invoke_consola_al_final();
+    }
+
+    fn a_la_consola(self: &Rc<Self>, en_ventana: bool) {
+        let (_, orden) = entender(&self.panel.get_consulta());
+        self.anterior.set(None);
+        let r = if en_ventana {
+            self.cerrar(false);
+            consola::en_ventana(&orden)
+        } else {
+            self.panel.invoke_poner(CONSOLA.into());
+            consola::escribir(&orden)
+        };
+        if let Err(e) = r {
+            avisar(
+                "\u{eb8e}",
+                "The console did not open",
+                &e.to_string(),
+                Tipo::Alerta,
+            );
+        }
+        if !en_ventana {
+            self.pintar_consola();
+        }
+    }
+
+    /// Lo que se escribio antes: -1 = mas viejo, 1 = mas nuevo.
+    fn recorrer(&self, d: i32) {
+        let h = consola::historial();
+        let ahora = self.anterior.get().unwrap_or(h.len());
+        let i = if d < 0 {
+            ahora.saturating_sub(1)
+        } else {
+            (ahora + 1).min(h.len())
+        };
+        self.anterior.set(Some(i));
+        let t = h.get(i).map_or("", String::as_str);
+        self.panel.invoke_poner(format!("{CONSOLA}{t}").into());
     }
 
     /// Llego algo que estaba faltando: si se esta viendo ese modo, se vuelve a armar.
@@ -726,10 +816,21 @@ impl Lanzador {
         self.soltar_ficha();
         self.pintar_fijadas();
         let (modo, texto) = entender(&p.get_consulta());
+        let t = normal(&texto);
+        // "/rpp" no es ninguna orden: son los archivos de ese tipo
+        let ordenes = (modo == Modo::Acciones)
+            .then(|| self.de_ordenes(&t))
+            .filter(|v| !v.is_empty());
+        let (modo, texto) = if modo == Modo::Acciones && ordenes.is_none() {
+            (Modo::Apps, p.get_consulta().trim().to_string())
+        } else {
+            (modo, texto)
+        };
         let cambio = self.modo.replace(modo) != modo;
         let (titulo, detalle) = match modo {
             Modo::Apps => (saludo(), ui_tablero::fecha()),
-            Modo::Acciones => ("Actions", tr("Theme, session and tools").into()),
+            Modo::Acciones => ("Commands", tr("Theme, session and tools").into()),
+            Modo::Consola => ("Console", consola::carpeta()),
             Modo::Fondos => (
                 "Wallpapers",
                 tr("The colors follow the one you pick").into(),
@@ -749,25 +850,27 @@ impl Lanzador {
             }
             return self.pintar_fondos(&texto, desde_cero || cambio);
         }
+        if modo == Modo::Consola {
+            p.set_vacio(tr("Type a command and press Enter").into());
+            self.filas.set_vec(Vec::new());
+            self.acciones.borrow_mut().clear();
+            return self.pintar_consola();
+        }
         if cambio && modo == Modo::Portapapeles {
             self.leer_copiado();
         }
-        let t = normal(&texto);
         let mut v = match modo {
             Modo::Apps => self.de_apps(&texto),
-            Modo::Acciones => self.de_acciones(),
+            Modo::Acciones => ordenes.unwrap_or_default(),
             Modo::Variantes => de_variantes(),
             Modo::Esquemas => de_esquemas(),
             Modo::Atajos => de_atajos(&t),
             Modo::Emojis => self.de_emojis(&texto),
             Modo::Portapapeles => self.de_copiado(&t),
-            Modo::Fondos => Vec::new(),
+            Modo::Fondos | Modo::Consola => Vec::new(),
         };
-        if matches!(modo, Modo::Acciones | Modo::Variantes | Modo::Esquemas) {
-            let va = |titulo: &str| puntaje(tr(titulo), &t) > 0.0;
-            // Al pasar a claro la fila cambia de nombre: que no desaparezca de lo buscado
-            let luz = va("Light mode") || va("Dark mode");
-            v.retain(|(f, a)| va(&f.titulo) || (luz && matches!(a, Accion::Claridad)));
+        if matches!(modo, Modo::Variantes | Modo::Esquemas) {
+            v.retain(|(f, _)| puntaje(&f.titulo, &t) > 0.0);
         }
         let vacio = match modo {
             Modo::Apps if self.apps.borrow().is_empty() => "Loading applications…",
@@ -1239,6 +1342,20 @@ impl Lanzador {
         });
     }
 
+    /// Las ordenes que se llaman como lo escrito despues de "/".
+    fn de_ordenes(&self, t: &str) -> Filas {
+        let mut v = self.de_acciones();
+        let va = |titulo: &str| lanzador::nombra(titulo, t);
+        // Al pasar a claro la fila cambia de nombre: que no desaparezca de lo buscado
+        let luz = va(tr("Light mode")) || va(tr("Dark mode"));
+        v.retain(|(f, a)| match a {
+            Accion::Claridad if luz => true,
+            Accion::Escribir(o) if !t.is_empty() && o[1..].starts_with(t) => true,
+            _ => va(&f.titulo),
+        });
+        v
+    }
+
     fn de_acciones(&self) -> Filas {
         let a = tema::ajustes();
         let esquema = tema::esquemas()
@@ -1267,6 +1384,36 @@ impl Lanzador {
                 "Shortcuts",
                 "Cheat sheet of every shortcut",
                 Escribir(ATAJOS),
+            ),
+            (
+                "\u{eb8e}",
+                "Console",
+                "Run a command and see what it answers: >",
+                Escribir(CONSOLA),
+            ),
+            (
+                "\u{e878}",
+                "Agenda",
+                "Open it or add to it: /agenda",
+                Escribir("/agenda "),
+            ),
+            (
+                "\u{e158}",
+                "Mail",
+                "Read and write from your accounts: /mail",
+                Escribir("/mail "),
+            ),
+            (
+                "\u{e405}",
+                "YouTube Music",
+                "Search a song: /yt",
+                Escribir("/yt "),
+            ),
+            (
+                "\u{ea28}",
+                "Games",
+                "Only your games: /games",
+                Escribir("/games "),
             ),
             (
                 "\u{e1bc}",
@@ -1356,6 +1503,7 @@ impl Lanzador {
         let mut v: Filas = todas
             .into_iter()
             .filter(|t| ocultas > 0 || !matches!(t.3, MostrarOcultas))
+            .filter(|t| !matches!(t.3, Escribir("/mail ")) || crate::ui_mails::es("/mail"))
             .map(|(icono, titulo, detalle, a)| (simbolo(icono, titulo, detalle), a))
             .collect();
         // Al lado de la otra captura
@@ -1568,6 +1716,9 @@ impl Lanzador {
         // Un doble clic no lo hace dos veces
         if !self.panel.get_abierto() {
             return;
+        }
+        if self.modo.get() == Modo::Consola {
+            return self.a_la_consola(false);
         }
         if self.modo.get() == Modo::Fondos {
             let f = self.vistos.borrow().get(i).cloned();
@@ -2235,6 +2386,8 @@ pub fn armar(
     let (filas, tira) = (Rc::new(VecModel::default()), Rc::new(VecModel::default()));
     panel.set_filas(ModelRc::from(filas.clone()));
     panel.set_fondos(ModelRc::from(tira.clone()));
+    let bloques = Rc::new(VecModel::default());
+    panel.set_bloques(ModelRc::from(bloques.clone()));
     panel.show()?;
     let debil = panel.as_weak();
     let l = Rc::new(Lanzador {
@@ -2255,6 +2408,7 @@ pub fn armar(
         ficha: Cell::new(0),
         modo: Cell::new(Modo::Apps),
         filas,
+        bloques,
         acciones: RefCell::default(),
         recuerdo: RefCell::default(),
         apps: RefCell::default(),
@@ -2269,6 +2423,8 @@ pub fn armar(
         abiertas: RefCell::default(),
         copiado: RefCell::new(Historial::Leyendo),
         intentos: Cell::new(0),
+        vuelta: Cell::new(0),
+        anterior: Cell::new(None),
         dibujos: RefCell::default(),
         tira,
         fondos: RefCell::default(),
@@ -2288,26 +2444,17 @@ pub fn armar(
     });
     let yo = l.clone();
     p.on_escrito(move || {
-        let t = yo.panel.get_consulta();
-        if let (true, Some(m)) = (crate::ui_mails::es(&t), yo.donde.get()) {
-            // Se agranda y pasa a ser la bandeja (CAE-150): ella lo tapa y recien ahi este se va, sin animacion
-            let alto = ALTO - BAJO[yo.panel.get_cabecera() as usize];
-            crate::ui_mails::abrir(m, &t, alto, yo.antes.get());
-            yo.cerrar(false);
-            slint::Timer::single_shot(Duration::from_millis(50), || {
-                monitores::mostrar(TITULO, false)
-            });
-            return;
-        }
-        yo.pintar(true)
+        yo.anterior.set(None);
+        yo.escrito()
     });
     let yo = l.clone();
     p.on_retroceder(move || {
-        // De ">clip " se vuelve a las acciones de una
+        // De "/clip " se vuelve a las ordenes de una
         let t = yo.panel.get_consulta();
-        let orden = t.starts_with('>') && t.len() > 2 && t.find(' ') == Some(t.len() - 1);
+        let suya = !matches!(entender(&t).0, Modo::Apps | Modo::Acciones | Modo::Consola);
+        let orden = suya && t.starts_with('/') && t.find(' ') == Some(t.len() - 1);
         if orden {
-            yo.escribir(">");
+            yo.escribir("/");
         }
         orden
     });
@@ -2332,6 +2479,16 @@ pub fn armar(
     });
     let yo = l.clone();
     p.on_ejecutar(move |i| yo.ejecutar(i.max(0) as usize));
+    let yo = l.clone();
+    p.on_consola_en_ventana(move || yo.a_la_consola(true));
+    let yo = l.clone();
+    p.on_recorrer(move |d| yo.recorrer(d));
+    p.on_parar(consola::parar);
+    let yo = l.clone();
+    p.on_copiar_salida(move |i| {
+        let b = yo.bloques.row_data(i.max(0) as usize);
+        b.is_some_and(|b| portapapeles::copiar(&b.salida.replace('\n', "\r\n")))
+    });
     let yo = l.clone();
     p.on_posado(move |i| yo.posar(i));
     let yo = l.clone();
@@ -2374,7 +2531,7 @@ pub fn armar(
         avisar(
             "\u{e8f5}",
             "Hidden from the launcher",
-            "Type > and pick “Show hidden apps” to bring it back",
+            "Type / and pick “Show hidden apps” to bring it back",
             Tipo::Comun,
         );
         yo.pintar(false);
@@ -2415,22 +2572,36 @@ mod tests {
         l.leer_apps();
         ui_agenda::de_prueba();
         let casos = [
-            ">",
-            ">scheme ",
+            "/",
+            "/scheme ",
             "/settings display",
             "/agenda",
             "/agenda llamar al banco mañana 15:00",
+            "/apag",
+            "/wal",
+            ">",
+            ">dir",
         ];
         for (i, t) in casos.into_iter().enumerate() {
             let (a, b, carpeta) = (l.clone(), l.clone(), carpeta.clone());
             let ms = 4000 * i as u64;
             slint::Timer::single_shot(Duration::from_millis(2500 + ms), move || a.escribir(t));
             slint::Timer::single_shot(Duration::from_millis(6000 + ms), move || {
+                if t == ">" {
+                    // Para el dibujo que sigue
+                    consola::tests::hacer(&[
+                        "cd /d C:\\Windows\\Media",
+                        "ping -n 2 127.0.0.1",
+                        "ping -t 127.0.0.1",
+                    ]);
+                }
+                b.pintar(false);
                 let f = b.panel.window().take_snapshot().unwrap();
                 let ruta = format!("{carpeta}/pag-lanzador-{i}.png");
                 let color = image::ColorType::Rgba8;
                 image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
                 if i == casos.len() - 1 {
+                    consola::cerrar();
                     slint::quit_event_loop().unwrap();
                 }
             });
@@ -2523,7 +2694,7 @@ mod tests {
         l.panel.set_animar(false);
         l.panel.set_abierto(true);
         l.panel.show().unwrap();
-        l.escribir(">");
+        l.escribir("/");
         let uno = |nombre: &str, cuenta: &str| {
             let p = Perfil {
                 carpeta: nombre.into(),

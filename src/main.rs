@@ -24,6 +24,7 @@ mod carteles;
 mod clima;
 mod completa;
 mod config;
+mod consola;
 mod correo;
 mod de_windows;
 mod dicho;
@@ -1131,6 +1132,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
 
     let r = slint::run_event_loop();
     reserva::soltar();
+    consola::cerrar();
     r
 }
 

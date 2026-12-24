@@ -1515,11 +1515,12 @@ impl Ventana {
             .filter(|a| !a.0.ends_with("in the launcher"))
             .partition(|a| de_teclado(a.0));
         let en_lanzador = [
-            (">", "Actions"),
-            (">wallpaper", "Wallpapers"),
-            (">scheme", "Color schemes"),
-            (">variant", "Dynamic variants"),
-            (">clip", "Clipboard history"),
+            ("/", "Commands"),
+            (">", "Console"),
+            ("/wallpaper", "Wallpapers"),
+            ("/scheme", "Color schemes"),
+            ("/variant", "Dynamic variants"),
+            ("/clip", "Clipboard history"),
             (":", "Emojis"),
             ("2+2", "Calculator"),
         ];
