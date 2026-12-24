@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agenda and Claude | Ferraria</title>
+<meta name="description" content="What the Claude connector for the Ferraria agenda can do, what it cannot see, and how to connect it.">
+<meta name="theme-color" content="#1b1416">
+<link rel="icon" href="img/ferraria.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="nav">
+  <a class="marca" href="./"><img src="img/ferraria.png" alt="" width="32" height="32">Ferraria</a>
+  <nav><a class="ancha" href="./#everything">Features</a><a href="changelog.html">Changelog</a><a class="ancha" href="privacy.html">Privacy</a><a href="https://github.com/RSebgarcia/ferraria">Source code</a></nav>
+</header>
+
+<main class="texto">
+  <h1>Your agenda, with Claude</h1>
+  <p class="grande">Ferraria comes with a small connector that lets Claude use your agenda. You ask in your own words, and it reads or writes there. It does nothing until you connect it.</p>
+
+  <h2>What you can ask</h2>
+  <ul>
+    <li>"What do I have today?"</li>
+    <li>"Remind me to call the bank tomorrow at 15:00."</li>
+    <li>"I finished the catalog photos. Tick it off."</li>
+    <li>"Turn that note into a task for the shop project."</li>
+    <li>"Which tasks are waiting on someone?"</li>
+  </ul>
+
+  <h2>What it can do</h2>
+  <ul>
+    <li><b>See</b> today, what is coming, the calendar, projects, notes and finished tasks.</li>
+    <li><b>Tasks:</b> add, change, tick off, reorder, search and delete.</li>
+    <li><b>Projects and notes:</b> create, edit and delete them, write down progress and turn a note into a task.</li>
+    <li><b>Workouts:</b> tick off the days.</li>
+  </ul>
+  <p>If the agenda is open, you see the changes right away. Once a day Ferraria keeps a copy of how the agenda was, next to it.</p>
+
+  <h2>What it cannot see</h2>
+  <p>Your mail, your Google Calendar events and the to-do list in Utilities. Ferraria can show the last two next to the agenda, but they are not saved in it.</p>
+  <p>Jira issues do come into the agenda as tasks, so Claude can see their titles. If you chose that ticking one off finishes it in Jira, that also happens when Claude does it.</p>
+
+  <h2>Where your data goes</h2>
+  <p>The connector runs on your PC and opens no connection of its own. What it reads goes to Claude, the app you connected, which sends it to Anthropic to answer you, under <a href="https://www.anthropic.com/legal/privacy">their privacy policy</a>. If you would rather not share your agenda, do not connect it: everything else works the same.</p>
+
+  <h2>How to connect it</h2>
+  <p>First open your agenda once: press Win and type <code>/agenda</code>.</p>
+  <h3>Claude Code</h3>
+  <p>Paste this in PowerShell, then close Claude and open it again:</p>
+  <pre tabindex="0"><code>claude mcp add --scope user ferraria-agenda -- "$env:LOCALAPPDATA\Programs\Ferraria\ferraria-agenda.exe"</code></pre>
+  <h3>The Claude app for Windows</h3>
+  <p>In its settings, open Developer and choose Edit Config. Add this, with your Windows user name in place of <code>YOU</code>, and open Claude again:</p>
+  <pre tabindex="0"><code>{
+  "mcpServers": {
+    "ferraria-agenda": {
+      "command": "C:\\Users\\YOU\\AppData\\Local\\Programs\\Ferraria\\ferraria-agenda.exe"
+    }
+  }
+}</code></pre>
+  <p>It is a standard MCP server, so other programs that support MCP should be able to use it too. Its own answers are in Spanish for now. Claude still talks to you in your language.</p>
+
+  <h2>How to disconnect it</h2>
+  <p>In Claude Code, run <code>claude mcp remove --scope user ferraria-agenda</code>. In the Claude app, delete those lines. Your agenda stays as it is.</p>
+</main>
+
+<footer class="pie"><span>Free software under the GPL-3.0 license.</span><nav><a href="./">Home</a><a href="what-it-touches.html">What it touches</a><a href="claude.html">Agenda and Claude</a><a href="changelog.html">Changelog</a><a href="privacy.html">Privacy</a></nav></footer>
+</body>
+</html>

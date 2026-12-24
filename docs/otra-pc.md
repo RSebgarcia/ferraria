@@ -1,6 +1,6 @@
 # Ferraria en otra PC: instalar, actualizar y hacer cambios chicos (CAE-85, CAE-90)
 
-Esto es para el agente de AI (Claude u otro) de la PC de la esposa de Rodrigo: Windows 11, la misma build que
+Esto es para el agente de AI (Claude u otro) de la otra PC de la casa: Windows 11, la misma build que
 la de Rodrigo y menos recursos. El trabajo del agente es instalar Ferraria, compilar las actualizaciones
 cuando se lo pidan, hacer los cambios chicos que ella quiera para su PC y volver atrás si algo anda mal.
 
