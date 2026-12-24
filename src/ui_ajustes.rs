@@ -114,7 +114,7 @@ struct Ventana {
     elegido: Cell<Option<Panel>>,
     paso: RefCell<String>,
     /// Si se acaba de copiar lo que conecta a Claude, y si se pudo (CAE-180)
-    copiado: Cell<Option<bool>>,
+    copiado: Cell<Option<(PorDonde, bool)>>,
     /// Lo que esta abierto en Mail (CAE-155)
     mail: RefCell<mails::Abierto>,
     /// Donde estaba el mouse dentro de la ventana al empezar a moverla
@@ -1908,9 +1908,15 @@ impl Ventana {
             q if q.starts_with("calendario_soltar:") => {
                 calendario::soltar(q.split_once(':').map_or("", |p| p.1));
             }
-            "claude_copiar" => {
-                self.copiado
-                    .set(orden_de_claude().map(|o| portapapeles::copiar(&o)));
+            "claude_app" | "claude_terminal" => {
+                let por = if que == "claude_app" {
+                    PorDonde::App
+                } else {
+                    PorDonde::Terminal
+                };
+                let bien =
+                    conector().is_some_and(|c| portapapeles::copiar(&para_conectar(por, &c)));
+                self.copiado.set(Some((por, bien)));
                 self.pintar(false);
             }
             "claude_guia" => sistema::abrir(GUIA_DE_CLAUDE),
@@ -2210,36 +2216,71 @@ fn de_google() -> SeccionAjuste {
 
 const GUIA_DE_CLAUDE: &str = "https://rsebgarcia.github.io/ferraria/claude.html";
 
-/// Lo que hay que pegar en PowerShell para que Claude Code use la agenda (CAE-180), si el conector esta al lado.
-fn orden_de_claude() -> Option<String> {
-    let conector = std::env::current_exe()
-        .ok()?
-        .with_file_name("ferraria-agenda.exe");
-    conector.is_file().then(|| orden_con(&conector))
+/// Las dos formas de conectar Claude Code con la agenda (CAE-180). La app no trae el comando `claude`: ahi se le
+/// pide a Claude mismo que se conecte.
+#[derive(Clone, Copy, PartialEq)]
+enum PorDonde {
+    App,
+    Terminal,
 }
 
-/// Entre comillas simples PowerShell no interpreta nada: una carpeta puede tener espacios o un $.
-fn orden_con(conector: &std::path::Path) -> String {
-    let ruta = conector.to_string_lossy().replace('\'', "''");
-    format!("claude mcp add --scope user ferraria-agenda -- '{ruta}'")
+/// El conector, si esta al lado de Ferraria.
+fn conector() -> Option<std::path::PathBuf> {
+    let c = std::env::current_exe()
+        .ok()?
+        .with_file_name("ferraria-agenda.exe");
+    c.is_file().then_some(c)
+}
+
+fn para_conectar(por: PorDonde, conector: &std::path::Path) -> String {
+    let ruta = conector.to_string_lossy();
+    match por {
+        PorDonde::App => frase(
+            "Connect yourself to my Ferraria agenda, for all my projects. Add this local MCP server to \"mcpServers\" in the .claude.json file of my user folder, and leave the rest of the file as it is. Name: ferraria-agenda. Type: stdio. Program: {} (no arguments). If it is already there, just tell me. When you finish, remind me to close Claude completely and open it again.",
+            &[&ruta],
+        ),
+        // Entre comillas simples PowerShell no interpreta nada: una carpeta puede tener espacios o un $
+        PorDonde::Terminal => format!(
+            "claude mcp add --scope user ferraria-agenda -- '{}'",
+            ruta.replace('\'', "''")
+        ),
+    }
 }
 
 /// Conectar Claude a la agenda (CAE-180). Es optativo y lo hace la persona.
-fn de_claude(copiado: Option<bool>) -> SeccionAjuste {
-    let detalle = match copiado {
-        None => "For Claude Code: copy the command and paste it in PowerShell",
-        Some(true) => "Copied. Paste it in PowerShell, then close Claude and open it again",
-        Some(false) => "Could not copy it. The command is in the guide",
-    };
-    let b = if copiado == Some(true) {
-        ("\u{e5ca}", "Copied")
-    } else {
-        ("\u{e14d}", "Copy command")
+fn de_claude(copiado: Option<(PorDonde, bool)>) -> SeccionAjuste {
+    let copiar = |por, clave, icono, titulo, antes, hecho, texto| {
+        let (detalle, b) = match copiado {
+            Some((p, true)) if p == por => (hecho, ("\u{e5ca}", "Copied")),
+            Some((p, false)) if p == por => (
+                "Could not copy it. It is also in the guide",
+                ("\u{e14d}", texto),
+            ),
+            _ => (antes, ("\u{e14d}", texto)),
+        };
+        boton(clave, icono, titulo, detalle, b)
     };
     seccion(
         "Claude",
         vec![
-            boton("claude_copiar", "\u{e157}", "Connect Claude", detalle, b),
+            copiar(
+                PorDonde::App,
+                "claude_app",
+                "\u{e157}",
+                "Connect the Claude app",
+                "Copy a message and paste it to Claude in the Code tab",
+                "Copied. Paste it to Claude in the Code tab, and it connects itself",
+                "Copy message",
+            ),
+            copiar(
+                PorDonde::Terminal,
+                "claude_terminal",
+                "\u{eb8e}",
+                "Connect Claude Code in the terminal",
+                "Only if you installed it: copy the command and paste it in PowerShell",
+                "Copied. Paste it in PowerShell, then close Claude and open it again",
+                "Copy command",
+            ),
             boton(
                 "claude_guia",
                 "\u{e873}",
@@ -2252,7 +2293,7 @@ fn de_claude(copiado: Option<bool>) -> SeccionAjuste {
 }
 
 /// La pagina de la agenda (CAE-162).
-fn agenda(copiado: Option<bool>) -> Vec<SeccionAjuste> {
+fn agenda(copiado: Option<(PorDonde, bool)>) -> Vec<SeccionAjuste> {
     if !ui_agenda::hay_archivo() {
         return vec![seccion(
             "",
@@ -2402,7 +2443,7 @@ fn agenda(copiado: Option<bool>) -> Vec<SeccionAjuste> {
             ],
         ));
     }
-    if orden_de_claude().is_some() || cfg!(test) {
+    if conector().is_some() || cfg!(test) {
         v.push(de_claude(copiado));
     }
     v
@@ -2885,17 +2926,15 @@ mod tests {
     }
 
     #[test]
-    fn el_comando_de_claude_aguanta_cualquier_carpeta() {
-        let c = |r: &str| orden_con(std::path::Path::new(r));
+    fn lo_que_conecta_a_claude_lleva_la_carpeta() {
+        let c = |por, r: &str| para_conectar(por, std::path::Path::new(r));
+        let r = r"C:\O'Hara y yo\$x.exe";
         let antes = "claude mcp add --scope user ferraria-agenda -- ";
         assert_eq!(
-            c(r"C:\Mis cosas\a.exe"),
-            format!(r"{antes}'C:\Mis cosas\a.exe'")
+            c(PorDonde::Terminal, r),
+            format!(r"{antes}'C:\O''Hara y yo\$x.exe'")
         );
-        assert_eq!(
-            c(r"C:\O'Hara\$x.exe"),
-            format!(r"{antes}'C:\O''Hara\$x.exe'")
-        );
+        assert!(c(PorDonde::App, r).contains(r));
     }
 
     fn v(t: &str) -> Vec<String> {
