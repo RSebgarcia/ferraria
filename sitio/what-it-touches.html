@@ -45,7 +45,7 @@
     </dd></div>
     <div><dt>Your files</dt><dd>
       <p>To find files as you type, it goes through your internal drives and saves an index with their names and folders in <code>%LOCALAPPDATA%\Ferraria\archivos</code>. It does not open the files for that, and the index never leaves your PC.</p>
-      <p><b>To undo it:</b> delete that folder after uninstalling. While Ferraria is installed it builds the index again.</p>
+      <p><b>To undo it:</b> uninstalling deletes it. While Ferraria is installed it builds the index again.</p>
     </dd></div>
     <div><dt>Windows settings</dt><dd>
       <p>It uses the same switches as Windows for night light, do not disturb, Wi-Fi, Bluetooth, volume, brightness and the wallpaper. In the registry it writes the night light, the installed version and, if you chose it when installing, that it starts with Windows.</p>
@@ -71,8 +71,9 @@
   <section class="version">
     <header><h2>Uninstalling</h2></header>
     <div>
-      <p>Disconnect your mail, calendar and Jira accounts first: that deletes the permissions saved on your PC. Then uninstall it from the Windows settings, like any other program. It asks whether to delete your settings, notes and to-do list too.</p>
-      <p>Your agenda stays in Documents, because it is yours. The index of file names stays as well. You can delete both folders by hand.</p>
+      <p>Uninstall it from the Windows settings, like any other program. It asks whether to delete your settings, notes, to-do list and the permissions of the accounts you connected. The index of file names is always deleted.</p>
+      <p>Your agenda stays in Documents, because it is yours. You can delete that folder by hand.</p>
+      <p>Up to version 0.2.7, uninstalling leaves the index and the permission for Google Calendar and Jira on your PC. If you have one of those, disconnect your accounts first and delete <code>%LOCALAPPDATA%\Ferraria</code> after.</p>
     </div>
   </section>
 </main>

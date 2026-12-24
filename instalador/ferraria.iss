@@ -49,8 +49,8 @@ en.AlIniciar=Start Ferraria when I sign in to Windows
 es.AlIniciar=Abrir Ferraria cuando inicio sesión en Windows
 en.Abrir=Open Ferraria
 es.Abrir=Abrir Ferraria
-en.BorrarAjustes=Do you also want to delete your Ferraria settings, notes and to-do list?
-es.BorrarAjustes=¿Querés borrar también tus ajustes, notas y pendientes de Ferraria?
+en.BorrarAjustes=Do you also want to delete your Ferraria settings, notes and to-do list, and the permissions of the accounts you connected?%n%nYour agenda stays in Documents either way.
+es.BorrarAjustes=¿Querés borrar también tus ajustes, notas y pendientes de Ferraria, y los permisos de las cuentas que conectaste?%n%nTu agenda queda en Documentos en los dos casos.
 en.SigueAbierta=Ferraria is still open and could not be closed. Close it and try again.
 es.SigueAbierta=Ferraria sigue abierta y no se pudo cerrar. Cerrala y probá de nuevo.
 
@@ -84,6 +84,11 @@ Type: files; Name: "{app}\ferraria-agenda*.exe"
 Type: files; Name: "{app}\ferraria*.log"
 Type: filesandordirs; Name: "{app}\edge-ferraria"
 Type: files; Name: "{userprograms}\Ferraria - Restore the taskbar.lnk"
+Type: files; Name: "{app}\ferraria-agenda.ruta"
+; El indice del buscador de archivos y los adjuntos que se abrieron (CAE-182)
+Type: filesandordirs; Name: "{localappdata}\Ferraria\archivos"
+Type: dirifempty; Name: "{localappdata}\Ferraria"
+Type: filesandordirs; Name: "{%TEMP}\ferraria-adjuntos"
 
 [Code]
 { La cierra ella misma: asi devuelve la barra de Windows y suelta el programa }
@@ -141,18 +146,31 @@ begin
         Exec(Exe, '--mudar', '', SW_HIDE, ewWaitUntilTerminated, Codigo);
 end;
 
+{ Si queda algo de la persona al lado del programa. Los ajustes pueden faltar y haber una cuenta conectada }
+function HayDeLaPersona: Boolean;
+var
+  F: TFindRec;
+begin
+  Result := FindFirst(ExpandConstant('{app}\ferraria*'), F);
+  if Result then
+    FindClose(F);
+end;
+
 procedure CurUninstallStepChanged(Paso: TUninstallStep);
 begin
   if Paso = usUninstall then
     Cerrar;
-  if (Paso = usPostUninstall) and FileExists(ExpandConstant('{app}\ferraria-estado.toml')) then
+  if (Paso = usPostUninstall) and HayDeLaPersona then
     if SuppressibleMsgBox(CustomMessage('BorrarAjustes'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
     begin
       DelTree(ExpandConstant('{app}\ferraria*.toml'), False, True, False);
       DelTree(ExpandConstant('{app}\ferraria-notas.*'), False, True, False);
       DelTree(ExpandConstant('{app}\ferraria-pendientes.*'), False, True, False);
       DelTree(ExpandConstant('{app}\ferraria-correo.*'), False, True, False);
+      DelTree(ExpandConstant('{app}\ferraria-calendario.*'), False, True, False);
       DelTree(ExpandConstant('{app}\ferraria-google.*'), False, True, False);
+      { La clave de Jira va al lado de la agenda, que no se toca }
+      DeleteFile(ExpandConstant('{userdocs}\Ferraria\ferraria-agenda-jira.dat'));
       RemoveDir(ExpandConstant('{app}'));
     end;
 end;
