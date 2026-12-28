@@ -10,6 +10,7 @@
 //! propia de Ferraria no crece, y Windows puede soltar esas paginas cuando le hacen falta. El recorrido tambien
 //! escribe directo al archivo.
 
+use crate::ajustes::Busqueda;
 use crate::lanzador::{normal, Filtro};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -18,7 +19,7 @@ use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 use windows_sys::Win32::Foundation::{CloseHandle, GENERIC_READ, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{
@@ -277,10 +278,13 @@ pub struct Hallado {
 }
 
 /// Carga los indices guardados y pone a trabajar un hilo por disco.
-pub fn arrancar() {
+pub fn arrancar(b: &Busqueda) {
     static PUESTO: AtomicBool = AtomicBool::new(false);
     if PUESTO.swap(true, Ordering::Relaxed) {
         return;
+    }
+    if let Ok(mut e) = ELEGIDO.write() {
+        *e = Some(Elegido::de(b));
     }
     for raiz in discos_fijos() {
         let r = raiz.clone();
@@ -314,45 +318,220 @@ fn guardado(raiz: &str) -> PathBuf {
         .join(format!("{}.idx", &raiz[..1]))
 }
 
-/// Usa el indice guardado y lo rehace una vez por dia.
+// --- Lo que se elige en los ajustes (CAE-185) ---
+
+/// Que se busca, ya listo para comparar.
+#[derive(Clone, Default, PartialEq)]
+struct Elegido {
+    apagada: bool,
+    /// "e:\\", en minusculas
+    sin_discos: Vec<String>,
+    sin_carpetas: Vec<String>,
+}
+
+impl Elegido {
+    fn de(b: &Busqueda) -> Elegido {
+        let chicas = |v: &[String]| v.iter().map(|r| r.to_lowercase()).collect();
+        Elegido {
+            apagada: !b.prendida,
+            sin_discos: chicas(&b.sin_discos),
+            sin_carpetas: chicas(&b.sin_carpetas),
+        }
+    }
+
+    fn entra(&self, raiz: &str) -> bool {
+        !self.apagada && !self.sin_discos.iter().any(|d| d.eq_ignore_ascii_case(raiz))
+    }
+
+    /// Las que se sacaron de ese disco.
+    fn de_ese(&self, raiz: &str) -> Vec<String> {
+        let suya = |c: &&String| c.get(..3).is_some_and(|r| r.eq_ignore_ascii_case(raiz));
+        self.sin_carpetas.iter().filter(suya).cloned().collect()
+    }
+}
+
+/// Si es una de esas carpetas o esta adentro.
+fn adentro(ruta: &str, carpetas: &[String]) -> bool {
+    if carpetas.is_empty() {
+        return false;
+    }
+    let r = ruta.to_lowercase();
+    carpetas.iter().any(|c| {
+        r.strip_prefix(c.as_str())
+            .is_some_and(|q| q.is_empty() || q.starts_with('\\'))
+    })
+}
+
+static ELEGIDO: RwLock<Option<Elegido>> = RwLock::new(None);
+/// Despierta a los hilos de los discos cuando se elige otra cosa
+static OTRA_COSA: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
+/// Los que se estan recorriendo ahora, la primera vez o no
+static ANDANDO: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn elegido() -> Elegido {
+    let e = ELEGIDO.read().map(|e| e.clone()).unwrap_or_default();
+    e.unwrap_or_default()
+}
+
+/// Lo que se saca deja de encontrarse en el momento; los hilos despues borran su indice o lo rehacen.
+pub fn elegir(b: &Busqueda) {
+    let (antes, ahora) = (elegido(), Elegido::de(b));
+    for raiz in discos_fijos() {
+        // Si se cierra Ferraria antes de terminar, al abrir se sigue
+        if ahora.entra(&raiz) && antes.de_ese(&raiz) != ahora.de_ese(&raiz) {
+            let _ = std::fs::write(guardado(&raiz).with_extension("pendiente"), "");
+        }
+        if !ahora.entra(&raiz) {
+            sacar(&raiz);
+        }
+    }
+    if let Ok(mut e) = ELEGIDO.write() {
+        *e = Some(ahora);
+    }
+    let _cierre = OTRA_COSA.0.lock();
+    OTRA_COSA.1.notify_all();
+}
+
+/// Deja de encontrarse lo de ese disco.
+fn sacar(raiz: &str) {
+    if let Ok(mut v) = DISCOS.write() {
+        v.retain(|d| d.raiz != raiz);
+    }
+    olvidar_cambios(raiz, Instant::now());
+    for v in [&INDEXANDO, &ANDANDO] {
+        if let Ok(mut v) = v.lock() {
+            v.retain(|r| r != raiz);
+        }
+    }
+}
+
+pub struct DeUnDisco {
+    /// "C:\\"
+    pub raiz: String,
+    pub entra: bool,
+    pub cuantos: usize,
+    pub andando: bool,
+}
+
+/// Para los ajustes.
+pub fn discos() -> Vec<DeUnDisco> {
+    let (e, listos) = (elegido(), DISCOS.read());
+    let andando = ANDANDO.lock().map(|v| v.clone()).unwrap_or_default();
+    (discos_fijos().into_iter())
+        .map(|raiz| DeUnDisco {
+            entra: e.entra(&raiz),
+            cuantos: (listos.iter().flat_map(|v| v.iter()))
+                .find(|d| d.raiz == raiz)
+                .map_or(0, |d| d.cuantas),
+            andando: andando.contains(&raiz) || indexando().contains(&raiz),
+            raiz,
+        })
+        .collect()
+}
+
+/// Borra un archivo del indice: lo suelta la ultima busqueda que lo usaba.
+fn borrar(archivo: &Path) {
+    for _ in 0..50 {
+        if !archivo.exists() || std::fs::remove_file(archivo).is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// Espera ese rato, o hasta que se elija algo distinto de `era`. Dice si paso eso.
+fn esperar(rato: Duration, era: &Elegido) -> bool {
+    let Ok(g) = OTRA_COSA.0.lock() else {
+        std::thread::sleep(rato);
+        return false;
+    };
+    let igual = |_: &mut ()| elegido() == *era;
+    (OTRA_COSA.1.wait_timeout_while(g, rato, igual)).is_ok_and(|(_, t)| !t.timed_out())
+}
+
+/// Usa el indice guardado y lo rehace una vez por dia, o cuando se elige otra cosa.
 fn mantener(raiz: String) {
     let archivo = guardado(&raiz);
-    let mut edad = None;
-    if let Some(d) = Disco::abrir(&archivo, &raiz) {
-        edad = std::fs::metadata(&archivo)
+    let pendiente = archivo.with_extension("pendiente");
+    // Recien prendida la PC el disco tiene trabajo de sobra; si se acaba de elegir, alcanza con que termine de elegir
+    let mut calma = Duration::from_secs(30);
+    loop {
+        let e = elegido();
+        if !e.entra(&raiz) {
+            sacar(&raiz);
+            for x in ["idx", "tmp", "nombres", "viejo", "pendiente"] {
+                borrar(&archivo.with_extension(x));
+            }
+            esperar(DIA, &e);
+            calma = Duration::from_secs(2);
+            continue;
+        }
+        let esta = DISCOS
+            .read()
+            .is_ok_and(|v| v.iter().any(|d| d.raiz == raiz));
+        if !esta {
+            if let Some(d) = Disco::abrir(&archivo, &raiz) {
+                publicar(d);
+            } else if let Ok(mut v) = INDEXANDO.lock() {
+                if !v.contains(&raiz) {
+                    v.push(raiz.clone());
+                }
+            }
+        }
+        let edad = std::fs::metadata(&archivo)
             .and_then(|m| m.modified())
             .ok()
             .and_then(|m| SystemTime::now().duration_since(m).ok());
-        publicar(d);
-    } else if let Ok(mut v) = INDEXANDO.lock() {
-        v.push(raiz.clone());
-    }
-    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
-    loop {
-        // Recien prendida la PC el disco tiene trabajo de sobra
-        let espera = edad.map_or(Duration::ZERO, |e| DIA.saturating_sub(e));
-        std::thread::sleep(espera.max(Duration::from_secs(30)));
+        let falta = match edad {
+            Some(e) if !pendiente.exists() => DIA.saturating_sub(e),
+            _ => Duration::ZERO,
+        };
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+        if esperar(falta.max(calma), &e) {
+            calma = Duration::from_secs(2);
+            continue;
+        }
+        calma = Duration::from_secs(30);
         let desde = Instant::now();
-        let hecho = recorrer(&raiz, &archivo);
-        match hecho.map(|_| Disco::abrir(&archivo, &raiz)) {
-            Ok(Some(d)) => {
-                publicar(d);
-                olvidar_cambios(&raiz, desde);
-                // Lo suelta la ultima busqueda que lo usaba
-                for _ in 0..50 {
-                    if std::fs::remove_file(archivo.with_extension("viejo")).is_ok() {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(200));
-                }
+        if let Ok(mut v) = ANDANDO.lock() {
+            v.push(raiz.clone());
+        }
+        crate::ui_ajustes::cambio_la_busqueda();
+        let fuera = e.de_ese(&raiz);
+        let hecho = recorrer(&raiz, &archivo, &fuera, || elegido() == e);
+        if let Ok(mut v) = ANDANDO.lock() {
+            v.retain(|r| *r != raiz);
+        }
+        match hecho {
+            // Se eligio otra cosa en el medio: de nuevo
+            Ok(false) => {
+                calma = Duration::from_secs(2);
+                continue;
             }
-            Ok(None) => eprintln!("ferraria: el indice de {raiz} quedo mal escrito"),
-            Err(e) => eprintln!("ferraria: no se guardo el indice de {raiz}: {e}"),
+            Ok(true) => match Disco::abrir(&archivo, &raiz) {
+                Some(d) => {
+                    // Justo ahora la pudieron sacar: arriba se borra
+                    if elegido().entra(&raiz) {
+                        publicar(d);
+                    }
+                    if elegido() == e {
+                        let _ = std::fs::remove_file(&pendiente);
+                    }
+                    olvidar_cambios(&raiz, desde);
+                    borrar(&archivo.with_extension("viejo"));
+                }
+                None => eprintln!("ferraria: el indice de {raiz} quedo mal escrito"),
+            },
+            Err(e) => {
+                eprintln!("ferraria: no se guardo el indice de {raiz}: {e}");
+                // Que no insista cada 30 segundos
+                calma = DIA;
+            }
         }
         if let Ok(mut v) = INDEXANDO.lock() {
             v.retain(|r| *r != raiz);
         }
-        edad = Some(Duration::ZERO);
+        crate::ui_ajustes::cambio_la_busqueda();
     }
 }
 
@@ -393,11 +572,26 @@ fn relegada(nombre: &str) -> bool {
         )
 }
 
-fn recorrer(raiz: &str, archivo: &Path) -> std::io::Result<()> {
+/// `fuera`: las carpetas que se sacaron. Falso si `sigue` dijo que no, y entonces no toca el indice que estaba.
+fn recorrer(
+    raiz: &str,
+    archivo: &Path,
+    fuera: &[String],
+    sigue: impl Fn() -> bool,
+) -> std::io::Result<bool> {
     let mut d = Escritor::nuevo(archivo)?;
+    let mut vueltas = 0u32;
     let mut pila: Vec<(u32, String, u8)> = vec![(RAIZ, raiz.to_string(), 0)];
     let mut datos: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
     while let Some((padre, ruta, marcas_padre)) = pila.pop() {
+        vueltas += 1;
+        if vueltas.is_multiple_of(256) && !sigue() {
+            let rutas = d.rutas.clone();
+            drop(d);
+            let _ = std::fs::remove_file(rutas.0);
+            let _ = std::fs::remove_file(rutas.1);
+            return Ok(false);
+        }
         let patron = ancho(&format!("{}\\*", ruta.trim_end_matches('\\')));
         let h = unsafe {
             FindFirstFileExW(
@@ -422,7 +616,9 @@ fn recorrer(raiz: &str, archivo: &Path) -> std::io::Result<()> {
             let carpeta = a & FILE_ATTRIBUTE_DIRECTORY != 0;
             if nombre != "." && nombre != ".." && !sistema {
                 let en_la_raiz = padre == RAIZ;
-                if !(carpeta && salteada(&nombre, en_la_raiz)) {
+                let hija = format!("{}\\{}", ruta.trim_end_matches('\\'), nombre);
+                let sacada = carpeta && adentro(&hija, fuera);
+                if !(carpeta && salteada(&nombre, en_la_raiz)) && !sacada {
                     let mut marcas = marcas_padre & RELEGADO;
                     if oculto || (carpeta && relegada(&nombre)) {
                         marcas |= RELEGADO;
@@ -433,7 +629,6 @@ fn recorrer(raiz: &str, archivo: &Path) -> std::io::Result<()> {
                     match d.poner(padre, &nombre, marcas) {
                         // Los enlaces a otras carpetas se listan pero no se siguen: hay vueltas que no terminan
                         Ok(i) if carpeta && a & FILE_ATTRIBUTE_REPARSE_POINT == 0 => {
-                            let hija = format!("{}\\{}", ruta.trim_end_matches('\\'), nombre);
                             pila.push((i, hija, marcas));
                         }
                         Ok(_) => {}
@@ -448,7 +643,7 @@ fn recorrer(raiz: &str, archivo: &Path) -> std::io::Result<()> {
         unsafe { FindClose(h) };
         fallo?;
     }
-    d.cerrar(archivo)
+    d.cerrar(archivo).map(|_| true)
 }
 
 // --- Lo que cambia mientras Ferraria esta abierta ---
@@ -515,7 +710,8 @@ fn anotar(ruta: &str, accion: u32) {
         let ultima = i + 1 == partes.len();
         !ultima && salteada(p, i == 0)
     }) || (partes.len() == 1 && salteada(partes[0], true));
-    if saltear {
+    let e = elegido();
+    if saltear || !e.entra(&ruta[..3]) || adentro(ruta, &e.sin_carpetas) {
         return;
     }
     let Ok(mut c) = CAMBIOS.lock() else { return };
@@ -618,7 +814,12 @@ pub fn buscar(texto: &str, cuantos: usize, filtro: Option<&Filtro>) -> Vec<Halla
         })
     });
     let (borrados, nuevos) = borrados.unwrap_or_default();
+    // Lo que se saco recien puede seguir en el indice
+    let fuera = elegido().sin_carpetas;
     let vivo = |ruta: &str| {
+        if adentro(ruta, &fuera) {
+            return false;
+        }
         let r = ruta.to_lowercase();
         !borrados.iter().any(|b| {
             r == *b || (r.starts_with(b.as_str()) && r.as_bytes().get(b.len()) == Some(&b'\\'))
@@ -643,7 +844,7 @@ pub fn buscar(texto: &str, cuantos: usize, filtro: Option<&Filtro>) -> Vec<Halla
         }
     }
     for (ruta, (carpeta, _)) in nuevos {
-        if !en_el_disco(&ruta) {
+        if !en_el_disco(&ruta) || adentro(&ruta, &fuera) {
             continue;
         }
         let nombre = ruta.rsplit('\\').next().unwrap_or(&ruta).to_string();
@@ -827,5 +1028,102 @@ mod tests {
         assert!(salteada("$Recycle.Bin", true));
         assert!(salteada("node_modules", false));
         assert!(!salteada("Fotos", true));
+    }
+    #[test]
+    fn se_saca_una_carpeta_entera_y_nada_mas() {
+        let fuera = vec![r"e:\fotos\año".to_string()];
+        assert!(adentro(r"E:\Fotos\Año", &fuera));
+        assert!(adentro(r"E:\Fotos\AÑO\a.jpg", &fuera));
+        assert!(!adentro(r"E:\Fotos\Año nuevo\a.jpg", &fuera));
+        assert!(!adentro(r"E:\Fotos", &fuera));
+        let e = Elegido::de(&Busqueda {
+            sin_discos: vec![r"D:\".into()],
+            sin_carpetas: vec![r"E:\Fotos\Año".into()],
+            ..Default::default()
+        });
+        assert!(e.entra(r"E:\") && !e.entra(r"d:\"));
+        assert_eq!(e.de_ese(r"E:\"), fuera);
+        assert!(e.de_ese(r"C:\").is_empty());
+    }
+
+    /// Recorre una carpeta de verdad, dejando otra afuera
+    #[test]
+    fn el_indice_no_tiene_lo_que_se_saco() {
+        let base = std::env::temp_dir().join(format!("ferraria-185-{}", std::process::id()));
+        for (c, a) in [
+            ("si", "uno.txt"),
+            ("no", "dos.txt"),
+            (r"no\mas", "tres.txt"),
+        ] {
+            std::fs::create_dir_all(base.join(c)).unwrap();
+            std::fs::write(base.join(c).join(a), "").unwrap();
+        }
+        let raiz = format!("{}\\", base.display());
+        let archivo = base.with_extension("idx");
+        let fuera = [base.join("no").to_string_lossy().to_lowercase()];
+        assert!(recorrer(&raiz, &archivo, &fuera, || true).unwrap());
+        let d = Disco::abrir(&archivo, &raiz).unwrap();
+        let mut v: Vec<_> = (0..d.cuantas).map(|i| d.ruta(i)).collect();
+        v.sort();
+        assert_eq!(v, [format!("{raiz}si"), format!(r"{raiz}si\uno.txt")]);
+        drop(d);
+        std::fs::remove_dir_all(&base).unwrap();
+        std::fs::remove_file(&archivo).unwrap();
+    }
+    /// Los hilos de verdad, con C: y sin tocar el indice de esta PC. Tarda un par de minutos:
+    /// `LOCALAPPDATA=una carpeta vacia cargo test se_apaga_y_se_prende -- --ignored`
+    #[test]
+    #[ignore]
+    fn se_apaga_y_se_prende() {
+        let local = std::env::var("LOCALAPPDATA").unwrap();
+        assert!(!local.to_lowercase().contains("appdata\\local\\ferraria"));
+        assert!(!guardado("C:\\").exists(), "tiene que estar vacia");
+        std::fs::create_dir_all(guardado("C:\\").parent().unwrap()).unwrap();
+        let hasta = |que: &str, f: &dyn Fn() -> bool| {
+            let i = Instant::now();
+            while !f() {
+                assert!(i.elapsed().as_secs() < 400, "no llego: {que}");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            println!("{que}: {:?}", i.elapsed());
+        };
+        let c = || discos().into_iter().find(|d| d.raiz == "C:\\").unwrap();
+        let hay = || {
+            let v = buscar("explorer", 40, None);
+            (
+                v.iter().any(|h| h.ruta.starts_with(r"C:\Program Files\")),
+                v.len(),
+            )
+        };
+        let otros = discos_fijos().into_iter().filter(|r| r != "C:\\");
+        let mut b = Busqueda {
+            sin_discos: otros.collect(),
+            ..Default::default()
+        };
+        arrancar(&b);
+        hasta("primer recorrido", &|| c().cuantos > 0 && !c().andando);
+        let todos = c().cuantos;
+        assert!(hay().0);
+        // Una carpeta afuera: en el momento, y despues tampoco esta en el indice
+        b.sin_carpetas = vec![r"C:\Program Files".into()];
+        elegir(&b);
+        assert!(!hay().0);
+        hasta("sin la carpeta", &|| c().cuantos < todos && !c().andando);
+        assert!(!hay().0 && hay().1 > 0);
+        // Apagada: no queda nada
+        b.prendida = false;
+        elegir(&b);
+        assert_eq!(hay().1, 0);
+        hasta("borrado", &|| !guardado("C:\\").exists());
+        // Y vuelve entera
+        b = Busqueda {
+            prendida: true,
+            sin_carpetas: Vec::new(),
+            ..b
+        };
+        elegir(&b);
+        hasta("de vuelta", &|| c().cuantos > 0 && !c().andando);
+        assert!(hay().0);
+        assert!(!guardado("C:\\").with_extension("pendiente").exists());
     }
 }
