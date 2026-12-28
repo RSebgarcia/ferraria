@@ -9,11 +9,12 @@ use windows_sys::Win32::System::Threading::{
 };
 
 /// Como empiezan los archivos que son de cada uno.
-const SUYOS: [&str; 5] = [
+const SUYOS: [&str; 6] = [
     "ferraria-estado.",
     "ferraria-notas.",
     "ferraria-pendientes.",
     "ferraria-correo.",
+    "ferraria-calendario.",
     "ferraria-google.",
 ];
 
@@ -81,6 +82,7 @@ mod tests {
         for n in [
             "ferraria-estado.toml",
             "ferraria-notas.dat",
+            "ferraria-calendario.dat",
             "ferraria.toml",
         ] {
             std::fs::write(de.join(n), "vieja").unwrap();
@@ -90,6 +92,7 @@ mod tests {
         let lee = |n: &str| std::fs::read_to_string(a.join(n)).ok();
         assert_eq!(lee("ferraria-estado.toml").as_deref(), Some("vieja"));
         assert_eq!(lee("ferraria-notas.dat").as_deref(), Some("nueva"));
+        assert_eq!(lee("ferraria-calendario.dat").as_deref(), Some("vieja"));
         assert_eq!(lee("ferraria.toml"), None, "trae sus valores de fabrica");
         std::fs::remove_dir_all(&d).unwrap();
     }
