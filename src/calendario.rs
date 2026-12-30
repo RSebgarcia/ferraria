@@ -11,6 +11,7 @@ use crate::ui_avisos::{avisar, Tipo};
 use crate::{ui_agenda, ui_agenda_completa, ui_ajustes, ui_inicio};
 use serde_json::Value;
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -21,6 +22,8 @@ const VIEJO: Duration = Duration::from_secs(2 * 60);
 const RANGO: (i64, i64) = (62, 366);
 /// Con que empieza el id de lo que viene de Google.
 const DE_GOOGLE: &str = "google:";
+/// Con que empieza el `origen` de los calendarios de feriados.
+const FERIADOS: &str = "feriados:";
 
 #[derive(Clone, Debug, PartialEq)]
 struct Evento {
@@ -32,6 +35,8 @@ struct Evento {
     enlace: String,
     calendario: String,
     color: String,
+    /// De que calendario es, igual en todas las cuentas que lo tienen
+    origen: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -85,11 +90,32 @@ pub fn entrando() -> bool {
 
 // --- Mostrarlos ---
 
+/// El mismo calendario puede estar en varias cuentas (CAE-191): de cada dia vale lo de la primera que lo tenga. Los
+/// feriados se comparan solo por el dia, porque cada cuenta los puede tener en otro idioma.
+fn sin_repetir<'a>(cuentas: &[&'a [Evento]]) -> Vec<&'a Evento> {
+    let clave = |e: &'a Evento| {
+        let (hora, titulo) = match e.origen.starts_with(FERIADOS) {
+            true => (None, ""),
+            false => (e.hora.as_deref(), e.titulo.as_str()),
+        };
+        (e.origen.as_str(), e.dia.as_str(), hora, titulo)
+    };
+    let mut vistos = HashSet::new();
+    let mut quedan = Vec::new();
+    for c in cuentas {
+        // Contra las cuentas de antes, no contra si misma: dos feriados el mismo dia son dos
+        let nuevos: Vec<_> = c.iter().filter(|e| !vistos.contains(&clave(e))).collect();
+        vistos.extend(nuevos.iter().map(|e| clave(e)));
+        quedan.extend(nuevos);
+    }
+    quedan
+}
+
 /// La agenda con los eventos de Google desde ese dia (vacio = todos), para dibujarla.
 pub fn con_eventos<'a>(a: &'a Agenda, desde: &str) -> Cow<'a, Agenda> {
     let e = estado();
-    let mut v = (e.cuentas.iter())
-        .flat_map(|c| &c.1)
+    let cuentas: Vec<_> = e.cuentas.iter().map(|c| c.1.as_slice()).collect();
+    let mut v = (sin_repetir(&cuentas).into_iter())
         .filter(|e| e.dia.as_str() >= desde)
         .peekable();
     if v.peek().is_none() {
@@ -308,6 +334,13 @@ struct Calendario {
     color: String,
 }
 
+/// El id del calendario. El de feriados cambia con el idioma ("es.ar#holiday@…", "en.ar.official#holiday@…"): queda
+/// el pais.
+fn origen(id: &str) -> String {
+    let pais = (id.split_once("#holiday@")).and_then(|(antes, _)| antes.split('.').nth(1));
+    pais.map_or_else(|| id.into(), |p| format!("{FERIADOS}{p}"))
+}
+
 /// Los que estan tildados en la pagina de Google Calendar, y el principal.
 fn calendarios(v: &Value, correo: &str, varias: bool) -> Vec<Calendario> {
     let texto = |c: &Value, n: &str| c[n].as_str().unwrap_or_default().to_string();
@@ -385,6 +418,7 @@ fn eventos(v: &Value, c: &Calendario) -> Vec<Evento> {
                 enlace: e["htmlLink"].as_str().unwrap_or_default().into(),
                 calendario: c.nombre.clone(),
                 color: c.color.clone(),
+                origen: origen(&c.id),
             });
         }
     }
@@ -435,6 +469,7 @@ pub fn de_prueba(hoy: &str) {
         enlace: "https://www.google.com/calendar/event?eid=x".into(),
         calendario: "Google".into(),
         color: "#7986cb".into(),
+        origen: "marina".into(),
     };
     let c = Cuenta {
         correo: "marina@quiroga.example".into(),
@@ -513,6 +548,56 @@ mod tests {
         // Sin titulo (un calendario ajeno que solo muestra si esta ocupado), con su hora
         assert_eq!(v[3].titulo, "Busy");
         assert!(v[3].hora.is_some());
+    }
+
+    #[test]
+    fn las_fiestas_salen_una_vez() {
+        let e = |origen_de: &str, dia: &str, titulo: &str| Evento {
+            dia: dia.into(),
+            hora: None,
+            titulo: titulo.into(),
+            enlace: String::new(),
+            calendario: String::new(),
+            color: String::new(),
+            origen: origen(origen_de),
+        };
+        let (es, en) = (
+            "es.ar#holiday@group.v.calendar.google.com",
+            "en.ar.official#holiday@group.v.calendar.google.com",
+        );
+        let una = [
+            e(es, "2026-12-25", "Navidad"),
+            e(es, "2026-12-31", "Fin de año"),
+            e(es, "2026-12-31", "Feriado puente"),
+            e("yo@x.example", "2026-12-25", "Cena"),
+            e("casa", "2026-12-25", "Regalos"),
+        ];
+        let otra = [
+            e(en, "2026-12-25", "Christmas Day"),
+            e(en, "2027-01-01", "New Year"),
+            e(
+                "es.uy#holiday@group.v.calendar.google.com",
+                "2026-12-25",
+                "Día de la Familia",
+            ),
+            e("otro@x.example", "2026-12-25", "Cena"),
+            e("casa", "2026-12-25", "Regalos"),
+            e("casa", "2026-12-25", "Brindis"),
+        ];
+        let v = sin_repetir(&[&una, &otra]);
+        let titulos: Vec<_> = v.iter().map(|e| e.titulo.as_str()).collect();
+        let van = [
+            "Navidad",
+            "Fin de año",
+            "Feriado puente",
+            "Cena",
+            "Regalos",
+            "New Year",
+            "Día de la Familia",
+            "Cena",
+            "Brindis",
+        ];
+        assert_eq!(titulos, van);
     }
 
     #[test]
