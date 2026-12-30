@@ -502,6 +502,9 @@ msgstr "Capturar la ventana"
 msgid "Captures"
 msgstr "Capturas"
 
+msgid "Card"
+msgstr "Tarjeta"
+
 msgid "Card titles"
 msgstr "Títulos de las tarjetas"
 
@@ -1720,6 +1723,9 @@ msgstr "Como en Windows: las movés y agrandás a mano. Alt+T acomoda una sola."
 msgid "Liked music"
 msgstr "Música que me gusta"
 
+msgid "List"
+msgstr "Lista"
+
 msgid "Listen to it"
 msgstr "Escucharlo"
 
@@ -1743,6 +1749,12 @@ msgstr "Aspecto"
 
 msgid "Looking for the other PC"
 msgstr "Buscando la otra PC"
+
+msgid "Loose"
+msgstr "Sueltos"
+
+msgid "Loose papers, a pad, papers in a card or a list"
+msgstr "Papelitos sueltos, un taco, papelitos en su tarjeta o una lista"
 
 msgid "Low battery"
 msgstr "Batería baja"
@@ -1978,6 +1990,9 @@ msgstr "Disco siguiente"
 msgid "Next month"
 msgstr "Mes siguiente"
 
+msgid "Next note"
+msgstr "Nota siguiente"
+
 msgid "Next to-do"
 msgstr "Pendiente"
 
@@ -2028,6 +2043,9 @@ msgstr "No se encontró la letra de esta canción"
 
 msgid "No media"
 msgstr "No suena nada"
+
+msgid "No notes yet."
+msgstr "Todavía no hay notas."
 
 msgid "No notifications for now"
 msgstr "Por ahora no hay notificaciones"
@@ -2082,6 +2100,9 @@ msgstr "Notas"
 
 msgid "Notes between two PCs"
 msgstr "Notas entre dos PC"
+
+msgid "Notes on Home"
+msgstr "Notas del Inicio"
 
 msgid "Notes with {}"
 msgstr "Notas con {}"
@@ -2356,6 +2377,9 @@ msgstr "Salida"
 msgid "overcast"
 msgstr "nublado"
 
+msgid "Pad"
+msgstr "Taco"
+
 msgid "Pair with another PC at home"
 msgstr "Vincular con otra PC de la casa"
 
@@ -2466,6 +2490,9 @@ msgstr "Anterior"
 
 msgid "Previous month"
 msgstr "Mes anterior"
+
+msgid "Previous note"
+msgstr "Nota anterior"
 
 msgid "Primary leaves out promotions and social"
 msgstr "Principal deja afuera promociones y social"
@@ -3838,6 +3865,9 @@ msgstr "Escribir un comando"
 msgid "Write a note"
 msgstr "Escribí una nota"
 
+msgid "Write and press Enter"
+msgstr "Escribí y dale Enter"
+
 msgid "Write to {}"
 msgstr "Escribile a {}"
 
@@ -4068,6 +4098,9 @@ msgstr "{} de 3 entrenos"
 
 msgid "{} of focus"
 msgstr "{} de foco"
+
+msgid "{} of {}"
+msgstr "{} de {}"
 
 msgid "{} reminders"
 msgstr "{} recordatorios"

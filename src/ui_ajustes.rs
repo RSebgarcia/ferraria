@@ -1835,6 +1835,10 @@ impl Ventana {
             "idioma" => ajustes::poner_idioma(id),
             "agenda_cierre" => ajustes::cambiar_agenda(|a| a.cierre = id.into()),
             "agenda_musica" => ajustes::cambiar_agenda(|a| a.musica = id.into()),
+            "agenda_notas" => {
+                ajustes::cambiar_agenda(|a| a.notas = id.into());
+                ui_inicio::repasar();
+            }
             "modo" => tema::elegir(|a| a.modo = id.into()),
             "esquema" => tema::elegir(|a| a.esquema = id.into()),
             "variante" => tema::elegir(|a| {
@@ -2478,6 +2482,30 @@ fn agenda(copiado: Option<(PorDonde, bool)>) -> Vec<SeccionAjuste> {
                 (programas.iter())
                     .map(|m| opcion(m.id(), "", m.nombre(), *m == cual))
                     .collect(),
+            ),
+        );
+    }
+    let a = ajustes::agenda();
+    if a.inicio {
+        let estilos = [
+            ("papeles", "Loose"),
+            ("taco", "Pad"),
+            ("tarjeta", "Card"),
+            ("igual", "List"),
+        ];
+        muestra.insert(
+            1,
+            con_opciones(
+                fila(
+                    5,
+                    "agenda_notas",
+                    "\u{f1fc}",
+                    "Notes on Home",
+                    "Loose papers, a pad, papers in a card or a list",
+                ),
+                estilos
+                    .map(|(id, nombre)| opcion(id, "", nombre, id == a.notas))
+                    .to_vec(),
             ),
         );
     }

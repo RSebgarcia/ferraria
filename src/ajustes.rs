@@ -144,6 +144,8 @@ pub struct DeAgenda {
     pub musica: String,
     /// La ventana de YouTube del Inicio, sin titulo ni borde (CAE-168)
     pub sin_bordes: bool,
+    /// Como se ven las notas del Inicio (CAE-190): "papeles", "taco", "tarjeta" o "igual", como las otras tarjetas
+    pub notas: String,
     /// Desde que hora se ofrece pasar a mañana lo que quedo; vacia, nunca
     pub cierre: String,
 }
@@ -164,6 +166,7 @@ impl Default for DeAgenda {
             en_pendientes: false,
             musica: "spotify".into(),
             sin_bordes: false,
+            notas: "igual".into(),
             cierre: "20:00".into(),
         }
     }
