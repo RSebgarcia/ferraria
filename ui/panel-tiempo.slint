@@ -1,0 +1,776 @@
+// La pestana del tiempo (CAE-188): ahora, el rio si esta crecido o si no el sol y el aire, la lluvia y la temperatura
+// hora por hora, los siete dias y las alertas del SMN. Las cuentas y los dibujos salen de src/ui_tiempo.rs.
+import { TintaMini } from "panel-mini.slint";
+import { Alarma } from "alarma.slint";
+
+export struct HoraTiempo { alto: length, milimetros: string, hora: string, detalle: string }
+export struct DiaTiempo { nombre: string, icono: string, rango: string, lluvia: string }
+export struct AlertaTiempo { nivel: int, icono: string, titulo: string, cuando: string, texto: string, consejo: string }
+
+export global Tiempo {
+    in property <string> viento: "--";
+    in property <string> humedad: "--";
+    in property <string> tercero;
+    in property <string> tercero-icono;
+    in property <string> amanecer: "--:--";
+    in property <string> atardecer: "--:--";
+    in property <[DiaTiempo]> dias;
+    in-out property <int> elegido: -1;
+    callback elegir(int);
+    // La lluvia y la temperatura hora por hora
+    in property <bool> abiertas;
+    in property <[HoraTiempo]> horas;
+    in property <string> horas-titulo;
+    in property <string> horas-resumen;
+    in property <string> temperatura;
+    in property <length> maxima-x;
+    in property <length> maxima-y;
+    in property <string> maxima;
+    in property <length> minima-x;
+    in property <length> minima-y;
+    in property <string> minima;
+    // El rio, solo si llego al nivel de alerta
+    in property <int> rio-nivel;
+    in property <string> rio-nombre;
+    in property <string> rio-altura;
+    in property <string> rio-estado;
+    in property <string> rio-limite;
+    in property <string> rio-cuando;
+    in property <string> rio-linea;
+    in property <string> rio-relleno;
+    in property <length> rio-y-alerta;
+    in property <length> rio-y-evacuacion;
+    in property <string> rio-alerta;
+    in property <string> rio-evacuacion;
+    // El sol y el aire
+    in property <string> sol-hecho;
+    in property <string> sol-falta;
+    in property <length> sol-x;
+    in property <length> sol-y;
+    in property <bool> sol-se-ve;
+    in property <string> uv;
+    in property <string> uv-nombre;
+    in property <string> uv-maximo;
+    in property <string> protector;
+    in property <string> salir;
+    in property <int> aire: -1;
+    in property <string> aire-nombre;
+    // Las alertas, la peor primero
+    in property <[AlertaTiempo]> alertas;
+    in property <string> alertas-pie;
+    // Algo que no se pudo mirar
+    in property <string> falla;
+    in-out property <bool> leyendo;
+}
+
+component Simbolo inherits Text {
+    font-family: "Material Symbols Rounded";
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+component Renglon inherits Text {
+    font-size: 12.5px;
+    color: TintaMini.texto-suave;
+    vertical-alignment: center;
+    height: 18px;
+    overflow: elide;
+}
+
+component Tarjeta inherits Rectangle {
+    border-radius: 16px;
+    background: TintaMini.contenedor;
+    clip: true;
+}
+
+component Dibujo inherits Path {
+    x: 0px;
+    y: 0px;
+    viewbox-width: self.width / 1px;
+    viewbox-height: self.height / 1px;
+}
+
+component DatoSolo inherits HorizontalLayout {
+    in property <string> icono;
+    in property <string> valor;
+    in property <bool> chico;
+    spacing: 8px;
+    height: 24px;
+    Simbolo {
+        width: 24px;
+        text: icono;
+        font-size: chico ? 18px : 22px;
+        color: TintaMini.terciario;
+    }
+    Text {
+        text: valor;
+        font-size: chico ? 13px : 13.5px;
+        font-weight: 600;
+        color: TintaMini.texto;
+        vertical-alignment: center;
+    }
+}
+
+component Punteada inherits Rectangle {
+    in property <color> tinta;
+    height: 1px;
+    for i in floor(self.width / 8px): Rectangle {
+        x: i * 8px;
+        width: 3px;
+        background: tinta;
+    }
+}
+
+component TarjetaRio inherits Tarjeta {
+    in property <bool> junta;
+    property <length> grafico: junta ? 204px : 226px;
+    Dibujo {
+        width: 430px;
+        height: junta ? 116px : 232px;
+        fill: TintaMini.primario.transparentize(0.84);
+        commands: Tiempo.rio-relleno;
+    }
+    Dibujo {
+        width: 430px;
+        height: junta ? 116px : 232px;
+        stroke: TintaMini.primario;
+        stroke-width: 2.5px;
+        commands: Tiempo.rio-linea;
+    }
+    Punteada {
+        x: grafico;
+        y: Tiempo.rio-y-evacuacion;
+        width: parent.width - grafico;
+        tinta: TintaMini.error;
+    }
+    Punteada {
+        x: grafico;
+        y: Tiempo.rio-y-alerta;
+        width: parent.width - grafico;
+        tinta: TintaMini.terciario;
+    }
+    // Que el recorrido no tape los numeros
+    Rectangle {
+        x: grafico + 4px;
+        y: evacua.y;
+        width: evacua.preferred-width + 8px;
+        height: 18px;
+        border-radius: 6px;
+        background: TintaMini.contenedor.transparentize(0.2);
+    }
+    Rectangle {
+        x: grafico + 4px;
+        y: alerta.y;
+        width: alerta.preferred-width + 8px;
+        height: 18px;
+        border-radius: 6px;
+        background: TintaMini.contenedor.transparentize(0.2);
+    }
+    evacua := Renglon {
+        x: grafico + 8px;
+        // Debajo de su linea; si el rio no llego, arriba, que ahi esta libre
+        y: Tiempo.rio-y-evacuacion + (Tiempo.rio-nivel < 2 || Tiempo.rio-y-alerta - Tiempo.rio-y-evacuacion < 20px ? -19px : 2px);
+        text: Tiempo.rio-evacuacion;
+        color: TintaMini.error;
+    }
+    alerta := Renglon {
+        x: grafico + 8px;
+        y: Tiempo.rio-y-alerta + 2px;
+        text: Tiempo.rio-alerta;
+        color: TintaMini.terciario;
+    }
+    Renglon {
+        x: 18px;
+        y: junta ? 10px : 16px;
+        width: grafico - 26px;
+        text: Tiempo.rio-nombre + (junta ? ", " + Tiempo.rio-cuando : "");
+    }
+    Text {
+        x: 18px;
+        y: junta ? 28px : 34px;
+        height: junta ? 38px : 50px;
+        text: Tiempo.rio-altura;
+        font-size: junta ? 32px : 44px;
+        font-weight: 500;
+        color: Tiempo.rio-nivel >= 2 ? TintaMini.error : TintaMini.terciario;
+        vertical-alignment: center;
+    }
+    Renglon {
+        x: 18px;
+        y: junta ? 68px : 90px;
+        width: grafico - 22px;
+        text: Tiempo.rio-estado;
+        font-size: 13.5px;
+        font-weight: 600;
+        color: TintaMini.texto;
+    }
+    Renglon {
+        x: 18px;
+        y: junta ? 88px : 112px;
+        width: grafico - 22px;
+        text: Tiempo.rio-limite;
+    }
+    if !junta: Renglon {
+        x: 18px;
+        y: 134px;
+        width: grafico - 22px;
+        text: "Prefectura, " + Tiempo.rio-cuando;
+    }
+}
+
+component TarjetaSol inherits Tarjeta {
+    in property <bool> junta;
+    property <length> medio: junta ? 108px : 215px;
+    property <length> textos: junta ? 226px : 20px;
+    Dibujo {
+        width: 430px;
+        height: junta ? 116px : 232px;
+        fill: TintaMini.terciario.transparentize(0.58);
+        commands: Tiempo.sol-falta;
+    }
+    Dibujo {
+        width: 430px;
+        height: junta ? 116px : 232px;
+        fill: TintaMini.terciario;
+        commands: Tiempo.sol-hecho;
+    }
+    if Tiempo.sol-se-ve: Rectangle {
+        width: junta ? 22px : 32px;
+        height: self.width;
+        x: Tiempo.sol-x - self.width / 2;
+        y: Tiempo.sol-y - self.height / 2;
+        border-radius: self.width / 2;
+        background: TintaMini.texto;
+        border-width: 4px;
+        border-color: TintaMini.contenedor;
+    }
+    Text {
+        x: medio - self.width / 2;
+        y: junta ? 38px : 50px;
+        height: junta ? 40px : 66px;
+        text: Tiempo.uv;
+        font-size: junta ? 32px : 56px;
+        font-weight: 500;
+        color: TintaMini.primario;
+        vertical-alignment: center;
+    }
+    Renglon {
+        x: medio - self.width / 2;
+        y: junta ? 76px : 112px;
+        text: Tiempo.uv-nombre;
+        font-size: junta ? 12.5px : 14px;
+        font-weight: 600;
+        color: TintaMini.texto;
+    }
+    if !junta: Renglon {
+        x: medio - self.width / 2;
+        y: 131px;
+        text: Tiempo.uv-maximo;
+    }
+    if junta: Renglon {
+        x: medio - self.width / 2;
+        y: 95px;
+        text: Tiempo.amanecer + "   " + Tiempo.atardecer;
+    }
+    if !junta: Renglon {
+        x: 39px - self.width / 2;
+        y: 162px;
+        text: Tiempo.amanecer;
+    }
+    if !junta: Renglon {
+        x: 391px - self.width / 2;
+        y: 162px;
+        text: Tiempo.atardecer;
+    }
+    Renglon {
+        x: textos;
+        y: junta ? 18px : 186px;
+        width: junta ? 194px : 222px;
+        text: Tiempo.protector;
+        font-size: 13.5px;
+        font-weight: 600;
+        color: TintaMini.texto;
+    }
+    Renglon {
+        x: textos;
+        y: junta ? 38px : 205px;
+        width: junta ? 194px : 222px;
+        text: Tiempo.salir;
+    }
+    if Tiempo.aire >= 0: Rectangle {
+        x: junta ? 226px : 256px;
+        y: junta ? 68px : 186px;
+        width: junta ? 186px : 154px;
+        height: 30px;
+        Renglon {
+            x: 0px;
+            y: 0px;
+            text: Tiempo.aire-nombre;
+            font-size: 13.5px;
+            font-weight: 600;
+            color: TintaMini.texto;
+        }
+        Renglon {
+            x: parent.width - self.width;
+            y: 0px;
+            text: Tiempo.aire;
+            font-size: 13.5px;
+            font-weight: 600;
+            color: TintaMini.texto;
+        }
+        Rectangle {
+            y: 24px;
+            height: 6px;
+            border-radius: 3px;
+            background: TintaMini.contenedor-alto;
+            Rectangle {
+                x: 0px;
+                width: max(6px, parent.width * min(1, Tiempo.aire / 100));
+                border-radius: 3px;
+                background: TintaMini.secundario;
+            }
+        }
+    }
+}
+
+component TarjetaHoras inherits Tarjeta {
+    property <int> encima: -1;
+    property <length> paso: 808px / 24;
+    Text {
+        x: 16px;
+        y: 12px;
+        height: 22px;
+        text: Tiempo.horas-titulo;
+        font-size: 14px;
+        font-weight: 600;
+        color: TintaMini.texto;
+        vertical-alignment: center;
+    }
+    if Tiempo.elegido >= 0: Rectangle {
+        x: 250px;
+        y: 11px;
+        width: vuelve.preferred-width + 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: volver.has-hover ? TintaMini.realce : TintaMini.contenedor-alto;
+        animate background { duration: 200ms; }
+        vuelve := Text {
+            text: @tr("Back to today");
+            font-size: 13px;
+            font-weight: 600;
+            color: TintaMini.texto;
+        }
+        volver := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: @tr("Back to today");
+            clicked => { Tiempo.elegir(-1); }
+        }
+    }
+    Renglon {
+        x: 380px;
+        y: 14px;
+        width: parent.width - 396px;
+        text: encima >= 0 && encima < Tiempo.horas.length ? Tiempo.horas[encima].detalle : Tiempo.horas-resumen;
+        font-size: 13px;
+        horizontal-alignment: right;
+    }
+    Rectangle {
+        x: 16px;
+        y: 34px;
+        width: 808px;
+        height: 120px;
+        for h[i] in Tiempo.horas: Rectangle {
+            x: i * paso;
+            y: 0px;
+            width: paso;
+            height: 120px;
+            border-radius: 10px;
+            background: TintaMini.texto.transparentize(toque.has-hover ? 0.92 : 1);
+            Rectangle {
+                width: 18px;
+                y: 100px - h.alto;
+                height: h.alto;
+                border-radius: min(5px, h.alto / 2);
+                background: TintaMini.primario;
+            }
+            if h.milimetros != "": Text {
+                x: max(-i * paso, min((24 - i) * paso - self.width, (parent.width - self.width) / 2));
+                y: 100px - h.alto - 18px;
+                height: 16px;
+                text: h.milimetros;
+                font-size: 13px;
+                font-weight: 600;
+                color: TintaMini.primario;
+                vertical-alignment: center;
+            }
+            if h.hora != "": Renglon {
+                x: max(-i * paso, (parent.width - self.width) / 2);
+                y: 103px;
+                text: h.hora;
+            }
+            toque := TouchArea {
+                accessible-role: text;
+                accessible-label: h.detalle;
+                changed has-hover => {
+                    if (self.has-hover) {
+                        encima = i;
+                    } else if (encima == i) {
+                        encima = -1;
+                    }
+                }
+            }
+        }
+        Dibujo {
+            width: parent.width;
+            height: parent.height;
+            stroke: TintaMini.terciario;
+            stroke-width: 2.5px;
+            commands: Tiempo.temperatura;
+        }
+        for t in [
+            { x: Tiempo.maxima-x, y: Tiempo.maxima-y, texto: Tiempo.maxima },
+            { x: Tiempo.minima-x, y: Tiempo.minima-y, texto: Tiempo.minima },
+        ]: Text {
+            x: max(0px, min(parent.width - self.width, t.x - self.width / 2));
+            y: t.y - 21px;
+            height: 16px;
+            text: t.texto;
+            font-size: 13px;
+            font-weight: 600;
+            color: TintaMini.terciario;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Lectura inherits Rectangle {
+    border-radius: 16px;
+    background: TintaMini.contenedor-alto;
+    clip: true;
+    // Que los clics no pasen a lo de atras
+    TouchArea { }
+    Flickable {
+        content-width: self.width;
+        content-height: max(self.height, todo.preferred-height);
+        todo := VerticalLayout {
+            width: parent.width;
+            alignment: start;
+            padding: 24px;
+            padding-right: 64px;
+            spacing: 22px;
+            for a in Tiempo.alertas: VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Rectangle {
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 18px;
+                        background: Alarma.fondo(a.nivel);
+                        Simbolo {
+                            text: a.icono;
+                            font-size: 22px;
+                            color: Alarma.tinta(a.nivel);
+                        }
+                    }
+                    Text {
+                        text: a.titulo;
+                        font-size: 20px;
+                        font-weight: 600;
+                        color: TintaMini.texto;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+                Text {
+                    text: a.cuando;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: TintaMini.texto-suave;
+                }
+                Text {
+                    text: a.texto;
+                    font-size: 15px;
+                    color: TintaMini.texto;
+                    wrap: word-wrap;
+                }
+                if a.consejo != "": Text {
+                    text: a.consejo;
+                    font-size: 14px;
+                    color: TintaMini.texto-suave;
+                    wrap: word-wrap;
+                }
+            }
+            Text {
+                text: Tiempo.alertas-pie;
+                font-size: 13px;
+                color: TintaMini.texto-suave;
+                wrap: word-wrap;
+            }
+        }
+    }
+    Rectangle {
+        x: parent.width - 52px;
+        y: 14px;
+        width: 38px;
+        height: 38px;
+        border-radius: 19px;
+        background: cierra.has-hover ? TintaMini.realce : transparent;
+        Simbolo {
+            text: "\u{e5cd}";
+            font-size: 22px;
+            color: TintaMini.texto;
+        }
+        cierra := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: @tr("Close");
+            clicked => { Tiempo.leyendo = false; }
+        }
+    }
+}
+
+export component PestanaTiempo inherits Rectangle {
+    in property <string> ciudad;
+    in property <string> fecha;
+    in property <string> icono;
+    in property <string> grados;
+    in property <string> estado;
+    in property <string> sensacion;
+    in property <bool> animar: true;
+    property <bool> ab: Tiempo.abiertas;
+    property <bool> alerta: Tiempo.alertas.length > 0;
+    property <duration> paso: animar ? 500ms : 0ms;
+    property <length> arriba: ab ? 116px : 232px;
+    animate arriba { duration: paso; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+
+    Text {
+        x: 16px;
+        y: 0px;
+        width: alerta ? 312px : 540px;
+        height: 42px;
+        text: ciudad;
+        font-size: 37px;
+        font-weight: 600;
+        color: TintaMini.texto;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Renglon {
+        x: 16px;
+        y: 44px;
+        width: alerta ? 312px : 540px;
+        text: Tiempo.falla != "" ? Tiempo.falla : fecha;
+        color: Tiempo.falla != "" ? TintaMini.error : TintaMini.texto-suave;
+    }
+
+    // Con el rio a la vista no hay donde mas ver el amanecer
+    if !alerta && Tiempo.rio-nivel > 0: HorizontalLayout {
+        x: parent.width - self.width - 16px;
+        y: 14px;
+        width: self.preferred-width;
+        spacing: 20px;
+        DatoSolo { icono: "\u{e1c6}"; valor: Tiempo.amanecer; }
+        DatoSolo { icono: "\u{f159}"; valor: Tiempo.atardecer; }
+    }
+
+    if alerta: Rectangle {
+        property <int> n: Tiempo.alertas[0].nivel;
+        x: 340px;
+        y: 6px;
+        width: 500px;
+        height: 52px;
+        border-radius: 16px;
+        background: Alarma.fondo(n);
+        Rectangle {
+            border-radius: 16px;
+            background: Alarma.tinta(n).transparentize(leer.pressed ? 0.8 : leer.has-hover ? 0.9 : 1);
+        }
+        Simbolo {
+            x: 16px;
+            text: Tiempo.alertas[0].icono;
+            font-size: 26px;
+            color: Alarma.tinta(n);
+        }
+        Text {
+            x: 56px;
+            y: 7px;
+            width: 400px;
+            height: 20px;
+            text: Tiempo.alertas[0].titulo;
+            font-size: 15px;
+            font-weight: 600;
+            color: Alarma.tinta(n);
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 56px;
+            y: 27px;
+            width: 400px;
+            height: 18px;
+            text: Tiempo.alertas[0].cuando + (Tiempo.alertas.length > 1 ? ". " + @tr("And {} more", Tiempo.alertas.length - 1) : "");
+            font-size: 12.5px;
+            color: Alarma.tinta(n);
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Simbolo {
+            x: parent.width - 40px;
+            text: Tiempo.leyendo ? "\u{e5ce}" : "\u{e5cf}";
+            font-size: 24px;
+            color: Alarma.tinta(n);
+        }
+        leer := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: Tiempo.alertas[0].titulo;
+            clicked => { Tiempo.leyendo = !Tiempo.leyendo; }
+        }
+    }
+
+    // Ahora
+    Tarjeta {
+        x: 0px;
+        y: 72px;
+        width: 398px;
+        height: arriba;
+        Simbolo {
+            x: ab ? 20px : 24px;
+            y: ab ? 26px : 24px;
+            width: ab ? 64px : 104px;
+            height: self.width;
+            text: icono;
+            font-size: ab ? 64px : 100px;
+            color: TintaMini.secundario;
+        }
+        Text {
+            x: ab ? 98px : 148px;
+            y: ab ? 20px : 36px;
+            height: ab ? 50px : 66px;
+            text: grados;
+            font-size: ab ? 46px : 62px;
+            font-weight: 500;
+            color: TintaMini.primario;
+            vertical-alignment: center;
+        }
+        Renglon {
+            x: ab ? 98px : 148px;
+            y: ab ? 72px : 102px;
+            width: ab ? 190px : 240px;
+            text: estado;
+            font-size: ab ? 13px : 14px;
+            color: TintaMini.texto;
+        }
+        Renglon {
+            x: ab ? 98px : 148px;
+            y: ab ? 90px : 122px;
+            width: ab ? 190px : 240px;
+            text: sensacion;
+        }
+        DatoSolo {
+            x: ab ? 294px : 24px;
+            y: ab ? 14px : 176px;
+            chico: ab;
+            icono: "\u{efd8}";
+            valor: Tiempo.viento;
+        }
+        DatoSolo {
+            x: ab ? 294px : 154px;
+            y: ab ? 46px : 176px;
+            chico: ab;
+            icono: "\u{e798}";
+            valor: Tiempo.humedad;
+        }
+        DatoSolo {
+            x: ab ? 294px : 262px;
+            y: ab ? 78px : 176px;
+            chico: ab;
+            icono: Tiempo.tercero-icono;
+            valor: Tiempo.tercero;
+        }
+    }
+
+    if Tiempo.rio-nivel > 0: TarjetaRio {
+        x: 410px;
+        y: 72px;
+        width: 430px;
+        height: arriba;
+        junta: ab;
+    }
+    if Tiempo.rio-nivel == 0: TarjetaSol {
+        x: 410px;
+        y: 72px;
+        width: 430px;
+        height: arriba;
+        junta: ab;
+    }
+
+    if ab: TarjetaHoras {
+        property <bool> llego;
+        init => { self.llego = true; }
+        x: 0px;
+        y: llego ? 200px : 214px;
+        width: 840px;
+        height: 166px;
+        opacity: llego ? 1 : 0;
+        animate y { duration: paso; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        animate opacity { duration: paso * 0.6; }
+    }
+
+    for d[i] in Tiempo.dias: Rectangle {
+        property <length> w: (840px - 72px) / 7;
+        property <bool> es: Tiempo.elegido == i;
+        property <color> tinta: TintaMini.sobre-realce;
+        x: i * (w + 12px);
+        y: 84px + arriba + (ab ? 178px : 0px);
+        width: w;
+        height: 462px - self.y;
+        border-radius: 16px;
+        background: es ? TintaMini.realce : dia.has-hover ? TintaMini.contenedor-alto : TintaMini.contenedor;
+        animate background { duration: 250ms; }
+        animate y { duration: paso; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        clip: true;
+        Text {
+            y: ab ? 7px : 16px;
+            text: d.nombre;
+            font-size: 14px;
+            font-weight: 600;
+            color: es ? tinta : TintaMini.primario;
+        }
+        Simbolo {
+            y: ab ? 26px : 42px;
+            height: ab ? 32px : 40px;
+            text: d.icono;
+            font-size: ab ? 28px : 34px;
+            color: es ? tinta : TintaMini.secundario;
+        }
+        Text {
+            y: ab ? 60px : 90px;
+            text: d.rango;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: es ? tinta : TintaMini.terciario;
+        }
+        if !ab: Text {
+            y: 113px;
+            text: d.lluvia;
+            font-size: 12.5px;
+            color: TintaMini.texto-suave;
+        }
+        dia := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: d.nombre + ", " + d.rango + (d.lluvia != "" ? ", " + d.lluvia : "");
+            clicked => { Tiempo.elegir(es ? -1 : i); }
+        }
+    }
+
+    if Tiempo.leyendo && alerta: Lectura {
+        x: 0px;
+        y: 72px;
+        width: 840px;
+        height: 390px;
+    }
+}

@@ -1,0 +1,6 @@
+// Los colores de una alerta del tiempo (CAE-188), iguales en todos los esquemas: son los del SMN.
+export global Alarma {
+    // 1 amarilla, 2 naranja, 3 roja
+    pure public function fondo(n: int) -> color { return n >= 3 ? #c9302c : n == 2 ? #ff9d4d : #f4cf56; }
+    pure public function tinta(n: int) -> color { return n >= 3 ? #ffffff : #2a1a08; }
+}

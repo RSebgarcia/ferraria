@@ -36,6 +36,8 @@ pub enum Tipo {
     Alerta,
     /// Sale aunque este No molestar
     Urgente,
+    /// Una alerta del tiempo, con su nivel (CAE-188): sale siempre, y dura mas
+    Tiempo(i32),
 }
 
 thread_local! {
@@ -71,6 +73,19 @@ pub fn avisar_de(titulo: &str, mensaje: &str, foto: impl Fn(u32) -> Image) {
     }
 }
 
+/// Una alerta del tiempo o del rio. Da si salio.
+pub fn alarma(icono: &'static str, titulo: String, detalle: String, nivel: i32) -> bool {
+    PILA.with_borrow(|p| p.clone()).is_some_and(|p| {
+        let tipo = Tipo::Tiempo(nivel);
+        p.mostrar(icono, titulo, detalle, tipo, |_| Image::default())
+    })
+}
+
+/// Si un aviso comun saldria ahora donde esta el mouse.
+pub fn se_ve_aca() -> bool {
+    PILA.with_borrow(|p| p.as_ref().is_some_and(|p| monitor_libre(&p.mons).is_some()))
+}
+
 /// El monitor del mouse, si no hay un juego o un video tapandolo entero.
 pub fn monitor_libre(mons: &[Monitor]) -> Option<Monitor> {
     let m = mons[monitores::cual(mons, monitores::mouse())?];
@@ -101,11 +116,17 @@ impl Pila {
         mensaje: String,
         tipo: Tipo,
         foto: impl Fn(u32) -> Image,
-    ) {
-        let otro =
-            || (self.mons.iter().copied()).find(|m| tipo == Tipo::Pedido && !monitores::tapado(m));
-        let Some(m) = monitor_libre(&self.mons).or_else(otro) else {
-            return;
+    ) -> bool {
+        let del_tiempo = matches!(tipo, Tipo::Tiempo(_));
+        let mut mons = self.mons.iter().copied();
+        let otro = || mons.find(|m| (del_tiempo || tipo == Tipo::Pedido) && !monitores::tapado(m));
+        // Una alerta sale igual, aunque este todo tapado
+        let igual = || {
+            let i = monitores::cual(&self.mons, monitores::mouse()).unwrap_or(0);
+            self.mons.get(i).copied().filter(|_| del_tiempo)
+        };
+        let Some(m) = monitor_libre(&self.mons).or_else(otro).or_else(igual) else {
+            return false;
         };
         if self.modelo.row_count() == 0 {
             let w = self.panel.window();
@@ -124,6 +145,7 @@ impl Pila {
             titulo: titulo.into(),
             mensaje: mensaje.into(),
             alerta: matches!(tipo, Tipo::Alerta | Tipo::Urgente),
+            nivel: if let Tipo::Tiempo(n) = tipo { n } else { 0 },
             sale: false,
             foto: foto((40.0 * m.escala) as u32),
         });
@@ -133,8 +155,13 @@ impl Pila {
             self.sacar(viejo);
         }
         let yo = self.clone();
-        let ms = if tipo == Tipo::Comun { 3200 } else { 6000 };
+        let ms = match tipo {
+            Tipo::Comun => 3200,
+            Tipo::Tiempo(_) => 20_000,
+            _ => 6000,
+        };
         slint::Timer::single_shot(Duration::from_millis(ms), move || yo.sacar(id));
+        true
     }
 
     fn fila(&self, id: i32) -> Option<(usize, Tostada)> {

@@ -5,6 +5,7 @@ import { TintaMini } from "panel-mini.slint";
 import { Simbolo } from "panel-tablero.slint";
 import { Curva } from "cajon.slint";
 import { Editor, Diseno } from "editor-inactividad.slint";
+import { Alarma } from "alarma.slint";
 
 // Que piezas van en cada lugar (de arriba a la izquierda a abajo a la derecha)
 export struct LugarInactivo {
@@ -34,6 +35,9 @@ export global Escena {
     in property <string> clima-icono: "\u{f172}";
     in property <string> clima;
     in property <string> clima-detalle;
+    in property <int> alarma-nivel;
+    in property <string> alarma-icono;
+    in property <string> alarma;
     in property <image> tapa;
     in property <string> titulo;
     in property <string> artista;
@@ -363,11 +367,44 @@ component Pieza inherits Rectangle {
             font-weight: 600;
             color: Escena.tinta;
         }
-        if tipo == 2: Renglon {
-            u: root.u;
-            icono: Escena.clima-icono;
-            titulo: Escena.clima;
-            detalle: Escena.clima-detalle;
+        if tipo == 2: VerticalLayout {
+            spacing: 1.4 * u;
+            alignment: center;
+            HorizontalLayout {
+                alignment: root.columna == 0 ? start : root.columna == 2 ? end : center;
+                Renglon {
+                    u: root.u;
+                    icono: Escena.clima-icono;
+                    titulo: Escena.clima;
+                    detalle: Escena.clima-detalle;
+                }
+            }
+            // La alerta del tiempo, con su color (CAE-188)
+            if Escena.alarma-nivel > 0: HorizontalLayout {
+                alignment: root.columna == 0 ? start : root.columna == 2 ? end : center;
+                Rectangle {
+                    border-radius: self.height / 2;
+                    background: Alarma.fondo(Escena.alarma-nivel);
+                    HorizontalLayout {
+                        padding: 0.8 * u;
+                        padding-left: 1.4 * u;
+                        padding-right: 1.8 * u;
+                        spacing: 0.9 * u;
+                        Simbolo {
+                            text: Escena.alarma-icono;
+                            font-size: 2.8 * u;
+                            color: Alarma.tinta(Escena.alarma-nivel);
+                        }
+                        Text {
+                            text: Escena.alarma;
+                            font-size: 2 * u;
+                            font-weight: 600;
+                            color: Alarma.tinta(Escena.alarma-nivel);
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
         }
         if tipo == 3: Cancion {
             u: root.u;
