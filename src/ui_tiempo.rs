@@ -7,10 +7,11 @@ use crate::idioma::{self, corto, frase, mayuscula, tr, DIAS};
 use crate::rio::Rio;
 use crate::{agenda, avisos, ui_avisos};
 use crate::{AlertaTiempo, DiaTiempo, HoraTiempo, PanelTablero, Tiempo};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write;
+use std::time::{Duration, Instant};
 
 /// Con menos que esto en el dia, no llueve.
 const LLUEVE: f64 = 0.3;
@@ -24,6 +25,9 @@ thread_local! {
     static ULTIMO: RefCell<Option<Clima>> = const { RefCell::new(None) };
     /// Lo avisado: hasta que nivel y cuando se vio por ultima vez
     static DICHO: RefCell<HashMap<String, (i32, i64)>> = RefCell::default();
+    /// La temperatura como quedo dibujada, y lo que la mueve
+    static LINEA: RefCell<Vec<(f64, f64)>> = const { RefCell::new(Vec::new()) };
+    static SE_MUEVE: Timer = Timer::default();
 }
 
 /// Un numero con `n` decimales, con coma en castellano.
@@ -48,7 +52,7 @@ fn motivo(que: &str) -> (&'static str, String) {
         q if q.contains("nev") || q.contains("nieve") => ("\u{e2cd}", "snow"),
         q if q.contains("lluvia") => ("\u{f176}", "heavy rain"),
         q if q.contains("calor") => ("\u{f076}", "extreme heat"),
-        q if q.contains("fr\u{ed}o") => ("\u{f076}", "extreme cold"),
+        q if q.contains("fr\u{ed}o") || q.contains("frio") => ("\u{f076}", "extreme cold"),
         // Lo que no se conoce, como lo llama el SMN
         _ => return ("\u{e002}", q),
     };
@@ -156,32 +160,30 @@ fn leido(r: &Rio, hoy: &str) -> String {
     format!("{} {hora}", corto(DIAS[n]))
 }
 
-/// El recorrido y las alturas de las dos lineas: (linea, relleno, y de alerta, y de evacuacion).
+/// El recorrido, a lo ancho de la tarjeta y abajo de los datos: (linea, relleno, y de alerta, y de evacuacion).
 fn dibujo_rio(r: &Rio, junta: bool) -> (String, String, f64, f64) {
-    let (ancho, alto, x0) = if junta {
-        (430.0, 116.0, 204.0)
-    } else {
-        (430.0, 232.0, 226.0)
-    };
+    const ANCHO: f64 = 430.0;
+    let (alto, desde) = if junta { (116.0, 64.0) } else { (232.0, 110.0) };
     let v = match r.historia.len() {
         0 | 1 => vec![r.altura; 2],
         _ => r.historia.clone(),
     };
-    let aire = 0.12 * (r.evacuacion - r.alerta).max(1.0);
-    let abajo = v.iter().copied().fold(r.alerta - 0.15, f64::min) - aire;
-    let arriba = v.iter().copied().fold(r.evacuacion, f64::max) + aire;
-    let (m, h) = if junta {
-        (6.0, alto - 12.0)
-    } else {
-        (16.0, alto - 30.0)
-    };
-    let y = |v: f64| m + (arriba - v) / (arriba - abajo) * h;
-    let paso = (ancho - x0) / (v.len() - 1) as f64;
+    let arriba = v.iter().copied().fold(r.evacuacion, f64::max);
+    let abajo = v.iter().copied().fold(r.alerta, f64::min);
+    // Pixeles por metro: que entre todo, pero con lugar entre las dos lineas para escribir. Lo que quede mas abajo no
+    // se ve, que es de cuando el rio estaba lejos del limite
+    let todo = (alto - 6.0 - desde) / (arriba - abajo).max(0.1);
+    let legible = 17.0 / (r.evacuacion - r.alerta).max(0.05);
+    let entra = (alto - 18.0 - desde) / (arriba - r.alerta).max(0.1);
+    let k = todo.max(legible).min(entra);
+    let y = |v: f64| desde + (arriba - v) * k;
+    let paso = ANCHO / (v.len() - 1) as f64;
     let puntos: Vec<_> = (v.iter().enumerate())
-        .map(|(i, v)| (x0 + i as f64 * paso, y(*v)))
+        .map(|(i, v)| (i as f64 * paso, y(*v)))
         .collect();
     let linea = curva(&puntos);
-    let relleno = format!("{linea}L{ancho:.1} {alto}L{x0:.1} {alto}Z");
+    let hondo = puntos.iter().map(|p| p.1).fold(alto, f64::max);
+    let relleno = format!("{linea}L{ANCHO:.1} {hondo:.1}L0 {hondo:.1}Z");
     (linea, relleno, y(r.alerta), y(r.evacuacion))
 }
 
@@ -230,12 +232,8 @@ struct Arco {
 }
 
 /// El camino del sol, mas grueso cuanto mas fuerte: lo que ya paso, lo que falta y donde esta.
-fn arco(uv: &[Hora], sale: f64, pone: f64, ahora: f64, junta: bool) -> Arco {
-    let (cx, cy, rx, ry, fino, por) = if junta {
-        (108.0, 90.0, 84.0, 74.0, 2.0, 0.8)
-    } else {
-        (215.0, 158.0, 176.0, 134.0, 3.0, 1.35)
-    };
+fn arco(uv: &[Hora], sale: f64, pone: f64, ahora: f64) -> Arco {
+    let (cx, cy, rx, ry, fino, por) = (215.0, 158.0, 176.0, 134.0, 3.0, 1.35);
     let largo = (pone - sale).max(1.0);
     let angulo = |h: f64| std::f64::consts::PI * (1.0 - (h - sale) / largo);
     let fuerza = |h: f64| {
@@ -318,7 +316,8 @@ fn protector(hoy: &[Hora]) -> Option<(usize, usize)> {
 struct Horas {
     filas: Vec<HoraTiempo>,
     resumen: String,
-    linea: String,
+    /// La temperatura
+    puntos: Vec<(f64, f64)>,
     maxima: (f64, f64, String),
     minima: (f64, f64, String),
 }
@@ -410,7 +409,7 @@ fn por_hora(v: &[Hora], desde: usize, es_ahora: bool) -> Option<Horas> {
     Some(Horas {
         filas,
         resumen,
-        linea: curva(&puntos),
+        puntos,
         maxima: (x(ma), y(a), grados(a)),
         minima: (x(mi), y(b), grados(b)),
     })
@@ -437,6 +436,60 @@ pub fn volver(p: &PanelTablero) {
         t.set_elegido(-1);
         repintar(p);
     }
+}
+
+/// Cambia las filas sin hacerlas de nuevo, asi lo que se mueve se anima. Si no son las mismas, da el modelo nuevo.
+fn en_su_lugar<T: Clone + PartialEq + 'static>(
+    hay: ModelRc<T>,
+    filas: Vec<T>,
+) -> Option<ModelRc<T>> {
+    if hay.row_count() != filas.len() || filas.is_empty() {
+        return Some(ModelRc::new(VecModel::from(filas)));
+    }
+    for (i, f) in filas.into_iter().enumerate() {
+        if hay.row_data(i).as_ref() != Some(&f) {
+            hay.set_row_data(i, f);
+        }
+    }
+    None
+}
+
+/// La linea de la temperatura va de la forma que tenia a la nueva. `seguia` = el grafico ya estaba a la vista.
+fn mover_linea(p: &PanelTablero, hasta: Vec<(f64, f64)>, seguia: bool) {
+    const TARDA: f64 = 0.55;
+    let t = p.global::<Tiempo>();
+    let desde = LINEA.with_borrow_mut(|l| std::mem::replace(l, hasta.clone()));
+    if !p.get_abierto() || !p.get_animar() || (seguia && desde == hasta) {
+        if !SE_MUEVE.with(|m| m.running()) {
+            t.set_temperatura(curva(&hasta).into());
+        }
+        return;
+    }
+    // Recien abierto sale de una linea plana
+    let desde = if seguia && desde.len() == hasta.len() {
+        desde
+    } else {
+        hasta.iter().map(|p| (p.0, 84.0)).collect()
+    };
+    let (debil, empezo) = (p.as_weak(), Instant::now());
+    let paso = Duration::from_millis(16);
+    SE_MUEVE.with(|m| {
+        m.start(TimerMode::Repeated, paso, move || {
+            let k = (empezo.elapsed().as_secs_f64() / TARDA).min(1.0);
+            // Sale despacio y llega mas despacio, como las demas (la curva de panel-tiempo.slint)
+            let e = k * k * (3.0 - 2.0 * k);
+            let e = 1.0 - (1.0 - e).powi(2);
+            let va: Vec<_> = (desde.iter().zip(&hasta))
+                .map(|(a, b)| (b.0, a.1 + (b.1 - a.1) * e))
+                .collect();
+            if let Some(p) = debil.upgrade() {
+                p.global::<Tiempo>().set_temperatura(curva(&va).into());
+            }
+            if k >= 1.0 {
+                SE_MUEVE.with(|m| m.stop());
+            }
+        })
+    });
 }
 
 fn repintar(p: &PanelTablero) {
@@ -497,8 +550,8 @@ fn pintar(p: &PanelTablero, c: &Clima, ahora: i64) {
         None if llueve => por_hora(vienen, hora, true),
         None => None,
     };
-    let junta = horas.is_some();
-    t.set_abiertas(junta);
+    let antes = t.get_abiertas();
+    t.set_abiertas(horas.is_some());
     if let Some(h) = horas {
         t.set_horas_titulo(match elegido {
             Some(i) => {
@@ -507,9 +560,11 @@ fn pintar(p: &PanelTablero, c: &Clima, ahora: i64) {
             }
             None => tr("Next 24 hours").into(),
         });
-        t.set_horas(ModelRc::new(VecModel::from(h.filas)));
+        if let Some(m) = en_su_lugar(t.get_horas(), h.filas) {
+            t.set_horas(m);
+        }
         t.set_horas_resumen(h.resumen.into());
-        t.set_temperatura(h.linea.into());
+        mover_linea(p, h.puntos, antes);
         t.set_maxima_x(h.maxima.0 as f32);
         t.set_maxima_y(h.maxima.1 as f32);
         t.set_maxima(h.maxima.2.into());
@@ -544,7 +599,9 @@ fn pintar(p: &PanelTablero, c: &Clima, ahora: i64) {
             .into(),
         }
     });
-    t.set_dias(ModelRc::new(VecModel::from_iter(dias)));
+    if let Some(m) = en_su_lugar(t.get_dias(), dias.collect()) {
+        t.set_dias(m);
+    }
 
     // Las alertas
     let alertas: Vec<_> = (c.alertas.iter())
@@ -593,11 +650,17 @@ fn pintar(p: &PanelTablero, c: &Clima, ahora: i64) {
         t.set_rio_cuando(leido(r, &aca(ahora).0).into());
         t.set_rio_alerta(frase("Alert {}", &[&numero(r.alerta, 2)]).into());
         t.set_rio_evacuacion(frase("Evacuation {}", &[&numero(r.evacuacion, 2)]).into());
-        let (linea, relleno, alerta, evacuacion) = dibujo_rio(r, junta);
+        // En grande y en chico: al cambiar, uno se funde en el otro
+        let (linea, relleno, alerta, evacuacion) = dibujo_rio(r, false);
         t.set_rio_linea(linea.into());
         t.set_rio_relleno(relleno.into());
         t.set_rio_y_alerta(alerta as f32);
         t.set_rio_y_evacuacion(evacuacion as f32);
+        let (linea, relleno, alerta, evacuacion) = dibujo_rio(r, true);
+        t.set_rio_linea_chica(linea.into());
+        t.set_rio_relleno_chico(relleno.into());
+        t.set_rio_y_alerta_chica(alerta as f32);
+        t.set_rio_y_evacuacion_chica(evacuacion as f32);
         return;
     }
     t.set_tercero_icono("\u{f076}".into());
@@ -616,7 +679,7 @@ fn pintar(p: &PanelTablero, c: &Clima, ahora: i64) {
     // La hora del lugar es la del pronostico; el sol, a la mitad
     let va = c.ahora as f64 + 0.5;
     let de_dia = va > sale && va < pone;
-    let a = arco(hoy, sale, pone, if de_dia { va } else { sale }, junta);
+    let a = arco(hoy, sale, pone, if de_dia { va } else { sale });
     t.set_sol_se_ve(de_dia);
     t.set_sol_hecho(a.hecho.into());
     t.set_sol_falta(a.falta.into());
@@ -896,16 +959,33 @@ mod tests {
         assert_eq!(buen_rato(hoy, 10, 5.8, 20.1), Some(19));
         assert_eq!(buen_rato(hoy, 21, 5.8, 20.1), None);
         // De noche el sol queda en la punta
-        let a = arco(hoy, 5.8, 20.1, 23.0, false);
+        let a = arco(hoy, 5.8, 20.1, 23.0);
         assert!(a.falta.is_empty() && (a.sol.0 - 391.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn cambia_las_filas_sin_hacerlas_de_nuevo() {
+        let m = en_su_lugar(ModelRc::default(), vec![1, 2]).unwrap();
+        assert!(en_su_lugar(m.clone(), vec![1, 3]).is_none());
+        assert_eq!(m.iter().collect::<Vec<_>>(), [1, 3]);
+        assert_eq!(en_su_lugar(m, vec![1]).unwrap().row_count(), 1);
     }
 
     #[test]
     fn el_rio() {
         assert_eq!(limite(&rio(4.0)), "20 cm above the limit");
         assert_eq!(limite(&rio(3.56)), "Evacuation: 24 cm to go");
-        let (_, _, alerta, evacuacion) = dibujo_rio(&rio(4.0), true);
-        assert!(0.0 < evacuacion && evacuacion < alerta && alerta < 116.0);
+        for (junta, alto) in [(true, 116.0), (false, 232.0)] {
+            for altura in [3.5, 3.56, 4.0, 5.5] {
+                let (_, _, alerta, evacuacion) = dibujo_rio(&rio(altura), junta);
+                assert!(
+                    60.0 < evacuacion && evacuacion < alerta,
+                    "{altura} {alerta}"
+                );
+                // Abajo de la linea entra su nombre
+                assert!(alerta <= alto - 17.9, "{altura} {alerta}");
+            }
+        }
         let c = Clima {
             rio: Some(rio(4.0)),
             alertas: vec![self::alerta(Nivel::Naranja, "Tormentas", 0, 1)],
@@ -1030,7 +1110,7 @@ mod tests {
             "carteles",
             Box::new(move || p.window().take_snapshot().unwrap()),
         ));
-        slint::Timer::single_shot(std::time::Duration::from_millis(2000), move || {
+        Timer::single_shot(Duration::from_millis(2000), move || {
             for (nombre, foto) in &fotos {
                 let f = foto();
                 let color = image::ColorType::Rgba8;
@@ -1038,6 +1118,59 @@ mod tests {
                 image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
             }
             slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop().unwrap();
+    }
+
+    /// Cuadros de las transiciones, en FERRARIA_VOLCAR: abrir un dia, pasar a otro y volver a hoy.
+    /// `cargo test dibuja_los_cambios -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn dibuja_los_cambios() {
+        crate::pruebas::motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let p = PanelTablero::new().unwrap();
+        conectar(&p);
+        p.set_abierto(true);
+        p.set_pestana(crate::ui_tablero::TIEMPO);
+        p.set_clima_grados("24°C".into());
+        let mut lluvia = vec![0.0; 72];
+        lluvia.extend(LLUVIA);
+        let c = Clima {
+            rio: Some(rio(4.0)),
+            ..de_prueba(&lluvia, 11)
+        };
+        llego(&p, Some(&c));
+        let w = p.window();
+        w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+        w.set_size(slint::LogicalSize::new(1100.0, 560.0));
+        p.show().unwrap();
+        let (n, empezo) = (std::cell::Cell::new(0), Instant::now());
+        let fotos = RefCell::new(Vec::new());
+        let reloj = Timer::default();
+        reloj.start(TimerMode::Repeated, Duration::from_millis(5), move || {
+            let i = n.replace(n.get() + 1);
+            match i {
+                12 => p.global::<Tiempo>().invoke_elegir(5),
+                26 => p.global::<Tiempo>().invoke_elegir(3),
+                40 => p.global::<Tiempo>().invoke_elegir(-1),
+                54 => {
+                    for (i, f) in fotos.take().iter().enumerate() {
+                        let f: &slint::SharedPixelBuffer<slint::Rgba8Pixel> = f;
+                        let color = image::ColorType::Rgba8;
+                        let ruta = format!("{carpeta}/cambio-{i:02}.png");
+                        image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color)
+                            .unwrap();
+                    }
+                    return slint::quit_event_loop().unwrap();
+                }
+                _ => {}
+            }
+            if i < 12 {
+                return;
+            }
+            println!("{}: a los {:?}", i - 12, empezo.elapsed());
+            fotos.borrow_mut().push(p.window().take_snapshot().unwrap());
         });
         slint::run_event_loop().unwrap();
     }

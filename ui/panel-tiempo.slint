@@ -40,6 +40,11 @@ export global Tiempo {
     in property <string> rio-relleno;
     in property <length> rio-y-alerta;
     in property <length> rio-y-evacuacion;
+    // Lo mismo, para la tarjeta chica
+    in property <string> rio-linea-chica;
+    in property <string> rio-relleno-chico;
+    in property <length> rio-y-alerta-chica;
+    in property <length> rio-y-evacuacion-chica;
     in property <string> rio-alerta;
     in property <string> rio-evacuacion;
     // El sol y el aire
@@ -93,18 +98,18 @@ component Dibujo inherits Path {
 component DatoSolo inherits HorizontalLayout {
     in property <string> icono;
     in property <string> valor;
-    in property <bool> chico;
+    in property <float> t;
     spacing: 8px;
     height: 24px;
     Simbolo {
         width: 24px;
         text: icono;
-        font-size: chico ? 18px : 22px;
+        font-size: 22px - 4px * t;
         color: TintaMini.terciario;
     }
     Text {
         text: valor;
-        font-size: chico ? 13px : 13.5px;
+        font-size: 13.5px - 0.5px * t;
         font-weight: 600;
         color: TintaMini.texto;
         vertical-alignment: center;
@@ -121,124 +126,131 @@ component Punteada inherits Rectangle {
     }
 }
 
+component Limite inherits Rectangle {
+    in property <string> dice;
+    in property <color> tinta;
+    in property <bool> arriba;
+    in property <length> corrido;
+    x: 0px;
+    width: 430px;
+    height: 1px;
+    Punteada {
+        width: parent.width;
+        tinta: root.tinta;
+    }
+    Renglon {
+        x: parent.width - self.width - 14px - corrido;
+        y: arriba ? -18px : 1px;
+        height: 17px;
+        text: dice;
+        color: tinta;
+    }
+}
+
+// Los datos arriba y el recorrido de los ultimos dos dias abajo, a todo lo ancho
 component TarjetaRio inherits Tarjeta {
-    in property <bool> junta;
-    property <length> grafico: junta ? 204px : 226px;
-    Dibujo {
+    // 0 grande, 1 chica: con las horas a la vista todo se achica junto
+    in property <float> t;
+    pure function m(a: length, b: length) -> length { return a + (b - a) * t; }
+    // Desde abajo, que es donde se apoya el recorrido
+    property <length> evacua: self.height - m(232px - Tiempo.rio-y-evacuacion, 116px - Tiempo.rio-y-evacuacion-chica);
+    property <length> alerta: self.height - m(232px - Tiempo.rio-y-alerta, 116px - Tiempo.rio-y-alerta-chica);
+    for g in [
+        { alto: 232px, linea: Tiempo.rio-linea, relleno: Tiempo.rio-relleno, se-ve: 1 - t },
+        { alto: 116px, linea: Tiempo.rio-linea-chica, relleno: Tiempo.rio-relleno-chico, se-ve: t },
+    ]: Rectangle {
+        y: parent.height - g.alto;
         width: 430px;
-        height: junta ? 116px : 232px;
-        fill: TintaMini.primario.transparentize(0.84);
-        commands: Tiempo.rio-relleno;
+        height: g.alto;
+        opacity: g.se-ve;
+        Dibujo {
+            width: parent.width;
+            height: parent.height;
+            fill: TintaMini.primario.transparentize(0.84);
+            commands: g.relleno;
+        }
+        Dibujo {
+            width: parent.width;
+            height: parent.height;
+            stroke: TintaMini.primario;
+            stroke-width: 2.5px;
+            commands: g.linea;
+        }
     }
-    Dibujo {
-        width: 430px;
-        height: junta ? 116px : 232px;
-        stroke: TintaMini.primario;
-        stroke-width: 2.5px;
-        commands: Tiempo.rio-linea;
-    }
-    Punteada {
-        x: grafico;
-        y: Tiempo.rio-y-evacuacion;
-        width: parent.width - grafico;
+    // El rio termina a la derecha por encima de lo que ya paso: debajo de la linea siempre esta libre
+    Limite {
+        y: evacua;
+        dice: Tiempo.rio-evacuacion;
         tinta: TintaMini.error;
+        arriba: Tiempo.rio-nivel < 2;
     }
-    Punteada {
-        x: grafico;
-        y: Tiempo.rio-y-alerta;
-        width: parent.width - grafico;
+    Limite {
+        y: alerta;
+        dice: Tiempo.rio-alerta;
         tinta: TintaMini.terciario;
-    }
-    // Que el recorrido no tape los numeros
-    Rectangle {
-        x: grafico + 4px;
-        y: evacua.y;
-        width: evacua.preferred-width + 8px;
-        height: 18px;
-        border-radius: 6px;
-        background: TintaMini.contenedor.transparentize(0.2);
-    }
-    Rectangle {
-        x: grafico + 4px;
-        y: alerta.y;
-        width: alerta.preferred-width + 8px;
-        height: 18px;
-        border-radius: 6px;
-        background: TintaMini.contenedor.transparentize(0.2);
-    }
-    evacua := Renglon {
-        x: grafico + 8px;
-        // Debajo de su linea; si el rio no llego, arriba, que ahi esta libre
-        y: Tiempo.rio-y-evacuacion + (Tiempo.rio-nivel < 2 || Tiempo.rio-y-alerta - Tiempo.rio-y-evacuacion < 20px ? -19px : 2px);
-        text: Tiempo.rio-evacuacion;
-        color: TintaMini.error;
-    }
-    alerta := Renglon {
-        x: grafico + 8px;
-        y: Tiempo.rio-y-alerta + 2px;
-        text: Tiempo.rio-alerta;
-        color: TintaMini.terciario;
+        corrido: alerta - evacua < 15px ? 110px : 0px;
     }
     Renglon {
         x: 18px;
-        y: junta ? 10px : 16px;
-        width: grafico - 26px;
-        text: Tiempo.rio-nombre + (junta ? ", " + Tiempo.rio-cuando : "");
+        y: m(16px, 7px);
+        text: Tiempo.rio-nombre + ", " + Tiempo.rio-cuando;
     }
     Text {
         x: 18px;
-        y: junta ? 28px : 34px;
-        height: junta ? 38px : 50px;
+        y: m(36px, 24px);
+        height: m(52px, 34px);
         text: Tiempo.rio-altura;
-        font-size: junta ? 32px : 44px;
+        font-size: m(46px, 29px);
         font-weight: 500;
         color: Tiempo.rio-nivel >= 2 ? TintaMini.error : TintaMini.terciario;
         vertical-alignment: center;
     }
     Renglon {
-        x: 18px;
-        y: junta ? 68px : 90px;
-        width: grafico - 22px;
+        x: parent.width - self.width - 18px;
+        y: m(44px, 10px);
         text: Tiempo.rio-estado;
         font-size: 13.5px;
         font-weight: 600;
         color: TintaMini.texto;
     }
     Renglon {
-        x: 18px;
-        y: junta ? 88px : 112px;
-        width: grafico - 22px;
+        x: parent.width - self.width - 18px;
+        y: m(64px, 29px);
         text: Tiempo.rio-limite;
-    }
-    if !junta: Renglon {
-        x: 18px;
-        y: 134px;
-        width: grafico - 22px;
-        text: "Prefectura, " + Tiempo.rio-cuando;
     }
 }
 
 component TarjetaSol inherits Tarjeta {
-    in property <bool> junta;
-    property <length> medio: junta ? 108px : 215px;
-    property <length> textos: junta ? 226px : 20px;
-    Dibujo {
-        width: 430px;
-        height: junta ? 116px : 232px;
-        fill: TintaMini.terciario.transparentize(0.58);
-        commands: Tiempo.sol-falta;
-    }
-    Dibujo {
-        width: 430px;
-        height: junta ? 116px : 232px;
-        fill: TintaMini.terciario;
-        commands: Tiempo.sol-hecho;
+    // 0 grande, 1 chica: con las horas a la vista todo se achica junto
+    in property <float> t;
+    pure function m(a: length, b: length) -> length { return a + (b - a) * t; }
+    property <float> escala: 1 - 0.5 * t;
+    property <length> medio: m(215px, 108px);
+    property <length> textos: m(20px, 226px);
+    arco := Rectangle {
+        x: medio - 215px * escala;
+        y: m(0px, 11px);
+        width: 430px * escala;
+        height: 170px * escala;
+        for g in [
+            { dibujo: Tiempo.sol-falta, nada: 0.58 },
+            { dibujo: Tiempo.sol-hecho, nada: 0.0 },
+        ]: Path {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 430;
+            viewbox-height: 170;
+            fill: TintaMini.terciario.transparentize(g.nada);
+            commands: g.dibujo;
+        }
     }
     if Tiempo.sol-se-ve: Rectangle {
-        width: junta ? 22px : 32px;
+        width: m(32px, 22px);
         height: self.width;
-        x: Tiempo.sol-x - self.width / 2;
-        y: Tiempo.sol-y - self.height / 2;
+        x: arco.x + Tiempo.sol-x * escala - self.width / 2;
+        y: arco.y + Tiempo.sol-y * escala - self.height / 2;
         border-radius: self.width / 2;
         background: TintaMini.texto;
         border-width: 4px;
@@ -246,46 +258,42 @@ component TarjetaSol inherits Tarjeta {
     }
     Text {
         x: medio - self.width / 2;
-        y: junta ? 38px : 50px;
-        height: junta ? 40px : 66px;
+        y: m(50px, 38px);
+        height: m(66px, 40px);
         text: Tiempo.uv;
-        font-size: junta ? 32px : 56px;
+        font-size: m(56px, 32px);
         font-weight: 500;
         color: TintaMini.primario;
         vertical-alignment: center;
     }
     Renglon {
         x: medio - self.width / 2;
-        y: junta ? 76px : 112px;
+        y: m(112px, 76px);
         text: Tiempo.uv-nombre;
-        font-size: junta ? 12.5px : 14px;
+        font-size: m(14px, 12.5px);
         font-weight: 600;
         color: TintaMini.texto;
     }
-    if !junta: Renglon {
+    Renglon {
         x: medio - self.width / 2;
-        y: 131px;
+        y: m(131px, 95px);
         text: Tiempo.uv-maximo;
+        opacity: 1 - t;
     }
-    if junta: Renglon {
-        x: medio - self.width / 2;
-        y: 95px;
-        text: Tiempo.amanecer + "   " + Tiempo.atardecer;
-    }
-    if !junta: Renglon {
-        x: 39px - self.width / 2;
-        y: 162px;
+    Renglon {
+        x: m(39px, 76px) - self.width / 2;
+        y: m(162px, 95px);
         text: Tiempo.amanecer;
     }
-    if !junta: Renglon {
-        x: 391px - self.width / 2;
-        y: 162px;
+    Renglon {
+        x: m(391px, 140px) - self.width / 2;
+        y: m(162px, 95px);
         text: Tiempo.atardecer;
     }
     Renglon {
         x: textos;
-        y: junta ? 18px : 186px;
-        width: junta ? 194px : 222px;
+        y: m(186px, 18px);
+        width: m(222px, 194px);
         text: Tiempo.protector;
         font-size: 13.5px;
         font-weight: 600;
@@ -293,14 +301,14 @@ component TarjetaSol inherits Tarjeta {
     }
     Renglon {
         x: textos;
-        y: junta ? 38px : 205px;
-        width: junta ? 194px : 222px;
+        y: m(205px, 38px);
+        width: m(222px, 194px);
         text: Tiempo.salir;
     }
     if Tiempo.aire >= 0: Rectangle {
-        x: junta ? 226px : 256px;
-        y: junta ? 68px : 186px;
-        width: junta ? 186px : 154px;
+        x: m(256px, 226px);
+        y: m(186px, 68px);
+        width: m(154px, 186px);
         height: 30px;
         Renglon {
             x: 0px;
@@ -333,7 +341,23 @@ component TarjetaSol inherits Tarjeta {
     }
 }
 
+// La maxima y la minima, sobre la linea
+component Extremo inherits Text {
+    in property <length> medio;
+    in property <duration> paso;
+    height: 16px;
+    font-size: 13px;
+    font-weight: 600;
+    color: TintaMini.terciario;
+    vertical-alignment: center;
+    x: max(0px, min(808px - self.width, medio - self.width / 2));
+    animate x, y { duration: paso; easing: cubic-bezier(0.4, 0, 0.1, 1); }
+}
+
 component TarjetaHoras inherits Tarjeta {
+    in property <duration> dura;
+    // De 0 a 1 al abrirse: las barras crecen con ella
+    in property <float> t;
     property <int> encima: -1;
     property <length> paso: 808px / 24;
     Text {
@@ -381,6 +405,9 @@ component TarjetaHoras inherits Tarjeta {
         width: 808px;
         height: 120px;
         for h[i] in Tiempo.horas: Rectangle {
+            property <length> alto: h.alto;
+            property <length> barra: alto * t;
+            animate alto { duration: dura; easing: cubic-bezier(0.4, 0, 0.1, 1); }
             x: i * paso;
             y: 0px;
             width: paso;
@@ -389,16 +416,17 @@ component TarjetaHoras inherits Tarjeta {
             background: TintaMini.texto.transparentize(toque.has-hover ? 0.92 : 1);
             Rectangle {
                 width: 18px;
-                y: 100px - h.alto;
-                height: h.alto;
-                border-radius: min(5px, h.alto / 2);
+                y: 100px - barra;
+                height: barra;
+                border-radius: min(5px, barra / 2);
                 background: TintaMini.primario;
             }
             if h.milimetros != "": Text {
                 x: max(-i * paso, min((24 - i) * paso - self.width, (parent.width - self.width) / 2));
-                y: 100px - h.alto - 18px;
+                y: 100px - barra - 18px;
                 height: 16px;
                 text: h.milimetros;
+                opacity: h.alto > 0px ? min(1, barra / h.alto) : 0;
                 font-size: 13px;
                 font-weight: 600;
                 color: TintaMini.primario;
@@ -428,18 +456,17 @@ component TarjetaHoras inherits Tarjeta {
             stroke-width: 2.5px;
             commands: Tiempo.temperatura;
         }
-        for t in [
-            { x: Tiempo.maxima-x, y: Tiempo.maxima-y, texto: Tiempo.maxima },
-            { x: Tiempo.minima-x, y: Tiempo.minima-y, texto: Tiempo.minima },
-        ]: Text {
-            x: max(0px, min(parent.width - self.width, t.x - self.width / 2));
-            y: t.y - 21px;
-            height: 16px;
-            text: t.texto;
-            font-size: 13px;
-            font-weight: 600;
-            color: TintaMini.terciario;
-            vertical-alignment: center;
+        Extremo {
+            medio: Tiempo.maxima-x;
+            y: Tiempo.maxima-y - 21px;
+            text: Tiempo.maxima;
+            paso: dura;
+        }
+        Extremo {
+            medio: Tiempo.minima-x;
+            y: Tiempo.minima-y - 21px;
+            text: Tiempo.minima;
+            paso: dura;
         }
     }
 }
@@ -489,7 +516,7 @@ component Lectura inherits Rectangle {
                     font-weight: 600;
                     color: TintaMini.texto-suave;
                 }
-                Text {
+                if a.texto != "": Text {
                     text: a.texto;
                     font-size: 15px;
                     color: TintaMini.texto;
@@ -541,9 +568,12 @@ export component PestanaTiempo inherits Rectangle {
     in property <bool> animar: true;
     property <bool> ab: Tiempo.abiertas;
     property <bool> alerta: Tiempo.alertas.length > 0;
-    property <duration> paso: animar ? 500ms : 0ms;
-    property <length> arriba: ab ? 116px : 232px;
-    animate arriba { duration: paso; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    property <duration> paso: animar ? 550ms : 0ms;
+    // Lo que lleva abierto el grafico de las horas: todo lo demas se acomoda con el
+    property <float> t: ab ? 1 : 0;
+    animate t { duration: paso; easing: cubic-bezier(0.4, 0, 0.1, 1); }
+    pure function m(a: length, b: length) -> length { return a + (b - a) * t; }
+    property <length> arriba: m(232px, 116px);
 
     Text {
         x: 16px;
@@ -637,56 +667,56 @@ export component PestanaTiempo inherits Rectangle {
         width: 398px;
         height: arriba;
         Simbolo {
-            x: ab ? 20px : 24px;
-            y: ab ? 26px : 24px;
-            width: ab ? 64px : 104px;
+            x: m(24px, 20px);
+            y: m(24px, 26px);
+            width: m(104px, 64px);
             height: self.width;
             text: icono;
-            font-size: ab ? 64px : 100px;
+            font-size: m(100px, 64px);
             color: TintaMini.secundario;
         }
         Text {
-            x: ab ? 98px : 148px;
-            y: ab ? 20px : 36px;
-            height: ab ? 50px : 66px;
+            x: m(148px, 98px);
+            y: m(36px, 20px);
+            height: m(66px, 50px);
             text: grados;
-            font-size: ab ? 46px : 62px;
+            font-size: m(62px, 46px);
             font-weight: 500;
             color: TintaMini.primario;
             vertical-alignment: center;
         }
         Renglon {
-            x: ab ? 98px : 148px;
-            y: ab ? 72px : 102px;
-            width: ab ? 190px : 240px;
+            x: m(148px, 98px);
+            y: m(102px, 72px);
+            width: m(240px, 190px);
             text: estado;
-            font-size: ab ? 13px : 14px;
+            font-size: m(14px, 13px);
             color: TintaMini.texto;
         }
         Renglon {
-            x: ab ? 98px : 148px;
-            y: ab ? 90px : 122px;
-            width: ab ? 190px : 240px;
+            x: m(148px, 98px);
+            y: m(122px, 90px);
+            width: m(240px, 190px);
             text: sensacion;
         }
         DatoSolo {
-            x: ab ? 294px : 24px;
-            y: ab ? 14px : 176px;
-            chico: ab;
+            x: m(24px, 294px);
+            y: m(176px, 14px);
+            t: root.t;
             icono: "\u{efd8}";
             valor: Tiempo.viento;
         }
         DatoSolo {
-            x: ab ? 294px : 154px;
-            y: ab ? 46px : 176px;
-            chico: ab;
+            x: m(154px, 294px);
+            y: m(176px, 46px);
+            t: root.t;
             icono: "\u{e798}";
             valor: Tiempo.humedad;
         }
         DatoSolo {
-            x: ab ? 294px : 262px;
-            y: ab ? 78px : 176px;
-            chico: ab;
+            x: m(262px, 294px);
+            y: m(176px, 78px);
+            t: root.t;
             icono: Tiempo.tercero-icono;
             valor: Tiempo.tercero;
         }
@@ -697,67 +727,98 @@ export component PestanaTiempo inherits Rectangle {
         y: 72px;
         width: 430px;
         height: arriba;
-        junta: ab;
+        t: root.t;
     }
     if Tiempo.rio-nivel == 0: TarjetaSol {
         x: 410px;
         y: 72px;
         width: 430px;
         height: arriba;
-        junta: ab;
+        t: root.t;
     }
 
-    if ab: TarjetaHoras {
-        property <bool> llego;
-        init => { self.llego = true; }
+    // Se despliega y empuja los dias
+    if t > 0: TarjetaHoras {
         x: 0px;
-        y: llego ? 200px : 214px;
+        y: 84px + arriba;
         width: 840px;
-        height: 166px;
-        opacity: llego ? 1 : 0;
-        animate y { duration: paso; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-        animate opacity { duration: paso * 0.6; }
+        height: 166px * t;
+        opacity: t;
+        t: root.t;
+        dura: paso;
     }
 
+    property <length> ancho-dia: (840px - 72px) / 7;
+    property <length> y-dias: 84px + arriba + 178px * t;
     for d[i] in Tiempo.dias: Rectangle {
-        property <length> w: (840px - 72px) / 7;
+        x: i * (ancho-dia + 12px);
+        y: y-dias;
+        width: ancho-dia;
+        height: 462px - y-dias;
+        border-radius: 16px;
+        background: TintaMini.contenedor;
+    }
+    // El elegido: se corre de un dia al otro
+    property <int> ultimo;
+    property <int> elegido: Tiempo.elegido;
+    changed elegido => {
+        if (elegido >= 0) {
+            ultimo = elegido;
+        }
+    }
+    init => { ultimo = max(0, elegido); }
+    if Tiempo.dias.length > 0: Rectangle {
+        x: ultimo * (ancho-dia + 12px);
+        y: y-dias;
+        width: ancho-dia;
+        height: 462px - y-dias;
+        border-radius: 16px;
+        background: TintaMini.realce;
+        opacity: elegido >= 0 ? 1 : 0;
+        animate x { duration: paso * 0.8; easing: cubic-bezier(0.4, 0, 0.1, 1); }
+        animate opacity { duration: paso * 0.5; }
+    }
+    for d[i] in Tiempo.dias: Rectangle {
         property <bool> es: Tiempo.elegido == i;
         property <color> tinta: TintaMini.sobre-realce;
-        x: i * (w + 12px);
-        y: 84px + arriba + (ab ? 178px : 0px);
-        width: w;
-        height: 462px - self.y;
+        x: i * (ancho-dia + 12px);
+        y: y-dias;
+        width: ancho-dia;
+        height: 462px - y-dias;
         border-radius: 16px;
-        background: es ? TintaMini.realce : dia.has-hover ? TintaMini.contenedor-alto : TintaMini.contenedor;
-        animate background { duration: 250ms; }
-        animate y { duration: paso; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        background: TintaMini.texto.transparentize(dia.pressed ? 0.88 : dia.has-hover ? 0.94 : 1);
+        animate background { duration: 200ms; }
         clip: true;
         Text {
-            y: ab ? 7px : 16px;
+            y: m(16px, 7px);
             text: d.nombre;
             font-size: 14px;
             font-weight: 600;
             color: es ? tinta : TintaMini.primario;
+            animate color { duration: 250ms; }
         }
         Simbolo {
-            y: ab ? 26px : 42px;
-            height: ab ? 32px : 40px;
+            y: m(42px, 26px);
+            height: m(40px, 32px);
             text: d.icono;
-            font-size: ab ? 28px : 34px;
+            font-size: m(34px, 28px);
             color: es ? tinta : TintaMini.secundario;
+            animate color { duration: 250ms; }
         }
         Text {
-            y: ab ? 60px : 90px;
+            y: m(90px, 60px);
             text: d.rango;
             font-size: 12.5px;
             font-weight: 600;
             color: es ? tinta : TintaMini.terciario;
+            animate color { duration: 250ms; }
         }
-        if !ab: Text {
+        Text {
             y: 113px;
             text: d.lluvia;
             font-size: 12.5px;
             color: TintaMini.texto-suave;
+            opacity: max(0, 1 - t * 2);
         }
         dia := TouchArea {
             mouse-cursor: pointer;
@@ -767,9 +828,13 @@ export component PestanaTiempo inherits Rectangle {
         }
     }
 
-    if Tiempo.leyendo && alerta: Lectura {
+    property <float> lee: Tiempo.leyendo && alerta ? 1 : 0;
+    animate lee { duration: paso * 0.7; easing: cubic-bezier(0.4, 0, 0.1, 1); }
+    if lee > 0: Lectura {
         x: 0px;
-        y: 72px;
+        // Baja desde la alerta
+        y: 72px - 16px * (1 - lee);
+        opacity: lee;
         width: 840px;
         height: 390px;
     }

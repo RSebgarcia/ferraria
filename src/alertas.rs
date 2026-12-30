@@ -8,7 +8,7 @@ use crate::web::Servidor;
 use std::collections::{hash_map::Entry, HashMap};
 use windows_sys::core::w;
 
-const CARPETA: &str = "https://ssl.smn.gob.ar/feeds/CAP/";
+const CARPETA: &str = "/feeds/CAP/";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Nivel {
@@ -48,17 +48,22 @@ impl Smn {
     /// Las que cubren el lugar y no terminaron, la peor primero. None = no se pudo saber.
     pub fn mirar(&mut self, lat: f64, lon: f64, ahora: i64) -> Option<Vec<Alerta>> {
         let s = Servidor::nuevo(w!("ssl.smn.gob.ar"))?;
-        let bajar = |ruta: &str| {
+        let pedir = |ruta: &str| {
             let (codigo, b) = s.pedir(ruta, "", None, 2 * 1024 * 1024)?;
-            (codigo == 200).then(|| String::from_utf8_lossy(&b).into_owned())
+            Some((codigo, String::from_utf8_lossy(&b).into_owned()))
         };
-        let lista = enlaces(&bajar("/CAP/AR.php")?)?;
+        let lista = enlaces(&pedir("/CAP/AR.php")?.1)?;
         self.leidas.retain(|u, _| lista.contains(u));
         for u in lista {
-            let ruta = format!("/feeds/CAP/{}", u.strip_prefix(CARPETA)?);
             if let Entry::Vacant(v) = self.leidas.entry(u) {
-                // Si falta alguna no se sabe si es la de aca: queda lo de antes y se prueba de nuevo
-                v.insert(leer(&bajar(&ruta)?));
+                let (codigo, xml) = pedir(v.key())?;
+                match codigo {
+                    200 => v.insert(leer(&xml)),
+                    // Esta en la lista pero ya la sacaron
+                    404 => continue,
+                    // Si falta alguna no se sabe si es la de aca: queda lo de antes y se prueba de nuevo
+                    _ => return None,
+                };
             }
         }
         let cubren = (self.leidas.values().flatten())
@@ -67,15 +72,19 @@ impl Smn {
     }
 }
 
-/// Los archivos de la lista. None si no es la pagina de siempre: una lista vacia de verdad es otra cosa.
-fn enlaces(html: &str) -> Option<Vec<String>> {
-    if !html.contains("RSS CAP") || !html.contains("</html>") {
+/// Los archivos de la lista. A veces viene como una pagina y a veces como RSS: se buscan las direcciones, este como
+/// este. None si no es la lista: una vacia de verdad es otra cosa.
+fn enlaces(lista: &str) -> Option<Vec<String>> {
+    let es_ella = lista.contains("RSS CAP") && lista.contains("</html>")
+        || lista.contains("<rss") && lista.contains("</rss>");
+    if !es_ella {
         return None;
     }
-    let mut v: Vec<String> = (html.split("href=\"").skip(1))
-        .filter_map(|t| t.split('"').next())
-        .filter(|u| u.starts_with(CARPETA) && u.ends_with(".xml") && !u.contains(".."))
-        .map(String::from)
+    // Siempre se le piden al mismo servidor, diga lo que diga la direccion
+    let mut v: Vec<String> = (lista.split(CARPETA).skip(1))
+        .filter_map(|t| t.split(['"', '<', '\'', ' ', '\n']).next())
+        .filter(|u| u.ends_with(".xml") && !u.contains(".."))
+        .map(|u| format!("{CARPETA}{u}"))
         .collect();
     v.sort();
     v.dedup();
@@ -98,9 +107,9 @@ fn leer(xml: &str) -> Option<(Alerta, Vec<Zona>)> {
     let titulo = entidades(uno("headline"));
     let corto = titulo.contains("AVISO");
     let nivel = match uno("severity") {
-        _ if titulo.contains("ROJO") => Nivel::Roja,
+        _ if titulo.contains("ROJ") => Nivel::Roja,
         _ if titulo.contains("NARANJA") => Nivel::Naranja,
-        _ if titulo.contains("AMARILLO") => Nivel::Amarilla,
+        _ if titulo.contains("AMARILL") => Nivel::Amarilla,
         "Extreme" => Nivel::Roja,
         "Severe" => Nivel::Naranja,
         "Moderate" => Nivel::Amarilla,
@@ -113,15 +122,19 @@ fn leer(xml: &str) -> Option<(Alerta, Vec<Zona>)> {
     let desde = ["onset", "effective", "sent"].map(uno);
     let desde = desde.into_iter().find(|t| !t.is_empty())?;
     let zonas: Vec<Zona> = todos(xml, "polygon").map(zona).collect();
-    let texto = entidades(uno("description"));
+    // Los de calor vienen sin texto: " --- "
+    let limpio = |tag| entidades(uno(tag).trim_matches('-'));
+    let texto = limpio("description");
+    // "TEMPERATURAS EXTREMAS CALOR - ALERTA AMARILLA"
+    let que = uno("event").split(" - ALERTA").next().unwrap_or("");
     Some((
         Alerta {
             nivel,
-            que: oracion(&entidades(uno("event"))),
+            que: oracion(&entidades(que)),
             desde: hora(desde)?,
             hasta: hora(hasta)?,
             texto: if corto { oracion(&texto) } else { texto },
-            consejo: sin_numeros(&entidades(uno("instruction"))),
+            consejo: sin_numeros(&limpio("instruction")),
             corto,
         },
         zonas,
@@ -273,6 +286,17 @@ mod tests {
     }
 
     #[test]
+    fn lee_uno_de_calor() {
+        let x = "<cap:alert><cap:sent>2026-12-30T21:05:00-03:00</cap:sent><cap:status>Actual</cap:status><cap:msgType>Alert</cap:msgType><cap:event>TEMPERATURAS EXTREMAS CALOR - ALERTA AMARILLA</cap:event><cap:severity>Moderate</cap:severity><cap:expires>2026-12-31T21:05:00-03:00</cap:expires><cap:headline>ALERTA AMARILLA POR TEMPERATURAS EXTREMAS CALOR</cap:headline><cap:description> --- </cap:description><cap:instruction> --- </cap:instruction><cap:polygon>-46,-69.66 -46,-71.22 -45.92,-71.22</cap:polygon></cap:alert>";
+        let (a, _) = leer(x).unwrap();
+        assert_eq!((a.nivel, a.corto), (Nivel::Amarilla, false));
+        assert_eq!(a.que, "Temperaturas extremas calor");
+        assert!(a.texto.is_empty() && a.consejo.is_empty());
+        let roja = leer(&x.replace("AMARILLA", "ROJA")).unwrap().0;
+        assert_eq!(roja.nivel, Nivel::Roja);
+    }
+
+    #[test]
     fn junta_los_turnos() {
         let a = leer(VIENTO).unwrap().0;
         let con = |nivel, desde: i64, hasta: i64| Alerta {
@@ -294,8 +318,11 @@ mod tests {
 
     #[test]
     fn la_lista() {
-        let h = format!("<title>RSS CAP SMN</title><a href=\"{CARPETA}a/b.xml\"><a href=\"{CARPETA}a/b.xml\"><a href=\"https://otro.com/c.xml\"></html>");
-        assert_eq!(enlaces(&h).unwrap(), [format!("{CARPETA}a/b.xml")]);
+        let van = ["/feeds/CAP/a/b.xml", "/feeds/CAP/calor/1_cap_es.xml"];
+        let html = "<title>RSS CAP SMN</title><a href=\"https://ssl.smn.gob.ar/feeds/CAP/a/b.xml\"><a href=\"https://ssl.smn.gob.ar/feeds/CAP/a/b.xml\"><a href=\"http://forms.smn.gob.ar/feeds/CAP/calor/1_cap_es.xml\"><a href=\"https://otro.com/c.xml\"></html>";
+        assert_eq!(enlaces(html).unwrap(), van);
+        let rss = "<rss version=\"2.0\"><item><link>https://ssl.smn.gob.ar/feeds/CAP/a/b.xml</link><guid>http://forms.smn.gob.ar/feeds/CAP/calor/1_cap_es.xml</guid></item></rss>";
+        assert_eq!(enlaces(rss).unwrap(), van);
         assert!(enlaces("<html>Mantenimiento</html>").is_none());
         assert!(enlaces("RSS CAP</html>").unwrap().is_empty());
         assert_eq!(entidades("a & b &nada; &#225;"), "a & b &nada; á");
