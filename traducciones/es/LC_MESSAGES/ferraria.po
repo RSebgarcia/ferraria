@@ -2944,6 +2944,9 @@ msgstr "Al azar: sí"
 msgid "Shut down"
 msgstr "Apagar"
 
+msgid "Shut down. Hold to schedule it"
+msgstr "Apagar. Mantené apretado para programarlo"
+
 msgid "Shut down at"
 msgstr "Apagar a las"
 
