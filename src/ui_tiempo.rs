@@ -4,8 +4,9 @@
 use crate::alertas::{Alerta, Nivel};
 use crate::clima::{self, Clima, Hora};
 use crate::idioma::{self, corto, frase, mayuscula, tr, DIAS};
+use crate::rayos::Rayos;
 use crate::rio::Rio;
-use crate::{agenda, avisos, ui_avisos};
+use crate::{agenda, avisos, ui_avisos, ui_rayos};
 use crate::{AlertaTiempo, DiaTiempo, HoraTiempo, PanelTablero, Tiempo};
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -19,7 +20,10 @@ const LLUEVE: f64 = 0.3;
 const ARGENTINA: i64 = -3 * 3600;
 /// Una alerta que desaparece un rato (el SMN tarda en renovarla) y vuelve igual no se avisa de nuevo.
 const OLVIDO: i64 = 6 * 3600;
+/// Otra tormenta, un rato despues, si se avisa.
+const OTRA_TORMENTA: i64 = 3600;
 const AGUA: &str = "\u{f084}";
+const RAYO: &str = "\u{ea0b}";
 
 thread_local! {
     static ULTIMO: RefCell<Option<Clima>> = const { RefCell::new(None) };
@@ -103,15 +107,51 @@ fn cuando(a: &Alerta, ahora: i64) -> String {
     }
 }
 
+// --- Los rayos (CAE-189) ---
+
+/// Si hay tantos como para avisar: nivel, titulo y detalle.
+fn muchos_rayos(c: &Clima) -> Option<(i32, String, String)> {
+    let r = c.rayos.as_ref().filter(|r| r.nivel() > 0)?;
+    let titulo = match r.nivel() {
+        3 => tr("Very high lightning activity"),
+        _ if r.de_golpe => tr("Lightning picked up suddenly"),
+        _ => tr("High lightning activity"),
+    };
+    Some((r.nivel(), titulo.into(), cuantos_rayos(r)))
+}
+
+fn cuantos_rayos(r: &Rayos) -> String {
+    let n = r.por_minuto.round() as i64;
+    match r.cerca.map(|k| k.round().max(1.0) as i64) {
+        Some(km) if n > 0 => frase("{} flashes per minute, the nearest {} km away", &[&n, &km]),
+        Some(km) => frase("Nearest lightning {} km away", &[&km]),
+        None => String::new(),
+    }
+}
+
+/// Lo que no se pudo mirar: los rayos y las alertas.
+fn falla(c: &Clima) -> String {
+    let rayos = c.rayos.as_ref().and_then(|r| r.sin_mirar);
+    match (rayos, c.sin_mirar) {
+        (Some(_), Some(_)) => tr("Lightning and the SMN alerts could not be checked").into(),
+        (Some(None), _) => tr("Lightning could not be checked").into(),
+        (Some(Some(d)), _) => frase("Lightning was last checked at {}", &[&aca(d).1]),
+        (_, Some(None)) => tr("The SMN alerts could not be checked").into(),
+        (_, Some(Some(d))) => frase("The SMN alerts were last checked at {}", &[&aca(d).1]),
+        _ => String::new(),
+    }
+}
+
 /// Lo peor que pasa, para la barra y la pantalla de inactividad: nivel (1 a 3), icono y titulo.
 pub fn lo_peor(c: &Clima) -> Option<(i32, &'static str, String)> {
     let alerta = (c.alertas.first()).map(|a| (a.nivel as i32, motivo(&a.que).0, titulo(a)));
     let rio = (c.rio.as_ref().filter(|r| r.nivel() > 0))
         .map(|r| (nivel_rio(r), AGUA, titulo_rio(r).to_string()));
-    match (alerta, rio) {
-        (Some(a), Some(r)) => Some(if r.0 > a.0 { r } else { a }),
-        (a, r) => a.or(r),
-    }
+    let rayos = muchos_rayos(c).map(|r| (r.0, RAYO, r.1));
+    // Si empatan, lo que pasa ahora mismo
+    let mut todo: Vec<_> = [rayos, alerta, rio].into_iter().flatten().collect();
+    todo.sort_by_key(|x| std::cmp::Reverse(x.0));
+    todo.into_iter().next()
 }
 
 // --- El rio ---
@@ -514,6 +554,7 @@ pub fn llego(p: &PanelTablero, c: Option<&Clima>) {
             t.set_elegido(-1);
             for poner in [
                 Tiempo::set_falla,
+                Tiempo::set_rayos,
                 Tiempo::set_uv,
                 Tiempo::set_uv_nombre,
                 Tiempo::set_uv_maximo,
@@ -604,7 +645,7 @@ fn pintar(p: &PanelTablero, c: &Clima, ahora: i64) {
     }
 
     // Las alertas
-    let alertas: Vec<_> = (c.alertas.iter())
+    let mut alertas: Vec<_> = (c.alertas.iter())
         .map(|a| AlertaTiempo {
             nivel: a.nivel as i32,
             icono: motivo(&a.que).0.into(),
@@ -614,19 +655,32 @@ fn pintar(p: &PanelTablero, c: &Clima, ahora: i64) {
             consejo: a.consejo.as_str().into(),
         })
         .collect();
+    let mut pie = Vec::new();
+    if !alertas.is_empty() {
+        pie.push(tr("From Argentina's National Weather Service (SMN)."));
+    }
+    if let Some((nivel, titulo, detalle)) = muchos_rayos(c) {
+        let donde = alertas.partition_point(|a| a.nivel > nivel);
+        let fila = AlertaTiempo {
+            nivel,
+            icono: RAYO.into(),
+            titulo: titulo.into(),
+            cuando: detalle.into(),
+            texto: tr("Average of the last 10 minutes, within 30 km. It counts the flashes that stay in the clouds too, and the distance can be off by a few kilometers.").into(),
+            consejo: tr("Shutting down keeps your work safe. To protect the PC itself, unplug it.").into(),
+        };
+        alertas.insert(donde, fila);
+        pie.push(tr("Lightning seen by NOAA's GOES-19 satellite."));
+    }
+    // Con el cartel de arriba ya se dice; si son pocos, solo aca
+    let pocos = c.rayos.as_ref().filter(|r| r.nivel() == 0 && !r.vencido);
+    t.set_rayos(pocos.map_or(String::new(), cuantos_rayos).into());
     if alertas.is_empty() {
         t.set_leyendo(false);
     }
     t.set_alertas(ModelRc::new(VecModel::from(alertas)));
-    t.set_alertas_pie(tr("From Argentina's National Weather Service (SMN).").into());
-    t.set_falla(
-        match c.sin_mirar {
-            None => String::new(),
-            Some(None) => tr("The SMN alerts could not be checked").into(),
-            Some(Some(d)) => frase("The SMN alerts were last checked at {}", &[&aca(d).1]),
-        }
-        .into(),
-    );
+    t.set_alertas_pie(pie.join("\n").into());
+    t.set_falla(falla(c).into());
 
     // El rio, si llego al nivel de alerta
     let uv = hoy.get(hora).map_or(0, |h| h.uv.round() as i32);
@@ -695,7 +749,8 @@ fn pintar(p: &PanelTablero, c: &Clima, ahora: i64) {
         _ => tr("No sunscreen needed now").into(),
     });
     t.set_salir(
-        match buen_rato(hoy, hora, sale, pone).filter(|_| c.alertas.is_empty()) {
+        match buen_rato(hoy, hora, sale, pone).filter(|_| c.alertas.is_empty() && c.rayos.is_none())
+        {
             Some(h) if h == hora => tr("Good time to go out: now").into(),
             Some(h) => frase("Good time to go out: from {}", &[&h]).into(),
             None => Default::default(),
@@ -724,6 +779,15 @@ pub fn en_la_barra(c: &Clima) -> EnLaBarra {
         b.nivel = a.nivel as i32;
         b.icono = motivo(&a.que).0;
         b.ayuda = format!("{}\n{}", titulo(a), cuando(a, clima::ahora()));
+    }
+    if let Some((nivel, titulo, detalle)) = muchos_rayos(c).filter(|r| r.0 >= b.nivel) {
+        let resto = std::mem::take(&mut b.ayuda);
+        b = EnLaBarra {
+            nivel,
+            icono: RAYO,
+            ayuda: format!("{titulo}\n{detalle}\n{resto}").trim_end().into(),
+            ..b
+        };
     }
     if let Some(r) = c.rio.as_ref().filter(|r| r.nivel() > 0) {
         b.rio = numero(r.altura, 1);
@@ -776,9 +840,33 @@ fn novedades(
     v
 }
 
+/// Si toca avisar de los rayos: una vez por nivel mientras dura la tormenta.
+fn toca_avisar(dicho: &mut HashMap<String, (i32, i64)>, nivel: i32, ahora: i64) -> bool {
+    let (n, visto) = dicho.get("rayos").copied().unwrap_or((0, 0));
+    let sigue = ahora - visto < OTRA_TORMENTA;
+    let nuevo = !sigue || nivel > n;
+    dicho.insert(
+        "rayos".into(),
+        (if sigue { nivel.max(n) } else { nivel }, ahora),
+    );
+    nuevo
+}
+
+fn avisar_rayos(c: &Clima, ahora: i64) {
+    match muchos_rayos(c) {
+        Some((nivel, titulo, detalle)) => {
+            let nuevo = DICHO.with_borrow_mut(|d| toca_avisar(d, nivel, ahora));
+            ui_rayos::poner(nivel, titulo, detalle, nuevo);
+        }
+        None if c.rayos.is_none_or(|r| r.paso()) => ui_rayos::sacar(),
+        None => {}
+    }
+}
+
 /// Avisa lo nuevo. Lo amarillo espera si hay un juego o esta No molestar; lo naranja, lo rojo y la evacuacion no.
 pub fn avisar(c: &Clima) {
     let ahora = clima::ahora();
+    avisar_rayos(c, ahora);
     let libre = !avisos::no_molestar() && ui_avisos::se_ve_aca();
     DICHO.with_borrow_mut(|dicho| {
         for (clave, nivel, icono, titulo, detalle) in novedades(c, dicho, ahora) {
@@ -844,6 +932,7 @@ mod tests {
             alertas: Vec::new(),
             sin_mirar: None,
             rio: None,
+            rayos: None,
         }
     }
 
@@ -926,6 +1015,43 @@ mod tests {
         // Otra tormenta, al otro dia
         c.alertas = vec![alerta(Nivel::Amarilla, "Viento", 30, 36)];
         assert_eq!(ver(&c, 700 + 7 * 3600), [1]);
+    }
+
+    fn rayos(por_minuto: f64, km: f64) -> Option<Rayos> {
+        Some(Rayos {
+            por_minuto,
+            cerca: Some(km),
+            de_golpe: false,
+            sin_mirar: None,
+            vencido: false,
+        })
+    }
+
+    #[test]
+    fn los_rayos() {
+        let mut d = HashMap::new();
+        // Una vez por nivel, aunque baje y vuelva; en otra tormenta, de nuevo
+        for (nivel, minuto, avisa) in [
+            (2, 0, true),
+            (2, 1, false),
+            (3, 2, true),
+            (2, 3, false),
+            (3, 4, false),
+            (2, 90, true),
+            (3, 91, true),
+        ] {
+            assert_eq!(toca_avisar(&mut d, nivel, AHORA + minuto * 60), avisa);
+        }
+        let mut c = de_prueba(&[], 11);
+        c.alertas = vec![alerta(Nivel::Naranja, "Tormentas", -1, 7)];
+        c.rayos = rayos(9.0, 12.4);
+        assert!(muchos_rayos(&c).is_none() && lo_peor(&c).unwrap().1 != RAYO);
+        c.rayos = rayos(23.0, 0.3);
+        assert_eq!(lo_peor(&c).unwrap().1, RAYO);
+        let b = en_la_barra(&c);
+        assert!(b.nivel == 2 && b.icono == RAYO && b.ayuda.lines().count() == 4);
+        c.alertas[0].nivel = Nivel::Roja;
+        assert_ne!(en_la_barra(&c).icono, RAYO);
     }
 
     #[test]
@@ -1011,7 +1137,49 @@ mod tests {
         let mut fotos: Vec<(&str, Foto)> = Vec::new();
         let amarilla = || alerta(Nivel::Amarilla, "Viento", 1, 13);
         let naranja = || alerta(Nivel::Naranja, "Tormentas", -1, 7);
-        let casos: [(&str, Clima, i32, bool); 8] = [
+        let casos: [(&str, Clima, i32, bool); 12] = [
+            (
+                "rayos",
+                Clima {
+                    alertas: vec![amarilla()],
+                    rayos: rayos(23.0, 6.0),
+                    ..de_prueba(&LLUVIA, 0)
+                },
+                -1,
+                false,
+            ),
+            (
+                "rayos-texto",
+                Clima {
+                    alertas: vec![amarilla()],
+                    rayos: rayos(41.0, 3.0),
+                    ..de_prueba(&LLUVIA, 0)
+                },
+                -1,
+                true,
+            ),
+            (
+                "rayos-pocos",
+                Clima {
+                    rayos: rayos(4.0, 12.0),
+                    ..de_prueba(&LLUVIA, 0)
+                },
+                -1,
+                false,
+            ),
+            (
+                "rayos-falla",
+                Clima {
+                    alertas: vec![naranja()],
+                    rayos: rayos(0.0, 12.0).map(|r| Rayos {
+                        sin_mirar: Some(Some(AHORA)),
+                        ..r
+                    }),
+                    ..de_prueba(&LLUVIA, 0)
+                },
+                -1,
+                false,
+            ),
             ("sol", de_prueba(&[], 11), -1, false),
             ("lluvia", de_prueba(&LLUVIA, 0), -1, false),
             ("dia-seco", de_prueba(&LLUVIA, 11), 3, false),
@@ -1110,6 +1278,28 @@ mod tests {
             "carteles",
             Box::new(move || p.window().take_snapshot().unwrap()),
         ));
+        for (nombre, nivel, r) in [
+            ("cartel-naranja", 2, rayos(23.0, 6.0)),
+            ("cartel-rojo", 3, rayos(41.0, 3.0)),
+        ] {
+            let p = crate::PanelRayos::new().unwrap();
+            let c = Clima {
+                rayos: r,
+                ..de_prueba(&[], 17)
+            };
+            let (_, titulo, detalle) = muchos_rayos(&c).unwrap();
+            p.set_nivel(nivel);
+            p.set_titulo(titulo.into());
+            p.set_detalle(detalle.into());
+            let w = p.window();
+            w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+            w.set_size(slint::LogicalSize::new(432.0, 128.0));
+            p.show().unwrap();
+            fotos.push((
+                nombre,
+                Box::new(move || p.window().take_snapshot().unwrap()),
+            ));
+        }
         Timer::single_shot(Duration::from_millis(2000), move || {
             for (nombre, foto) in &fotos {
                 let f = foto();

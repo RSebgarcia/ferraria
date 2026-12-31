@@ -1387,6 +1387,12 @@ impl Ventana {
                         "From Prefectura Naval, near ports. Only shows up when the river is high",
                     ),
                     llave(
+                        "clima_rayos",
+                        "\u{ea0b}",
+                        "Lightning",
+                        "Seen by NOAA's GOES-19 satellite. Warns only when there is a lot nearby",
+                    ),
+                    llave(
                         "letras",
                         "\u{ec0b}",
                         "Synced lyrics",
@@ -1796,7 +1802,10 @@ impl Ventana {
                 ajustes::poner(o, v);
                 match o {
                     Opcion::Animaciones => ui_utilidades::repasar_animaciones(),
-                    Opcion::Clima | Opcion::ClimaAlertas | Opcion::ClimaRio => clima::despertar(),
+                    Opcion::Clima
+                    | Opcion::ClimaAlertas
+                    | Opcion::ClimaRio
+                    | Opcion::ClimaRayos => clima::despertar(),
                     Opcion::Letras => ui_tablero::con_letra(v),
                     Opcion::Plegar => ui_bandeja::repintar(),
                     Opcion::Reloj => ui_reloj::repasar(),

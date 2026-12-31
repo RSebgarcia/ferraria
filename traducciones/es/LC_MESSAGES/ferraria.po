@@ -4374,3 +4374,42 @@ msgstr "{}: silenciado"
 
 msgid "{}:00: {}°, {} ({}% chance), gusts of {} km/h"
 msgstr "{}:00: {}°, {} (probabilidad {} %), ráfagas de {} km/h"
+
+msgid "Lightning"
+msgstr "Rayos"
+
+msgid "Seen by NOAA's GOES-19 satellite. Warns only when there is a lot nearby"
+msgstr "Los ve el satélite GOES-19 de la NOAA. Sólo avisa si hay muchos cerca"
+
+msgid "Very high lightning activity"
+msgstr "Actividad eléctrica muy alta"
+
+msgid "High lightning activity"
+msgstr "Mucha actividad eléctrica"
+
+msgid "Lightning picked up suddenly"
+msgstr "La actividad eléctrica subió de golpe"
+
+msgid "{} flashes per minute, the nearest {} km away"
+msgstr "{} relámpagos por minuto, el más cercano a {} km"
+
+msgid "Nearest lightning {} km away"
+msgstr "El rayo más cercano, a {} km"
+
+msgid "Lightning and the SMN alerts could not be checked"
+msgstr "No se pudieron mirar los rayos ni las alertas del SMN"
+
+msgid "Lightning could not be checked"
+msgstr "No se pudieron mirar los rayos"
+
+msgid "Lightning was last checked at {}"
+msgstr "Rayos: sin datos desde las {}"
+
+msgid "Average of the last 10 minutes, within 30 km. It counts the flashes that stay in the clouds too, and the distance can be off by a few kilometers."
+msgstr "Promedio de los últimos 10 minutos, a menos de 30 km. Cuenta también los que quedan en las nubes, y la distancia puede errar por unos kilómetros."
+
+msgid "Shutting down keeps your work safe. To protect the PC itself, unplug it."
+msgstr "Apagar la PC cuida tu trabajo. Para proteger el equipo, además hay que desenchufarlo."
+
+msgid "Lightning seen by NOAA's GOES-19 satellite."
+msgstr "Los rayos los ve el satélite GOES-19 de la NOAA."

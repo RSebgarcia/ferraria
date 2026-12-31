@@ -1145,6 +1145,7 @@ version = "0.2.8"
 dependencies = [
  "image",
  "material-colors",
+ "miniz_oxide 0.9.1",
  "serde",
  "serde_json",
  "slint",
