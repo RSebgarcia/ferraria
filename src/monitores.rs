@@ -11,14 +11,18 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
-    GetWindowRect, IsZoomed, SetLayeredWindowAttributes, SetPropW, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, GWL_STYLE, HWND_BOTTOM, HWND_NOTOPMOST,
+    FindWindowW, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetPropW,
+    GetWindow, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, IsZoomed,
+    SetLayeredWindowAttributes, SetPropW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    WindowFromPoint, GA_ROOT, GWL_EXSTYLE, GWL_STYLE, GW_HWNDPREV, HWND_BOTTOM, HWND_NOTOPMOST,
     HWND_TOPMOST, LWA_ALPHA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WINDOWPOS, WM_NCACTIVATE, WM_NCPAINT,
     WM_WINDOWPOSCHANGING, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_VISIBLE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_VISIBLE,
 };
+
+/// La marca de las ventanas que van siempre arriba: el estilo de Windows lo pueden perder.
+const VA_ARRIBA: *const u16 = w!("FerrariaArriba");
 
 /// Un monitor, en pixeles fisicos.
 #[derive(Clone, Copy, Debug)]
@@ -127,6 +131,9 @@ pub fn ubicar(titulo: &str, capa: Capa) -> bool {
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         SetWindowSubclass(hwnd, Some(sin_marco), 3, 0);
+        if matches!(capa, Capa::Arriba | Capa::Aire) {
+            SetPropW(hwnd, VA_ARRIBA, hwnd);
+        }
         if matches!(capa, Capa::Fondo | Capa::Escritorio) {
             // Que nunca suba: cada vez que Windows la quiera mover en la pila, va al fondo
             SetWindowSubclass(hwnd, Some(siempre_al_fondo), 1, 0);
@@ -204,8 +211,25 @@ pub fn mostrar(titulo: &str, visible: bool) {
         let hwnd = FindWindowW(null(), t.as_ptr());
         if !hwnd.is_null() {
             ShowWindow(hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
+            if visible && hundida(hwnd) {
+                al_frente(titulo);
+            }
         }
     }
+}
+
+/// Si una de las que van siempre arriba quedo debajo de una ventana comun. No se sabe que las hunde, pero sin esto
+/// quedan asi hasta reiniciar (CAE-126). Solo entonces se la sube: si no, cambiaria el orden entre las nuestras.
+unsafe fn hundida(hwnd: HWND) -> bool {
+    let va_arriba = |h| GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
+    if GetPropW(hwnd, VA_ARRIBA).is_null() && !va_arriba(hwnd) {
+        return false;
+    }
+    // Con un tope: la pila puede cambiar mientras se la recorre
+    let encima = std::iter::successors(Some(hwnd), |h| {
+        Some(GetWindow(*h, GW_HWNDPREV)).filter(|h| !h.is_null())
+    });
+    (encima.skip(1).take(2000)).any(|h| IsWindowVisible(h) != 0 && !va_arriba(h))
 }
 
 /// La pone delante de las demas de su capa, sin darle el teclado.
@@ -307,7 +331,7 @@ mod tests {
     fn el_marco_de_la_barra() {
         use windows_sys::Win32::Graphics::Gdi::{GetPixel, GetWindowDC, ReleaseDC};
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            IsWindowVisible, SendMessageW, WM_CONTEXTMENU, WM_RBUTTONDOWN, WM_RBUTTONUP,
+            SendMessageW, WM_CONTEXTMENU, WM_RBUTTONDOWN, WM_RBUTTONUP,
         };
         const NOMBRE: &str = "ferraria-prueba-barra";
         crate::pruebas::motor_de_dibujo();
@@ -345,5 +369,66 @@ mod tests {
             });
         });
         slint::run_event_loop_until_quit().unwrap();
+    }
+
+    /// Hundida a la fuerza, al mostrarla vuelve adelante; si no estaba hundida, no cambia de lugar (CAE-126).
+    #[test]
+    #[ignore]
+    fn vuelve_adelante() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, HWND_TOP, WS_POPUP,
+        };
+        const NOMBRES: [&str; 3] = [
+            "ferraria-prueba-a",
+            "ferraria-prueba-b",
+            "ferraria-prueba-c",
+        ];
+        let nada = null_mut();
+        let v = NOMBRES.map(|t| unsafe {
+            let t: Vec<u16> = t.encode_utf16().chain(Some(0)).collect();
+            let (clase, lejos) = (w!("Static"), -30000);
+            CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                clase,
+                t.as_ptr(),
+                WS_POPUP,
+                lejos,
+                0,
+                50,
+                50,
+                nada,
+                nada,
+                nada,
+                null(),
+            )
+        });
+        let [a, b, comun] = v;
+        ubicar(NOMBRES[0], Capa::Arriba);
+        ubicar(NOMBRES[1], Capa::Arriba);
+        mostrar(NOMBRES[2], true);
+        let encima = |x: HWND, y: HWND| unsafe {
+            let mut h = GetWindow(y, GW_HWNDPREV);
+            while !h.is_null() && h != x {
+                h = GetWindow(h, GW_HWNDPREV);
+            }
+            h == x
+        };
+        assert!(encima(b, a) && encima(a, comun));
+        // Mostrarla de nuevo no la pasa delante de la otra
+        mostrar(NOMBRES[0], false);
+        mostrar(NOMBRES[0], true);
+        assert!(encima(b, a));
+        let f = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE;
+        unsafe { SetWindowPos(comun, HWND_TOP, 0, 0, 0, 0, f) };
+        mostrar(NOMBRES[0], false);
+        unsafe { SetWindowPos(a, comun, 0, 0, 0, 0, f) };
+        assert!(encima(comun, a), "no se pudo hundir");
+        mostrar(NOMBRES[0], true);
+        assert!(encima(a, comun) && !unsafe { hundida(a) });
+        // Una comun se queda en su lugar
+        assert!(!unsafe { hundida(comun) });
+        v.iter().for_each(|h| unsafe {
+            DestroyWindow(*h);
+        });
     }
 }
