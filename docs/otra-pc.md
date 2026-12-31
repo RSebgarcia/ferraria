@@ -189,6 +189,8 @@ Inicio del segundo monitor y la agenda entera.
 - **El Inicio** queda siempre sobre el escritorio del segundo monitor, a la derecha: hoy, el mes, las notas
   rápidas y el entreno con el bloque de foco (el pomodoro de Ferraria). **Abrir agenda** abre la agenda entera en
   ese monitor: Tablero (lo que viene, cómo vengo y los proyectos), Calendario, Recordatorios y Terminadas.
+- **Las notas del Inicio** se ven de cuatro formas, que se eligen en los ajustes, página Agenda, "Notas del Inicio" (CAE-190):
+  papelitos sueltos sobre el fondo, un taco con una nota a la vista, papelitos en su tarjeta o una lista, que es la de fábrica.
 - **Los avisos.** A la hora de cada recordatorio suena una campanita y sale un cartel con Hecho, En una hora y Cerrar. Desde
   las 20, si quedó algo de hoy, otro ofrece pasarlo a mañana. Lo ya atendido queda en `ferraria-agenda-avisos.json`.
 - **En el Inicio** también están el ojo, que muestra u oculta los iconos del escritorio, y los botones de YouTube (en una

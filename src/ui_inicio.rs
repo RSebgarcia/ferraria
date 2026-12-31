@@ -174,6 +174,23 @@ fn casillas(a: &Agenda, mes: &str, hoy: &str) -> Vec<DiaInicio> {
         .collect()
 }
 
+/// Un numero de 0 a 11 para el color y el giro de cada nota, de la mas nueva a la mas vieja. Sale del id, asi no cambia
+/// al anotar otra, y se corre si repite el color de una de las dos anteriores (la de al lado y la de arriba).
+fn tonos<'a>(ids: impl DoubleEndedIterator<Item = &'a str>) -> Vec<i32> {
+    let mut v: Vec<i32> = Vec::new();
+    for id in ids.rev() {
+        let n = id.bytes().fold(2166136261u32, |h, b| {
+            (h ^ u32::from(b)).wrapping_mul(16777619)
+        });
+        let n = ((n >> 16) % 12) as i32;
+        let repite = |t: i32| (v.iter().rev().take(2)).any(|o| o % 4 == t % 4 || o % 3 == t % 3);
+        let t = (n..n + 12).map(|t| t % 12).find(|t| !repite(*t));
+        v.push(t.unwrap_or(n));
+    }
+    v.reverse();
+    v
+}
+
 impl Inicio {
     fn repasar(&self, siempre: bool) {
         let hoy = hoy();
@@ -268,12 +285,22 @@ impl Inicio {
         p.set_dia_filas(ModelRc::new(VecModel::from(del_dia)));
         let mut notas: Vec<_> = a.notas.iter().collect();
         notas.sort_by_key(|n| std::cmp::Reverse(n.en));
-        let notas: Vec<_> = (notas.iter())
-            .map(|n| NotaInicio {
+        let tonos = tonos(notas.iter().map(|n| n.id.as_str()));
+        let notas: Vec<_> = (notas.iter().zip(tonos))
+            .map(|(n, tono)| NotaInicio {
                 id: n.id.as_str().into(),
                 texto: n.texto.as_str().into(),
+                tono,
             })
             .collect();
+        // Para los estilos de dos columnas: una nota a cada lado
+        let mitad = |resto: usize| -> ModelRc<NotaInicio> {
+            let v: Vec<_> = notas.iter().skip(resto).step_by(2).cloned().collect();
+            ModelRc::new(VecModel::from(v))
+        };
+        p.set_notas_pares(mitad(0));
+        p.set_notas_impares(mitad(1));
+        p.set_notas_estilo(ajustes::agenda().notas.as_str().into());
         p.set_notas(ModelRc::new(VecModel::from(notas)));
         self.pintar_hora();
     }
@@ -480,6 +507,19 @@ mod tests {
     }
 
     #[test]
+    fn los_colores_de_las_notas() {
+        let ids: Vec<_> = (0..40).map(|i| format!("nota{i}")).collect();
+        let v = tonos(ids.iter().map(|i| i.as_str()));
+        assert!(v.iter().all(|t| (0..12).contains(t)));
+        for t in v.windows(3) {
+            assert!(t[0] % 4 != t[1] % 4 && t[0] % 4 != t[2] % 4, "{t:?}");
+            assert!(t[0] % 3 != t[1] % 3 && t[0] % 3 != t[2] % 3, "{t:?}");
+        }
+        // Una nueva no cambia las que ya estaban
+        assert_eq!(tonos(ids[1..].iter().map(|i| i.as_str())), v[1..]);
+    }
+
+    #[test]
     fn el_segundo_monitor() {
         let m = |x, y| Monitor {
             x,
@@ -553,5 +593,133 @@ mod tests {
             slint::quit_event_loop().unwrap();
         });
         slint::run_event_loop().unwrap();
+    }
+
+    /// Los cuatro estilos de las notas (CAE-190), con ninguna, pocas y muchas; y se anota, se abre una larga y se borra.
+    /// `FERRARIA_VOLCAR=carpeta cargo test dibuja_las_notas -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_las_notas() {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        crate::pruebas::motor_de_dibujo();
+        let textos = [
+            "Comprar pilas para la linterna",
+            "Preguntar el horario del taller",
+            "Idea: ordenar las fotos del verano por mes",
+            "Medidas de la mesa: 160 x 80, y 75 de alto. Fijarse que entre entre la ventana y la biblioteca, dejando lugar para abrir la puerta",
+            "Llevar la bici a inflar",
+            "Regalo para Vera: libro de pájaros",
+            "Receta: 500 de harina, 300 de agua, 10 de sal",
+            "Devolver la escalera",
+        ];
+        let poner = |p: &PanelInicio, n: usize| {
+            let ids: Vec<_> = (0..n).map(|i| format!("n{i}")).collect();
+            let v: Vec<_> = (textos.iter().zip(&ids))
+                .zip(tonos(ids.iter().map(|i| i.as_str())))
+                .map(|((t, id), tono)| NotaInicio {
+                    id: id.into(),
+                    texto: (*t).into(),
+                    tono,
+                })
+                .collect();
+            let mitad = |r: usize| {
+                let v: Vec<_> = v.iter().skip(r).step_by(2).cloned().collect();
+                ModelRc::new(VecModel::from(v))
+            };
+            p.set_notas_pares(mitad(0));
+            p.set_notas_impares(mitad(1));
+            p.set_notas(ModelRc::new(VecModel::from(v)));
+        };
+        let volcar = |p: &PanelInicio, nombre: &str| {
+            let f = p.window().take_snapshot().unwrap();
+            if let Ok(c) = std::env::var("FERRARIA_VOLCAR") {
+                let color = image::ColorType::Rgba8;
+                let ruta = format!("{c}/{nombre}.png");
+                image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+            }
+        };
+        let esperar = |ms: u64| {
+            slint::Timer::single_shot(Duration::from_millis(ms), || {
+                slint::quit_event_loop().unwrap()
+            });
+            slint::run_event_loop().unwrap();
+        };
+        let p = PanelInicio::new().unwrap();
+        let w = p.window();
+        w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+        w.set_size(slint::LogicalSize::new(ANCHO, 1000.0));
+        p.set_prendido(true);
+        p.show().unwrap();
+        let hechas = Rc::new(RefCell::new(Vec::new()));
+        let h = hechas.clone();
+        p.on_anotar_nota(move |t| h.borrow_mut().push(format!("anota {t}")));
+        let h = hechas.clone();
+        p.on_borrar_nota(move |t| h.borrow_mut().push(format!("borra {t}")));
+        esperar(700);
+        for estilo in ["papeles", "taco", "tarjeta", "igual"] {
+            p.set_notas_estilo(estilo.into());
+            for n in [0, 3, 8] {
+                poner(&p, n);
+                esperar(450);
+                volcar(&p, &format!("{estilo}-{n}"));
+            }
+        }
+        // Con el tema claro y en castellano, y una nota larga abierta
+        let t = p.global::<crate::TintaMini>();
+        let de = slint::Color::from_rgb_u8;
+        let antes = (t.get_superficie(), t.get_texto(), t.get_contenedor_alto());
+        t.set_superficie(de(0xff, 0xf8, 0xf7));
+        t.set_texto(de(0x24, 0x18, 0x19));
+        t.set_contenedor_alto(de(0xf3, 0xe2, 0xe2));
+        t.set_primario(de(0x8f, 0x4a, 0x4b));
+        t.set_secundario(de(0x77, 0x56, 0x56));
+        t.set_terciario(de(0x75, 0x5a, 0x2f));
+        for estilo in ["papeles", "taco", "tarjeta", "igual"] {
+            p.set_notas_estilo(estilo.into());
+            esperar(450);
+            volcar(&p, &format!("{estilo}-claro"));
+        }
+        t.set_superficie(antes.0);
+        t.set_texto(antes.1);
+        t.set_contenedor_alto(antes.2);
+        // Las notas ocupan 300 px, arriba del boton de 56 y su separacion de 14
+        let arriba = 1000.0 - 56.0 - 14.0 - 300.0;
+        let clic = |x: f32, y: f32| {
+            let position = slint::LogicalPosition::new(x, arriba + y);
+            let button = PointerEventButton::Left;
+            w.dispatch_event(WindowEvent::PointerMoved { position });
+            w.dispatch_event(WindowEvent::PointerPressed { position, button });
+            w.dispatch_event(WindowEvent::PointerReleased { position, button });
+        };
+        let escribir = |t: &str| {
+            for c in t.chars() {
+                let text: slint::SharedString = c.into();
+                w.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                w.dispatch_event(WindowEvent::KeyReleased { text });
+            }
+        };
+        w.dispatch_event(WindowEvent::WindowActiveChanged(true));
+        // Donde se escribe y la X de la mas nueva, en cada estilo
+        for (estilo, campo, x) in [
+            ("papeles", (80.0, 40.0), (416.0, 20.0)),
+            ("taco", (80.0, 252.0), (390.0, 52.0)),
+            ("tarjeta", (80.0, 68.0), (201.0, 113.0)),
+            ("igual", (80.0, 68.0), (408.0, 114.0)),
+        ] {
+            p.set_notas_estilo(estilo.into());
+            poner(&p, 3);
+            esperar(300);
+            clic(campo.0, campo.1);
+            escribir("Una prueba");
+            esperar(100);
+            volcar(&p, &format!("{estilo}-escribe"));
+            escribir("\n");
+            assert_eq!(hechas.take(), ["anota Una prueba"], "{estilo}");
+            clic(x.0, x.1);
+            esperar(450);
+            volcar(&p, &format!("{estilo}-borra"));
+            clic(x.0 - 12.0, x.1 + 2.0);
+            assert_eq!(hechas.take(), ["borra n0"], "{estilo}");
+        }
     }
 }

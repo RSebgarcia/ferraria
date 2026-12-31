@@ -1,0 +1,585 @@
+// Las notas del Inicio (CAE-190), en cuatro estilos que se eligen en los ajustes de la agenda: papelitos sueltos sobre
+// el fondo ("papeles"), un taco con una nota a la vista ("taco"), papelitos adentro de una tarjeta ("tarjeta") y la
+// tarjeta de siempre ("igual"). En todos se escribe y Enter guarda, y se borra con la X y otro clic.
+import { TintaMini } from "panel-mini.slint";
+import { Simbolo } from "panel-tablero.slint";
+import { Pildora, Campo } from "panel-agenda.slint";
+
+// tono: de 0 a 11, siempre el mismo para la misma nota; de ahi salen su color y cuanto se tuerce
+export struct NotaInicio { id: string, texto: string, tono: int }
+
+// Los colores del papel no cambian con el tema; los de la tarjeta toman el tono del fondo
+global Papeleria {
+    out property <color> tinta: #2a1e15;
+    out property <color> tinta-suave: #2a1e15c8;
+    out property <string> letra: "Ink Free";
+    out property <[color]> papeles: [#f7dc83, #f6b6ae, #c3dca8, #b4d3e4];
+    out property <[float]> giros: [1.3, -1.6, 0.8];
+    pure function claro(c: color) -> color {
+        return hsv(c.to-hsv().hue, min(c.to-hsv().saturation, 0.38), 0.95);
+    }
+    out property <[color]> del-fondo: [
+        claro(TintaMini.terciario),
+        claro(TintaMini.primario),
+        claro(TintaMini.secundario),
+    ];
+}
+
+// Una hoja, torcida unos grados y con la punta de abajo a la izquierda redonda. El dibujo se tuerce; el texto no.
+component Hoja inherits Rectangle {
+    in property <float> giro;
+    in property <color> papel;
+    in property <float> punta: 13;
+    // La franja del pegamento
+    in property <float> franja: 13;
+    in property <bool> sombra: true;
+    property <float> g: giro * 0.01745;
+    animate g { duration: 350ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    property <float> an: self.width / 1px;
+    property <float> al: self.height / 1px;
+    // Girar unos pocos grados alrededor del centro
+    pure function gx(x: float, y: float) -> float { return x - (y - al / 2) * g; }
+    pure function gy(x: float, y: float) -> float { return y + (x - an / 2) * g; }
+    if sombra: Rectangle {
+        x: 6px;
+        y: 8px;
+        width: parent.width - 12px;
+        height: parent.height - 12px;
+        background: #2b0c0e40;
+        drop-shadow-blur: 10px;
+        drop-shadow-offset-y: 5px;
+        drop-shadow-color: #2b0c0ea0;
+    }
+    Path {
+        // Con aire alrededor: lo que se sale del dibujo no se pinta, y torcida se sale
+        x: -20px;
+        y: -20px;
+        width: parent.width + 40px;
+        height: parent.height + 40px;
+        viewbox-x: -20;
+        viewbox-y: -20;
+        viewbox-width: an + 40;
+        viewbox-height: al + 40;
+        fill: papel;
+        MoveTo { x: gx(0, 0); y: gy(0, 0); }
+        LineTo { x: gx(an, 0); y: gy(an, 0); }
+        LineTo { x: gx(an, al); y: gy(an, al); }
+        LineTo { x: gx(punta, al); y: gy(punta, al); }
+        QuadraticTo {
+            control-x: gx(0, al);
+            control-y: gy(0, al);
+            x: gx(0, al - punta);
+            y: gy(0, al - punta);
+        }
+        Close { }
+    }
+    if franja > 0: Path {
+        // Con aire alrededor: lo que se sale del dibujo no se pinta, y torcida se sale
+        x: -20px;
+        y: -20px;
+        width: parent.width + 40px;
+        height: parent.height + 40px;
+        viewbox-x: -20;
+        viewbox-y: -20;
+        viewbox-width: an + 40;
+        viewbox-height: al + 40;
+        fill: #00000012;
+        MoveTo { x: gx(0, 0); y: gy(0, 0); }
+        LineTo { x: gx(an, 0); y: gy(an, 0); }
+        LineTo { x: gx(an, franja); y: gy(an, franja); }
+        LineTo { x: gx(0, franja); y: gy(0, franja); }
+        Close { }
+    }
+    @children
+}
+
+// La X que aparece al pasar por la nota, y la pregunta antes de borrarla
+component Quitar inherits Rectangle {
+    in property <bool> cerca;
+    in property <bool> pregunta;
+    in property <color> tinta: TintaMini.texto-suave;
+    in property <color> tinta-encima: TintaMini.error;
+    out property <bool> encima: toque.has-hover;
+    callback pedir();
+    callback borrar();
+    width: 28px;
+    height: 28px;
+    if pregunta: Pildora {
+        x: parent.width - self.width;
+        texto: @tr("Delete?");
+        peligro: true;
+        clic => { root.borrar(); }
+    }
+    Simbolo {
+        visible: (root.cerca || toque.has-hover) && !root.pregunta;
+        text: "\u{e5cd}";
+        font-size: 16px;
+        color: toque.has-hover ? root.tinta-encima : root.tinta;
+    }
+    toque := TouchArea {
+        enabled: !root.pregunta;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: @tr("Delete the note");
+        clicked => { root.pedir(); }
+    }
+}
+
+// Lo escrito a mano. Esa letra viene en un solo grosor, y finito: dos veces en el mismo lugar se lee mejor
+component AMano inherits Rectangle {
+    in property <string> texto;
+    in property <length> letra;
+    preferred-height: abajo.preferred-height;
+    abajo := Text {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        text: texto;
+        font-family: Papeleria.letra;
+        font-size: letra;
+        color: Papeleria.tinta;
+        wrap: word-wrap;
+        overflow: elide;
+        accessible-role: none;
+    }
+    Text {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        text: texto;
+        font-family: Papeleria.letra;
+        font-size: letra;
+        color: Papeleria.tinta;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+}
+
+// Donde se escribe sobre el papel. Con `renglon`, en uno solo
+component Escribir inherits Rectangle {
+    in property <bool> renglon;
+    in property <length> letra: 18px;
+    callback guardar(string);
+    callback teclado();
+    preferred-height: max(entrada.preferred-height, pista.preferred-height);
+    clip: true;
+    pista := Text {
+        width: parent.width;
+        height: parent.height;
+        visible: entrada.text == "";
+        text: @tr("Write and press Enter");
+        font-family: Papeleria.letra;
+        font-size: root.letra;
+        color: Papeleria.tinta-suave;
+        vertical-alignment: root.renglon ? center : top;
+        overflow: elide;
+        wrap: root.renglon ? no-wrap : word-wrap;
+    }
+    entrada := TextInput {
+        x: 0px;
+        width: root.renglon ? max(parent.width, self.preferred-width + 4px) : parent.width;
+        height: parent.height;
+        single-line: root.renglon;
+        wrap: root.renglon ? no-wrap : word-wrap;
+        font-family: Papeleria.letra;
+        font-size: root.letra;
+        color: Papeleria.tinta;
+        selection-background-color: Papeleria.tinta;
+        selection-foreground-color: #f7dc83;
+        vertical-alignment: root.renglon ? center : top;
+        accessible-role: text-input;
+        accessible-label: @tr("New note");
+        cursor-position-changed(c) => {
+            if (!root.renglon) {
+                return;
+            }
+            if (self.x + c.x < 0px) {
+                self.x = -c.x;
+            } else if (self.x + c.x > parent.width - 4px) {
+                self.x = parent.width - 4px - c.x;
+            }
+        }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                self.text = "";
+                return accept;
+            }
+            if (e.text == Key.Return) {
+                if (!e.repeat && self.text != "") {
+                    root.guardar(self.text);
+                    self.text = "";
+                    self.x = 0px;
+                }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    // Encima del texto hasta que se escriba: el clic pide el teclado
+    TouchArea {
+        enabled: !entrada.has-focus;
+        mouse-cursor: text;
+        clicked => {
+            root.teclado();
+            entrada.focus();
+        }
+    }
+}
+
+// Una nota en su papelito. Muestra cuatro renglones; si tiene mas, un clic la abre
+component Papelito inherits Hoja {
+    in property <NotaInicio> n;
+    in property <bool> pregunta;
+    in property <length> letra: 18px;
+    in property <length> arriba: 22px;
+    in property <length> minimo;
+    in property <bool> torcido;
+    callback pedir();
+    callback borrar();
+    property <bool> abierta;
+    property <bool> larga: texto.preferred-height > cuatro.preferred-height + 1px;
+    height: max(minimo, arriba + (abierta || !larga ? texto.preferred-height : cuatro.preferred-height) + 14px);
+    giro: torcido && !toque.has-hover && !quitar.encima && !pregunta
+        ? Papeleria.giros[Math.mod(n.tono, 3)] : 0;
+    cuatro := Text {
+        visible: false;
+        text: "A\nA\nA\nA";
+        font-family: Papeleria.letra;
+        font-size: root.letra;
+    }
+    toque := TouchArea {
+        mouse-cursor: root.larga ? pointer : default;
+        clicked => { root.abierta = root.larga && !root.abierta; }
+    }
+    texto := AMano {
+        x: 14px;
+        y: root.arriba;
+        width: parent.width - 28px;
+        height: parent.height - self.y - 13px;
+        texto: n.texto;
+        letra: root.letra;
+    }
+    quitar := Quitar {
+        x: parent.width - self.width - 2px;
+        y: 1px;
+        cerca: toque.has-hover;
+        pregunta: root.pregunta;
+        tinta: Papeleria.tinta;
+        tinta-encima: #93000a;
+        pedir => { root.pedir(); }
+        borrar => { root.borrar(); }
+    }
+}
+
+component Titulo inherits Text {
+    x: 20px;
+    y: 14px;
+    height: 28px;
+    text: @tr("Notes");
+    font-family: "Rubik";
+    font-size: 17px;
+    font-weight: 600;
+    color: TintaMini.texto;
+    vertical-alignment: center;
+}
+
+component Pasar inherits Rectangle {
+    in property <string> icono;
+    in property <string> nombre;
+    callback clic();
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    background: Papeleria.tinta.transparentize(toque.pressed ? 0.8 : toque.has-hover ? 0.9 : 1);
+    Simbolo {
+        text: icono;
+        font-size: 20px;
+        color: Papeleria.tinta;
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: nombre;
+        clicked => { root.clic(); }
+    }
+}
+
+export component NotasInicio inherits Rectangle {
+    in property <string> estilo: "igual";
+    // La mas nueva primero; y las mismas repartidas en dos columnas: la primera, la tercera... y las otras
+    in property <[NotaInicio]> notas;
+    in property <[NotaInicio]> pares;
+    in property <[NotaInicio]> impares;
+    in-out property <string> por-borrar;
+    callback anotar(string);
+    callback borrar(string);
+    callback teclado();
+    // La que se ve en el taco
+    in-out property <int> cual;
+    property <int> vista: max(0, min(cual, notas.length - 1));
+    function sacar(id: string) {
+        root.por-borrar = "";
+        root.borrar(id);
+    }
+    function guardar(t: string) {
+        root.cual = 0;
+        root.anotar(t);
+    }
+
+    if estilo == "papeles": Flickable {
+        content-width: self.width;
+        content-height: max(self.height, sueltas.preferred-height);
+        sueltas := HorizontalLayout {
+            width: parent.width;
+            alignment: stretch;
+            padding: 5px;
+            padding-bottom: 16px;
+            spacing: 14px;
+            VerticalLayout {
+                width: (sueltas.width - 24px) / 2;
+                alignment: start;
+                spacing: 14px;
+                Hoja {
+                    papel: Papeleria.papeles[0];
+                    giro: -1.1;
+                    height: max(112px, campo.preferred-height + 36px);
+                    campo := Escribir {
+                        x: 14px;
+                        y: 22px;
+                        width: parent.width - 28px;
+                        height: parent.height - 36px;
+                        guardar(t) => { root.guardar(t); }
+                        teclado => { root.teclado(); }
+                    }
+                }
+                for n in root.impares: Papelito {
+                    n: n;
+                    torcido: true;
+                    minimo: 112px;
+                    papel: Papeleria.papeles[Math.mod(n.tono, 4)];
+                    pregunta: root.por-borrar == n.id;
+                    pedir => { root.por-borrar = n.id; }
+                    borrar => { root.sacar(n.id); }
+                }
+            }
+            VerticalLayout {
+                width: (sueltas.width - 24px) / 2;
+                alignment: start;
+                spacing: 14px;
+                for n in root.pares: Papelito {
+                    n: n;
+                    torcido: true;
+                    minimo: 112px;
+                    papel: Papeleria.papeles[Math.mod(n.tono, 4)];
+                    pregunta: root.por-borrar == n.id;
+                    pedir => { root.por-borrar = n.id; }
+                    borrar => { root.sacar(n.id); }
+                }
+            }
+        }
+    }
+
+    if estilo == "taco": Rectangle {
+        // Las de abajo, segun cuantas haya
+        if root.notas.length > 2: Hoja {
+            x: 26px;
+            y: 12px;
+            width: parent.width - 52px;
+            height: parent.height - 36px;
+            papel: #dfb552;
+            giro: 2.6;
+            punta: 20;
+            franja: 0;
+            sombra: false;
+        }
+        if root.notas.length > 1: Hoja {
+            x: 26px;
+            y: 12px;
+            width: parent.width - 52px;
+            height: parent.height - 36px;
+            papel: #eac765;
+            giro: -1.8;
+            punta: 20;
+            franja: 0;
+            sombra: false;
+        }
+        Hoja {
+            x: 26px;
+            y: 12px;
+            width: parent.width - 52px;
+            height: parent.height - 36px;
+            papel: Papeleria.papeles[0];
+            punta: 20;
+            franja: 18;
+            Flickable {
+                x: 24px;
+                y: 34px;
+                width: parent.width - 48px;
+                height: parent.height - 34px - 56px;
+                content-width: self.width;
+                content-height: max(self.height, grande.preferred-height);
+                sobre := TouchArea { }
+                grande := AMano {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width - 24px;
+                    height: self.preferred-height;
+                    texto: root.notas.length > 0 ? root.notas[root.vista].texto : @tr("No notes yet.");
+                    letra: 23px;
+                }
+            }
+            if root.notas.length > 0: Quitar {
+                x: parent.width - self.width - 10px;
+                y: 26px;
+                cerca: sobre.has-hover;
+                pregunta: root.por-borrar == root.notas[root.vista].id;
+                tinta: Papeleria.tinta;
+                tinta-encima: #93000a;
+                pedir => { root.por-borrar = root.notas[root.vista].id; }
+                borrar => { root.sacar(root.notas[root.vista].id); }
+            }
+            Rectangle {
+                x: 24px;
+                y: parent.height - 50px;
+                width: parent.width - 48px;
+                height: 1px;
+                background: Papeleria.tinta.transparentize(0.8);
+            }
+            HorizontalLayout {
+                x: 24px;
+                y: parent.height - 44px;
+                width: parent.width - 44px;
+                height: 34px;
+                spacing: 4px;
+                Escribir {
+                    renglon: true;
+                    horizontal-stretch: 1;
+                    guardar(t) => { root.guardar(t); }
+                    teclado => { root.teclado(); }
+                }
+                if root.notas.length > 1: Pasar {
+                    icono: "\u{e5cb}";
+                    nombre: @tr("Previous note");
+                    clic => {
+                        root.por-borrar = "";
+                        root.cual = root.vista == 0 ? root.notas.length - 1 : root.vista - 1;
+                    }
+                }
+                if root.notas.length > 1: Text {
+                    text: @tr("{} of {}", root.vista + 1, root.notas.length);
+                    font-size: 12.5px;
+                    font-weight: 600;
+                    color: Papeleria.tinta;
+                    vertical-alignment: center;
+                }
+                if root.notas.length > 1: Pasar {
+                    icono: "\u{e5cc}";
+                    nombre: @tr("Next note");
+                    clic => {
+                        root.por-borrar = "";
+                        root.cual = root.vista + 1 >= root.notas.length ? 0 : root.vista + 1;
+                    }
+                }
+            }
+        }
+    }
+
+    if estilo != "papeles" && estilo != "taco": Rectangle {
+        border-radius: 24px;
+        background: TintaMini.superficie.transparentize(0.08);
+        clip: true;
+        Titulo { }
+        Campo {
+            x: 14px;
+            y: 48px;
+            width: parent.width - 28px;
+            pista: @tr("Jot down anything (Enter saves)");
+            nombre: @tr("New note");
+            aceptar => {
+                if (self.texto != "") {
+                    root.guardar(self.texto);
+                    self.texto = "";
+                }
+            }
+            escapar => { self.texto = ""; }
+            teclado => { root.teclado(); }
+        }
+        if root.notas.length == 0: Text {
+            y: 98px;
+            height: parent.height - 98px - 24px;
+            text: @tr("No notes yet.");
+            font-size: 13px;
+            color: TintaMini.texto-suave;
+            vertical-alignment: center;
+        }
+        if root.estilo == "tarjeta": Flickable {
+            x: 14px;
+            y: 98px;
+            width: parent.width - 28px;
+            height: parent.height - self.y - 10px;
+            content-width: self.width;
+            content-height: max(self.height, adentro.preferred-height);
+            adentro := HorizontalLayout {
+                width: parent.width;
+                spacing: 10px;
+                padding-bottom: 6px;
+                for columna in [root.pares, root.impares]: VerticalLayout {
+                    width: (adentro.width - 10px) / 2;
+                    alignment: start;
+                    spacing: 10px;
+                    for n in columna: Papelito {
+                        n: n;
+                        sombra: false;
+                        franja: 0;
+                        arriba: 13px;
+                        letra: 17px;
+                        minimo: 70px;
+                        papel: Papeleria.del-fondo[Math.mod(n.tono, 3)];
+                        pregunta: root.por-borrar == n.id;
+                        pedir => { root.por-borrar = n.id; }
+                        borrar => { root.sacar(n.id); }
+                    }
+                }
+            }
+        }
+        if root.estilo != "tarjeta": Flickable {
+            x: 14px;
+            y: 98px;
+            width: parent.width - 28px;
+            height: parent.height - self.y - 10px;
+            content-width: self.width;
+            content-height: max(self.height, lista.preferred-height);
+            lista := VerticalLayout {
+                width: parent.width;
+                alignment: start;
+                spacing: 2px;
+                for n in root.notas: Rectangle {
+                    height: texto.preferred-height + 14px;
+                    border-radius: 12px;
+                    background: TintaMini.texto.transparentize(encima.has-hover || quitar.encima ? 0.94 : 1);
+                    encima := TouchArea { }
+                    texto := Text {
+                        x: 8px;
+                        y: 7px;
+                        width: parent.width - 16px - 30px;
+                        height: self.preferred-height;
+                        text: n.texto;
+                        font-size: 13px;
+                        color: TintaMini.texto;
+                        wrap: word-wrap;
+                    }
+                    quitar := Quitar {
+                        x: parent.width - self.width - 4px;
+                        y: 2px;
+                        cerca: encima.has-hover;
+                        pregunta: root.por-borrar == n.id;
+                        pedir => { root.por-borrar = n.id; }
+                        borrar => { root.sacar(n.id); }
+                    }
+                }
+            }
+        }
+    }
+}

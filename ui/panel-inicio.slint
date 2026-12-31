@@ -4,11 +4,12 @@
 // libre para los videos. Las medidas estan tambien en src/ui_inicio.rs.
 import { TintaMini } from "panel-mini.slint";
 import { Simbolo, Linea } from "panel-tablero.slint";
-import { FilaAgenda, Pildora, Campo, TareaAgenda } from "panel-agenda.slint";
+import { FilaAgenda, Pildora, TareaAgenda } from "panel-agenda.slint";
+import { NotasInicio, NotaInicio } from "notas-inicio.slint";
+export { NotaInicio }
 
 // Una casilla del mes. puntos: cuantas cosas tiene (hasta 3)
 export struct DiaInicio { numero: int, fecha: string, del-mes: bool, hoy: bool, puntos: int }
-export struct NotaInicio { id: string, texto: string }
 
 component Tarjeta inherits Rectangle {
     in property <string> titulo;
@@ -77,6 +78,9 @@ export component PanelInicio inherits Window {
     in property <[FilaAgenda]> dia-filas;
     // Las notas, la mas nueva primero
     in property <[NotaInicio]> notas;
+    in property <[NotaInicio]> notas-pares;
+    in property <[NotaInicio]> notas-impares;
+    in property <string> notas-estilo: "igual";
     in-out property <string> nota-por-borrar;
     callback tildar(string);
     callback editar(string);
@@ -292,101 +296,20 @@ export component PanelInicio inherits Window {
             }
         }
 
-        // Las notas: una nota adhesiva
-        notas := Rectangle {
+        // Las notas, como se eligio en los ajustes
+        notas := NotasInicio {
             x: 0px;
             y: mes.y + mes.height + 14px;
             width: parent.width;
             height: 300px;
-            border-radius: 24px;
-            background: TintaMini.contenedor-terciario;
-            clip: true;
-            Text {
-                x: 20px;
-                y: 14px;
-                height: 28px;
-                text: @tr("Notes");
-                font-family: "Rubik";
-                font-size: 17px;
-                font-weight: 600;
-                color: TintaMini.texto;
-                vertical-alignment: center;
-            }
-            nueva := Campo {
-                x: 14px;
-                y: 48px;
-                width: parent.width - 28px;
-                pista: @tr("Jot down anything (Enter saves)");
-                nombre: @tr("New note");
-                aceptar => {
-                    if (self.texto != "") {
-                        root.anotar-nota(self.texto);
-                        self.texto = "";
-                    }
-                }
-                escapar => { self.texto = ""; }
-                teclado => { root.teclado(); }
-            }
-            Flickable {
-                x: 14px;
-                y: 98px;
-                width: parent.width - 28px;
-                height: parent.height - self.y - 10px;
-                content-width: self.width;
-                content-height: max(self.height, las-notas.preferred-height);
-                las-notas := VerticalLayout {
-                    width: parent.width;
-                    alignment: start;
-                    spacing: 2px;
-                    for n in root.notas: Rectangle {
-                        height: texto.preferred-height + 14px;
-                        border-radius: 12px;
-                        background: TintaMini.texto.transparentize(encima.has-hover || quitar.has-hover ? 0.94 : 1);
-                        encima := TouchArea { }
-                        texto := Text {
-                            x: 8px;
-                            y: 7px;
-                            width: parent.width - 16px - 30px;
-                            height: self.preferred-height;
-                            text: n.texto;
-                            font-size: 13px;
-                            color: TintaMini.texto;
-                            wrap: word-wrap;
-                        }
-                        if root.nota-por-borrar == n.id: Pildora {
-                            x: parent.width - self.width - 4px;
-                            y: 4px;
-                            texto: @tr("Delete?");
-                            peligro: true;
-                            clic => {
-                                root.nota-por-borrar = "";
-                                root.borrar-nota(n.id);
-                            }
-                        }
-                        Simbolo {
-                            x: parent.width - 32px;
-                            y: 4px;
-                            width: 28px;
-                            height: 28px;
-                            visible: (encima.has-hover || quitar.has-hover) && root.nota-por-borrar != n.id;
-                            text: "\u{e5cd}";
-                            font-size: 16px;
-                            color: quitar.has-hover ? TintaMini.error : TintaMini.texto-suave;
-                        }
-                        quitar := TouchArea {
-                            x: parent.width - 32px;
-                            y: 4px;
-                            width: 28px;
-                            height: 28px;
-                            enabled: root.nota-por-borrar != n.id;
-                            mouse-cursor: pointer;
-                            accessible-role: button;
-                            accessible-label: @tr("Delete the note");
-                            clicked => { root.nota-por-borrar = n.id; }
-                        }
-                    }
-                }
-            }
+            estilo: root.notas-estilo;
+            notas: root.notas;
+            pares: root.notas-pares;
+            impares: root.notas-impares;
+            por-borrar <=> root.nota-por-borrar;
+            anotar(t) => { root.anotar-nota(t); }
+            borrar(id) => { root.borrar-nota(id); }
+            teclado => { root.teclado(); }
         }
 
         // Abajo: la agenda entera
