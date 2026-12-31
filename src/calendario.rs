@@ -11,6 +11,7 @@ use crate::ui_avisos::{avisar, Tipo};
 use crate::{ui_agenda, ui_agenda_completa, ui_ajustes, ui_inicio};
 use serde_json::Value;
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -32,6 +33,8 @@ struct Evento {
     enlace: String,
     calendario: String,
     color: String,
+    /// El id de su calendario, igual en todas las cuentas que lo tienen
+    origen: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -85,11 +88,75 @@ pub fn entrando() -> bool {
 
 // --- Mostrarlos ---
 
+/// El idioma y el pais de un calendario de feriados de Google ("es.ar#holiday@…", "en.ar.official#holiday@…", o los
+/// viejos, "ar__es@holiday.calendar.google.com"). None = es otro calendario.
+fn feriados(id: &str) -> Option<(&str, &str)> {
+    if let Some((antes, _)) = id.split_once("#holiday@") {
+        let mut partes = antes.split('.');
+        let idioma = partes.next()?;
+        return Some((idioma, partes.next().unwrap_or(idioma)));
+    }
+    let (pais, idioma) = id.split_once("@holiday.calendar.")?.0.split_once("__")?;
+    Some((idioma, pais))
+}
+
+/// Si dos calendarios de feriados son del mismo pais. Google a veces no pone el codigo sino un nombre
+/// ("en.usa#holiday@…"): ahi lo dicen los dias.
+fn mismo_pais(a: (&str, &HashSet<&str>), b: (&str, &HashSet<&str>)) -> bool {
+    if a.0 == b.0 || (a.0.len() == 2 && b.0.len() == 2) {
+        return a.0 == b.0;
+    }
+    let menos = a.1.len().min(b.1.len());
+    menos >= 5 && a.1.intersection(b.1).count() * 5 >= menos * 4
+}
+
+/// Lo que se muestra, una sola vez (CAE-191). Un calendario puede estar en varias cuentas: de cada dia vale lo de la
+/// primera que lo tenga. Y los feriados de un pais pueden estar en dos idiomas, en cuentas distintas o en la misma:
+/// de cada dia valen los del calendario en `idioma`, si hay.
+fn sin_repetir<'a>(cuentas: &[&'a [Evento]], idioma: &str) -> Vec<&'a Evento> {
+    // Los calendarios de feriados: cuenta, id y dias
+    let mut fiestas: Vec<(usize, &str, HashSet<&str>)> = Vec::new();
+    for (n, c) in cuentas.iter().enumerate() {
+        for e in c.iter().filter(|e| feriados(&e.origen).is_some()) {
+            match fiestas.iter_mut().find(|f| (f.0, f.1) == (n, &e.origen)) {
+                Some(f) => _ = f.2.insert(&e.dia),
+                None => fiestas.push((n, &e.origen, HashSet::from([e.dia.as_str()]))),
+            }
+        }
+    }
+    let pais = |id| feriados(id).map_or("", |f| f.1);
+    fiestas.sort_by_key(|f| feriados(f.1).is_none_or(|x| x.0 != idioma));
+    // Si a ese dia ya lo dice un calendario de antes en la lista
+    let ya_esta = |n: usize, e: &Evento| {
+        let Some(i) = fiestas.iter().position(|f| (f.0, f.1) == (n, &e.origen)) else {
+            return false;
+        };
+        let este = (pais(fiestas[i].1), &fiestas[i].2);
+        (fiestas[..i].iter())
+            .any(|f| f.2.contains(e.dia.as_str()) && mismo_pais((pais(f.1), &f.2), este))
+    };
+    let clave = |e: &'a Evento| (&e.origen, &e.dia, &e.hora, &e.titulo);
+    let mut vistos = HashSet::new();
+    let mut quedan = Vec::new();
+    for (n, c) in cuentas.iter().enumerate() {
+        // Contra las cuentas de antes, no contra si misma: dos iguales el mismo dia son dos
+        let nuevos: Vec<_> = (c.iter())
+            .filter(|e| match feriados(&e.origen) {
+                Some(_) => !ya_esta(n, e),
+                None => !vistos.contains(&clave(e)),
+            })
+            .collect();
+        vistos.extend(nuevos.iter().map(|e| clave(e)));
+        quedan.extend(nuevos);
+    }
+    quedan
+}
+
 /// La agenda con los eventos de Google desde ese dia (vacio = todos), para dibujarla.
 pub fn con_eventos<'a>(a: &'a Agenda, desde: &str) -> Cow<'a, Agenda> {
     let e = estado();
-    let mut v = (e.cuentas.iter())
-        .flat_map(|c| &c.1)
+    let cuentas: Vec<_> = e.cuentas.iter().map(|c| c.1.as_slice()).collect();
+    let mut v = (sin_repetir(&cuentas, crate::idioma::actual()).into_iter())
         .filter(|e| e.dia.as_str() >= desde)
         .peekable();
     if v.peek().is_none() {
@@ -385,6 +452,7 @@ fn eventos(v: &Value, c: &Calendario) -> Vec<Evento> {
                 enlace: e["htmlLink"].as_str().unwrap_or_default().into(),
                 calendario: c.nombre.clone(),
                 color: c.color.clone(),
+                origen: c.id.clone(),
             });
         }
     }
@@ -435,6 +503,7 @@ pub fn de_prueba(hoy: &str) {
         enlace: "https://www.google.com/calendar/event?eid=x".into(),
         calendario: "Google".into(),
         color: "#7986cb".into(),
+        origen: "marina".into(),
     };
     let c = Cuenta {
         correo: "marina@quiroga.example".into(),
@@ -513,6 +582,81 @@ mod tests {
         // Sin titulo (un calendario ajeno que solo muestra si esta ocupado), con su hora
         assert_eq!(v[3].titulo, "Busy");
         assert!(v[3].hora.is_some());
+    }
+
+    #[test]
+    fn las_fiestas_salen_una_vez() {
+        let e = |origen_de: &str, dia: &str, titulo: &str| Evento {
+            dia: dia.into(),
+            hora: None,
+            titulo: titulo.into(),
+            enlace: String::new(),
+            calendario: String::new(),
+            color: String::new(),
+            origen: origen_de.into(),
+        };
+        let (es, en) = (
+            "es.ar#holiday@group.v.calendar.google.com",
+            "en.ar.official#holiday@group.v.calendar.google.com",
+        );
+        let una = [
+            e(es, "2026-12-25", "Navidad"),
+            e(es, "2026-12-31", "Fin de año"),
+            e(es, "2026-12-31", "Feriado puente"),
+            e("yo@x.example", "2026-12-25", "Cena"),
+            e("casa", "2026-12-25", "Regalos"),
+        ];
+        let otra = [
+            e(en, "2026-12-25", "Christmas Day"),
+            e(en, "2027-01-01", "New Year"),
+            e(
+                "es.uy#holiday@group.v.calendar.google.com",
+                "2026-12-25",
+                "Día de la Familia",
+            ),
+            e("otro@x.example", "2026-12-25", "Cena"),
+            e("casa", "2026-12-25", "Regalos"),
+            e("casa", "2026-12-25", "Brindis"),
+        ];
+        let v = sin_repetir(&[&una, &otra], "es");
+        let titulos: Vec<_> = v.iter().map(|e| e.titulo.as_str()).collect();
+        let van = [
+            "Navidad",
+            "Fin de año",
+            "Feriado puente",
+            "Cena",
+            "Regalos",
+            "New Year",
+            "Día de la Familia",
+            "Cena",
+            "Brindis",
+        ];
+        assert_eq!(titulos, van);
+
+        // Los dos en la misma cuenta: queda el del idioma de Ferraria
+        let titulos = |v: &[Evento], idioma: &str| -> Vec<String> {
+            let v = sin_repetir(&[v], idioma).into_iter();
+            v.map(|e| e.titulo.clone()).collect()
+        };
+        let dias = ["12-08", "12-24", "12-25", "12-31", "01-01", "05-01"];
+        let todos = |id: &str| dias.map(|d| e(id, d, id));
+        for otro in [
+            "en.ar#holiday@group.v.calendar.google.com",
+            "en.argentinian#holiday@group.v.calendar.google.com",
+            "ar__en@holiday.calendar.google.com",
+        ] {
+            let juntos = [todos(es), todos(otro)].concat();
+            assert_eq!(titulos(&juntos, "en"), [otro; 6]);
+            assert_eq!(titulos(&juntos, "es"), [es; 6]);
+        }
+        // De otro pais no se saca nada, aunque comparta los dias
+        let uy = "en.uy#holiday@group.v.calendar.google.com";
+        assert_eq!(titulos(&[todos(es), todos(uy)].concat(), "en").len(), 12);
+        let usa = [
+            e("en.usa#holiday@x", "12-25", "Christmas"),
+            e("en.usa#holiday@x", "07-04", "Independence Day"),
+        ];
+        assert_eq!(titulos(&[&todos(es)[..], &usa].concat(), "es").len(), 8);
     }
 
     #[test]
