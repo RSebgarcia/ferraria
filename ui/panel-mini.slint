@@ -603,8 +603,8 @@ export component PanelMini inherits Window {
                         HorizontalLayout {
                             spacing: 8px;
                             for t in [
-                                { icono: "\u{f090}", valor: red-baja, que: "Download", tinta: TintaMini.terciario },
-                                { icono: "\u{f09b}", valor: red-sube, que: "Upload", tinta: TintaMini.secundario },
+                                { icono: "\u{f090}", valor: red-baja, que: @tr("Download"), tinta: TintaMini.terciario },
+                                { icono: "\u{f09b}", valor: red-sube, que: @tr("Upload"), tinta: TintaMini.secundario },
                             ]: Rectangle {
                                 width: (root.ancho - 40px) / 2;
                                 height: 54px;

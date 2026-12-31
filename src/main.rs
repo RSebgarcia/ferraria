@@ -1292,7 +1292,7 @@ mod pruebas {
                 w.dispatch_event(WindowEvent::KeyReleased { text });
             };
             for (nombre, w) in v {
-                for c in "Principio y despues una frase larga que sigue y sigue mucho mas alla de lo que entra en cualquiera de los campos hasta el final".chars() {
+                for c in "principio y despues una frase larga que sigue y sigue mucho mas alla de lo que entra en cualquiera de los campos hasta el final".chars() {
                     tecla(w, c.into());
                 }
                 foto(w, format!("{nombre}-fin"));
