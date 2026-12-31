@@ -88,13 +88,31 @@ pub fn armar(
             ui_tablero::clima(c.as_ref());
             crate::ui_inactividad::clima(c.as_ref());
             crate::ui_utilidades::clima(c.as_ref());
+            let b = c
+                .as_ref()
+                .map(crate::ui_tiempo::en_la_barra)
+                .unwrap_or_default();
+            if let Some(c) = &c {
+                crate::ui_tiempo::avisar(c);
+            }
             // Sin grados, la barra no lo muestra
             let (icono, grados, ayuda) =
                 c.map_or_else(Default::default, |c| (c.icono, c.temperatura, c.ayuda));
+            let icono = if b.nivel > 0 { b.icono } else { icono };
+            let ayuda = if b.ayuda.is_empty() {
+                ayuda
+            } else {
+                format!("{ayuda}\n{}", b.ayuda)
+            };
+            let de_la_barra = b;
             for b in t.iter().filter_map(|b| b.upgrade()) {
                 b.set_clima_icono(icono.into());
                 b.set_clima_grados(grados.as_str().into());
                 b.set_clima_ayuda(ayuda.as_str().into());
+                b.set_clima_nivel(de_la_barra.nivel);
+                b.set_rio_altura(de_la_barra.rio.as_str().into());
+                b.set_rio_nivel(de_la_barra.rio_nivel);
+                b.set_rio_ayuda(de_la_barra.rio_ayuda.as_str().into());
             }
         });
     });

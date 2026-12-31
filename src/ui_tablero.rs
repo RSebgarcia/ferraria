@@ -11,7 +11,7 @@ use crate::lugares::Panel;
 use crate::medios::{self, Ahora, Pedido};
 use crate::monitores::{self, Monitor};
 use crate::widgets::Forma;
-use crate::{red, sistema, ui_notas, widgets, DiaClima, DiaMes, LectorTablero, PanelTablero};
+use crate::{red, sistema, ui_notas, ui_tiempo, widgets, DiaMes, LectorTablero, PanelTablero};
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -281,6 +281,7 @@ impl Tablero {
         self.vigia.stop();
         self.abierto.replace(None);
         self.panel.set_abierto(false);
+        ui_tiempo::volver(&self.panel);
         self.poner_charla(false);
         self.cerrado.set(Some(Instant::now()));
         if !self.con_mouse.get() {
@@ -691,43 +692,19 @@ pub fn con_letra(v: bool) {
 pub fn clima(c: Option<&Clima>) {
     let Some(t) = tablero() else { return };
     let p = &t.panel;
+    ui_tiempo::llego(p, c);
     let Some(c) = c else {
         p.set_clima_estado(tr("Weather disabled").into());
+        p.set_sensacion(Default::default());
         p.set_ciudad(tr("Weather disabled").into());
         return;
     };
-    let hora = |h: &str| if h.is_empty() { "--:--" } else { h }.into();
-    let mut estado = c.estado.to_string();
-    if let Some(l) = estado.get_mut(..1) {
-        l.make_ascii_uppercase();
-    }
     p.set_clima_icono(c.icono.into());
     p.set_clima_grados(format!("{}C", c.temperatura).into());
+    let estado = mayuscula(c.estado);
+    p.set_sensacion(frase("Feels like {}°", &[&c.sensacion]).into());
     p.set_clima_estado(estado.into());
     p.set_ciudad(c.ciudad.as_str().into());
-    p.set_amanecer(hora(&c.amanecer));
-    p.set_atardecer(hora(&c.atardecer));
-    p.set_humedad(format!("{}%", c.humedad).into());
-    p.set_sensacion(format!("{}°C", c.sensacion).into());
-    p.set_viento(frase("{} km/h", &[&c.viento]).into());
-    let dias: Vec<DiaClima> = (c.dias.iter().enumerate())
-        .filter_map(|(i, d)| {
-            let mut f = d.fecha.split('-').map(|n| n.parse::<i32>());
-            let (a, m, n) = (f.next()?.ok()?, f.next()?.ok()?, f.next()?.ok()?);
-            let dia = DIAS[dia_de_semana(a, m, n) as usize];
-            Some(DiaClima {
-                nombre: if i == 0 {
-                    tr("Today").into()
-                } else {
-                    mayuscula(&corto(dia)).into()
-                },
-                fecha: frase("{} {}", &[&corto(MESES.get(m as usize - 1)?), &n]).into(),
-                icono: d.icono.into(),
-                rango: format!("{}° / {}°", d.minima, d.maxima).into(),
-            })
-        })
-        .collect();
-    p.set_pronostico(ModelRc::new(VecModel::from(dias)));
 }
 
 pub fn armar(
@@ -738,6 +715,7 @@ pub fn armar(
     panel.set_radio(cfg.medidas.cajones);
     panel.set_animar(cfg.movimiento.animaciones);
     panel.set_con_letra(cfg.tablero.letras);
+    ui_tiempo::conectar(&panel);
     panel.show()?;
     let debil = panel.as_weak();
     let t = Rc::new(Tablero {
@@ -1081,28 +1059,8 @@ mod tests {
             p.set_clima_estado("Partly cloudy".into());
             p.set_ciudad("Cape Town".into());
             p.set_fecha("Tuesday, December 22".into());
-            p.set_amanecer("05:52".into());
-            p.set_atardecer("20:14".into());
-            p.set_humedad("48%".into());
-            p.set_sensacion("25°C".into());
-            p.set_viento("12 km/h".into());
-            let dias = [
-                ("Tue", "22/12", "\u{f172}", "29° / 18°"),
-                ("Wed", "23/12", "\u{e81a}", "31° / 19°"),
-                ("Thu", "24/12", "\u{e81a}", "32° / 20°"),
-                ("Fri", "25/12", "\u{f176}", "26° / 18°"),
-                ("Sat", "26/12", "\u{f172}", "25° / 16°"),
-                ("Sun", "27/12", "\u{e81a}", "28° / 17°"),
-                ("Mon", "28/12", "\u{e81a}", "30° / 18°"),
-            ];
-            p.set_pronostico(ModelRc::new(VecModel::from_iter(dias.map(
-                |(nombre, fecha, icono, rango)| DiaClima {
-                    nombre: nombre.into(),
-                    fecha: fecha.into(),
-                    icono: icono.into(),
-                    rango: rango.into(),
-                },
-            ))));
+            p.set_sensacion("Feels like 25°".into());
+            ui_tiempo::llego(&p, Some(&ui_tiempo::de_prueba(&[], 9)));
             let v = [
                 "clima",
                 "persona",

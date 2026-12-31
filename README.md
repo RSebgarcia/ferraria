@@ -64,3 +64,5 @@ It also uses:
   1.1 (`ui/fuentes/OFL.txt`), as fixed instances of the variable fonts that Stellaria includes.
 - Material Symbols Rounded, © Google LLC, Apache License 2.0 (`ui/fuentes/LICENSE-Apache-2.0.txt`).
 - Lyrics from [LRCLIB](https://lrclib.net) and weather from [Open-Meteo](https://open-meteo.com).
+- In Argentina, weather alerts from the [Servicio Meteorológico Nacional](https://www.smn.gob.ar) and river levels from
+  [Prefectura Naval Argentina](https://contenidosweb.prefecturanaval.gob.ar/alturas/).

@@ -485,7 +485,7 @@ mod tests {
         poner!(
             "avisos",
             PanelAvisos,
-            |_| (392.0, 300.0),
+            |_| (432.0, 300.0),
             |p: &PanelAvisos, _| {
                 let t = Tostada {
                     icono: "\u{e7f4}".into(),

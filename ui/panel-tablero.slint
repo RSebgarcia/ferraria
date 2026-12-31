@@ -5,9 +5,9 @@ import { Cajon, Sitio } from "cajon.slint";
 import { Toque } from "ayuda.slint";
 import { TintaMini } from "panel-mini.slint";
 import { Forma, Formas } from "formas.slint";
+import { PestanaTiempo } from "panel-tiempo.slint";
 
 export struct DiaMes { numero: int, finde: bool, fuera: bool, hoy: bool }
-export struct DiaClima { nombre: string, fecha: string, icono: string, rango: string }
 export struct NotaTablero { texto: string, hace: string, mia: bool, entregada: bool }
 // Un widget del inicio: si se ve y donde (CAE-96)
 export struct SitioWidget { ve: bool, x: length, y: length, ancho: length, alto: length }
@@ -412,35 +412,6 @@ component FilaRed inherits Rectangle {
         font-size: chico ? 12.5px : 14px;
         font-weight: chico ? 400 : 500;
         color: chico ? TintaMini.texto : tinta;
-    }
-}
-
-// Icono con un rotulo chico y un valor: amanecer, humedad, viento
-component Dato inherits HorizontalLayout {
-    in property <string> icono;
-    in property <length> letra: 30px;
-    in property <color> tinta;
-    in property <string> rotulo;
-    in property <string> valor;
-    alignment: center;
-    Simbolo {
-        text: icono;
-        font-size: letra;
-        color: tinta;
-    }
-    VerticalLayout {
-        alignment: center;
-        Text {
-            text: rotulo;
-            font-size: 12.5px;
-            color: TintaMini.texto-suave;
-        }
-        Text {
-            text: valor;
-            font-size: 13.5px;
-            font-weight: 600;
-            color: TintaMini.texto;
-        }
     }
 }
 
@@ -930,14 +901,9 @@ export component PanelTablero inherits Window {
     in property <string> clima-icono: "\u{f15c}";
     in property <string> clima-grados: "--°C";
     in property <string> clima-estado: "Loading…";
+    in property <string> sensacion;
     in property <string> ciudad: "Loading…";
     in property <string> fecha;
-    in property <string> amanecer: "--:--";
-    in property <string> atardecer: "--:--";
-    in property <string> humedad: "--";
-    in property <string> sensacion: "--";
-    in property <string> viento: "--";
-    in property <[DiaClima]> pronostico;
 
     title: "ferraria-tablero";
     no-frame: true;
@@ -2205,146 +2171,18 @@ export component PanelTablero inherits Window {
                     }
 
                     // --- Tiempo ---
-                    Rectangle {
+                    PestanaTiempo {
                         x: 2815px;
                         y: 0px;
                         width: 840px;
                         height: 462px;
-                        Linea {
-                            x: 16px;
-                            y: 0px;
-                            width: 540px;
-                            height: 42px;
-                            text: ciudad;
-                            font-size: 37px;
-                            font-weight: 600;
-                        }
-                        Linea {
-                            x: 16px;
-                            y: 44px;
-                            text: fecha;
-                            font-size: 12.5px;
-                            color: TintaMini.texto-suave;
-                        }
-                        HorizontalLayout {
-                            x: parent.width - self.width - 16px;
-                            y: 8px;
-                            width: self.preferred-width;
-                            height: 44px;
-                            spacing: 20px;
-                            Dato {
-                                spacing: 8px;
-                                icono: "\u{e1c6}";
-                                letra: 36px;
-                                tinta: TintaMini.terciario;
-                                rotulo: @tr("Sunrise");
-                                valor: amanecer;
-                            }
-                            Dato {
-                                spacing: 8px;
-                                icono: "\u{f159}";
-                                letra: 36px;
-                                tinta: TintaMini.terciario;
-                                rotulo: @tr("Sunset");
-                                valor: atardecer;
-                            }
-                        }
-                        Tarjeta {
-                            x: 0px;
-                            y: 72px;
-                            width: 840px;
-                            height: 120px;
-                            border-radius: 56px;
-                            HorizontalLayout {
-                                alignment: center;
-                                spacing: 20px;
-                                Simbolo {
-                                    text: clima-icono;
-                                    font-size: 108px;
-                                    color: TintaMini.secundario;
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    Text {
-                                        height: 74px;
-                                        text: clima-grados;
-                                        font-size: 72px;
-                                        font-weight: 500;
-                                        color: TintaMini.primario;
-                                        vertical-alignment: center;
-                                    }
-                                    HorizontalLayout {
-                                        padding-left: 4px;
-                                        Text {
-                                            text: clima-estado;
-                                            font-size: 14px;
-                                            color: TintaMini.texto-suave;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        for d[i] in [
-                            { icono: "\u{e798}", tinta: TintaMini.secundario, rotulo: @tr("Humidity"), valor: humedad },
-                            { icono: "\u{f076}", tinta: TintaMini.primario, rotulo: @tr("Feels like"), valor: sensacion },
-                            { icono: "\u{efd8}", tinta: TintaMini.terciario, rotulo: @tr("Wind"), valor: viento },
-                        ]: Tarjeta {
-                            x: i * 284px;
-                            y: 204px;
-                            width: 272px;
-                            height: 60px;
-                            border-radius: 12px;
-                            Dato {
-                                spacing: 12px;
-                                icono: d.icono;
-                                tinta: d.tinta;
-                                rotulo: d.rotulo;
-                                valor: d.valor;
-                            }
-                        }
-                        Linea {
-                            x: 12px;
-                            y: 284px;
-                            text: "7-day forecast";
-                            font-size: 14px;
-                            font-weight: 600;
-                        }
-                        for d[i] in pronostico: Tarjeta {
-                            property <length> w: (840px - 72px) / 7;
-                            x: i * (w + 12px);
-                            y: 316px;
-                            width: w;
-                            height: 146px;
-                            border-radius: 16px;
-                            Text {
-                                y: 12px;
-                                text: d.nombre;
-                                font-size: 14px;
-                                font-weight: 600;
-                                color: TintaMini.primario;
-                            }
-                            Text {
-                                y: 33px;
-                                text: d.fecha;
-                                font-size: 12px;
-                                color: TintaMini.texto-suave;
-                                opacity: 0.7;
-                            }
-                            Simbolo {
-                                y: 60px;
-                                height: 40px;
-                                text: d.icono;
-                                font-size: 36px;
-                                color: TintaMini.secundario;
-                            }
-                            Text {
-                                y: 113px;
-                                text: d.rango;
-                                font-size: 12.5px;
-                                font-weight: 600;
-                                color: TintaMini.terciario;
-                            }
-                        }
+                        ciudad: root.ciudad;
+                        fecha: root.fecha;
+                        icono: root.clima-icono;
+                        grados: root.clima-grados;
+                        estado: root.clima-estado;
+                        sensacion: root.sensacion;
+                        animar: root.animar;
                     }
                 }
             }

@@ -8,6 +8,7 @@ mod aeri;
 #[allow(dead_code)]
 mod agenda;
 mod ajustes;
+mod alertas;
 mod apagado;
 mod apps;
 mod archivos;
@@ -66,6 +67,7 @@ mod red;
 mod registro;
 mod reserva;
 mod retrato;
+mod rio;
 mod sharex;
 mod silencio;
 mod sistema;
@@ -104,6 +106,7 @@ mod ui_soltar;
 mod ui_tablero;
 mod ui_tareas;
 mod ui_texto;
+mod ui_tiempo;
 mod ui_utilidades;
 mod ventanas;
 mod vertical;
@@ -1223,6 +1226,13 @@ mod pruebas {
             b.set_minutos("41".into());
             b.set_clima_icono("\u{e81a}".into());
             b.set_clima_grados("24\u{b0}".into());
+            // Con una alerta y el rio crecido, en dos de las cuatro (CAE-188)
+            if matches!(lado, Lado::Izquierda | Lado::Abajo) {
+                b.set_clima_nivel(2);
+                b.set_clima_icono("\u{ebdb}".into());
+                b.set_rio_altura("4.1".into());
+                b.set_rio_nivel(3);
+            }
             let tarea = |i: i32| Tarea {
                 clave: i.to_string().into(),
                 cuantas: i + 1,

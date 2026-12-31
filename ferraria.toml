@@ -33,10 +33,13 @@ segundos = false     # mostrar los segundos en el reloj
 minipaneles = true   # pasar el mouse por un icono abre su minipanel (CAE-54)
 plegar = true        # con mas de 4 iconos en la bandeja, el resto queda detras de una flecha
 
-# El clima (CAE-53): Open-Meteo, cada 15 minutos. Si no se pone el lugar, la ciudad aproximada sale de la
+# El clima (CAE-53): Open-Meteo, cada 15 minutos. En la Argentina (CAE-188), tambien las alertas del Servicio
+# Meteorologico Nacional y la altura del rio, de la Prefectura, si hay un puerto cerca. Si no se pone el lugar, la ciudad aproximada sale de la
 # conexion a internet (ipinfo.io). false = no se conecta a ningun lado.
 [clima]
 activo = true
+alertas = true
+rio = true
 # lugar  = [-34.61, -58.38]   # latitud y longitud
 # ciudad = "Buenos Aires"
 

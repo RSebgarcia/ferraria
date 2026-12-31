@@ -193,6 +193,9 @@ msgstr "Después de apretar Enviar"
 msgid "Agenda"
 msgstr "Agenda"
 
+msgid "Alert {}"
+msgstr "Alerta {}"
+
 msgid "All"
 msgstr "Todos"
 
@@ -228,6 +231,9 @@ msgstr "Una zona de la pantalla, con ShareX"
 
 msgid "An area, its text, a recording and the folder"
 msgstr "Una zona, su texto, una grabación y la carpeta"
+
+msgid "And {} more"
+msgstr "Y {} más"
 
 msgid "Animations"
 msgstr "Animaciones"
@@ -345,6 +351,9 @@ msgstr "Volver al tablero"
 
 msgid "Back to this month"
 msgstr "Volver a este mes"
+
+msgid "Back to today"
+msgstr "Volver a hoy"
 
 msgid "Background"
 msgstr "Fondo"
@@ -922,6 +931,9 @@ msgstr "Volver a anclarla"
 msgid "Done"
 msgstr "Listo"
 
+msgid "Down {} cm in {} hours"
+msgstr "Bajó {} cm en {} horas"
+
 msgid "Download"
 msgstr "Bajada"
 
@@ -1036,6 +1048,12 @@ msgstr "Atajos principales"
 msgid "Ethernet connected"
 msgstr "Conectada por cable"
 
+msgid "Evacuation {}"
+msgstr "Evacuación {}"
+
+msgid "Evacuation: {} cm to go"
+msgstr "Faltan {} cm para evacuación"
+
 msgid "Even while music plays"
 msgstr "Aunque suene música"
 
@@ -1090,11 +1108,26 @@ msgstr "Expresivo"
 msgid "Extras"
 msgstr "Extras"
 
+msgid "extreme cold"
+msgstr "frío extremo"
+
+msgid "extreme heat"
+msgstr "calor extremo"
+
+msgid "Extreme sun"
+msgstr "Sol extremo"
+
+msgid "Extremely poor air"
+msgstr "Aire pésimo"
+
+msgid "Fair air"
+msgstr "Aire aceptable"
+
 msgid "February"
 msgstr "febrero"
 
-msgid "Feels like"
-msgstr "Sensación"
+msgid "Feels like {}°"
+msgstr "Sensación de {}°"
 
 msgid "Ferraria for Windows {}, GPL-3.0 license."
 msgstr "Ferraria para Windows {}, licencia GPL-3.0."
@@ -1228,11 +1261,20 @@ msgstr "Amigos"
 msgid "From"
 msgstr "De"
 
+msgid "From Argentina's National Weather Service (SMN)."
+msgstr "Del Servicio Meteorológico Nacional (SMN)."
+
+msgid "From Argentina's weather service (SMN). Orange and red ones show even in a game"
+msgstr "Del Servicio Meteorológico Nacional. Las naranjas y rojas salen aunque haya un juego"
+
 msgid "From LRCLIB, in Media and the idle screen. Off, nothing is sent"
 msgstr "De LRCLIB, en Música y la pantalla de reposo. Apagado, no se manda nada"
 
 msgid "From Open-Meteo. Off, nothing is sent"
 msgstr "De Open-Meteo. Apagado, no se manda nada"
+
+msgid "From Prefectura Naval, near ports. Only shows up when the river is high"
+msgstr "De la Prefectura Naval, cerca de un puerto. Sólo aparece si el río está crecido"
 
 msgid "From the wallpaper"
 msgstr "Del fondo"
@@ -1245,6 +1287,9 @@ msgstr "De {}"
 
 msgid "from {}"
 msgstr "del {}"
+
+msgid "From {} until {}"
+msgstr "Desde {} hasta {}"
 
 msgid "Fruit Salad"
 msgstr "Ensalada de frutas"
@@ -1312,6 +1357,9 @@ msgstr "Va debajo de lo que escribís"
 msgid "Good afternoon"
 msgstr "Buenas tardes"
 
+msgid "Good air"
+msgstr "Aire bueno"
+
 msgid "Good evening"
 msgstr "Buenas noches"
 
@@ -1320,6 +1368,12 @@ msgstr "Buen día"
 
 msgid "Good night"
 msgstr "Buenas noches"
+
+msgid "Good time to go out: from {}"
+msgstr "Buen rato para salir: desde las {}"
+
+msgid "Good time to go out: now"
+msgstr "Buen rato para salir: ahora"
 
 msgid "Google asks you to sign in again"
 msgstr "Google pide que entres de nuevo"
@@ -1396,6 +1450,9 @@ msgstr "Ocultar los iconos del escritorio"
 msgid "Hides it while Ferraria is open; it comes back by itself"
 msgstr "La esconde mientras Ferraria está abierta; vuelve sola"
 
+msgid "High sun"
+msgstr "Sol alto"
+
 msgid "High {}°, low {}°"
 msgstr "Máxima {}°, mínima {}°"
 
@@ -1464,6 +1521,9 @@ msgstr "Pantalla de reposo"
 
 msgid "Image"
 msgstr "Imagen"
+
+msgid "Imminent: {}"
+msgstr "Inminente: {}"
 
 msgid "In 1 hour"
 msgstr "En 1 hora"
@@ -1572,6 +1632,9 @@ msgstr "Tiene que estar prendida, con el código a la vista"
 
 msgid "It is already archived"
 msgstr "Ya está archivado"
+
+msgid "It is now {}. {}"
+msgstr "Ahora mide {}. {}"
 
 msgid "It reads and changes this agenda when you ask. What it reads goes to Anthropic"
 msgstr "Lee y cambia esta agenda cuando se lo pedís. Lo que lee va a Anthropic"
@@ -1759,6 +1822,9 @@ msgstr "Papelitos sueltos, un taco, papelitos en su tarjeta o una lista"
 msgid "Low battery"
 msgstr "Batería baja"
 
+msgid "Low sun"
+msgstr "Sol bajo"
+
 msgid "Lyrics"
 msgstr "Letra"
 
@@ -1851,6 +1917,12 @@ msgstr "Minimizar"
 
 msgid "Mode"
 msgstr "Modo"
+
+msgid "Moderate air"
+msgstr "Aire regular"
+
+msgid "Moderate sun"
+msgstr "Sol moderado"
 
 msgid "Mon"
 msgstr "Lun"
@@ -1978,6 +2050,9 @@ msgstr "Tarea nueva en {}"
 msgid "Next"
 msgstr "Siguiente"
 
+msgid "Next 24 hours"
+msgstr "Próximas 24 horas"
+
 msgid "NEXT 7 DAYS"
 msgstr "PRÓXIMOS 7 DÍAS"
 
@@ -1995,6 +2070,9 @@ msgstr "Nota siguiente"
 
 msgid "Next to-do"
 msgstr "Pendiente"
+
+msgid "Night"
+msgstr "De noche"
 
 msgid "Night light"
 msgstr "Luz nocturna"
@@ -2056,6 +2134,12 @@ msgstr "Sin tareas pendientes."
 msgid "No project"
 msgstr "Sin proyecto"
 
+msgid "no rain"
+msgstr "sin lluvia"
+
+msgid "No rain. {}"
+msgstr "Sin lluvia. {}"
+
 msgid "No recent files"
 msgstr "No hay archivos recientes"
 
@@ -2067,6 +2151,9 @@ msgstr "No hay firma en Gmail"
 
 msgid "No songs found. Enter to search it in the browser"
 msgstr "No se encontraron canciones. Enter para buscarlo en el navegador"
+
+msgid "No sunscreen needed now"
+msgstr "No hace falta protector"
 
 msgid "No text found"
 msgstr "No se encontró texto"
@@ -2176,6 +2263,9 @@ msgstr "Notificaciones ({} sin leer)"
 msgid "November"
 msgstr "noviembre"
 
+msgid "Now"
+msgstr "Ahora"
+
 msgid "NOW PLAYING"
 msgstr "SONANDO"
 
@@ -2184,6 +2274,9 @@ msgstr "Lo que suena"
 
 msgid "Now, at a glance"
 msgstr "Ahora, de un vistazo"
+
+msgid "Now, until {}"
+msgstr "Ahora, hasta {}"
 
 msgid "Num Lock off"
 msgstr "Bloq Num desactivado"
@@ -2368,6 +2461,9 @@ msgstr "Abre el menú de apagado"
 msgid "Or type here the code that the other PC shows"
 msgstr "O escribí acá el código que muestra la otra PC"
 
+msgid "Orange alert for {}"
+msgstr "Alerta naranja por {}"
+
 msgid "Other PC"
 msgstr "La otra PC"
 
@@ -2416,6 +2512,9 @@ msgstr "EN PAUSA"
 msgid "Paused · {}"
 msgstr "Pausa · {}"
 
+msgid "Peak {} at {}:00"
+msgstr "Máximo {} a las {}:00"
+
 msgid "Performance"
 msgstr "Rendimiento"
 
@@ -2460,6 +2559,9 @@ msgstr "Reproductores"
 
 msgid "Plays the YouTube Music songs you find with /yt"
 msgstr "Reproduce las canciones de YouTube Music que encontrás con /yt"
+
+msgid "Poor air"
+msgstr "Aire malo"
 
 msgid "Positions"
 msgstr "Posiciones"
@@ -2584,6 +2686,9 @@ msgstr "Grabar la pantalla (Xbox Game Bar)"
 msgid "Record the screen as a video"
 msgstr "Grabar la pantalla en video"
 
+msgid "Red alert for {}"
+msgstr "Alerta roja por {}"
+
 msgid "Regular"
 msgstr "Normal"
 
@@ -2653,11 +2758,17 @@ msgstr "Restaurar"
 msgid "Right"
 msgstr "Derecha"
 
+msgid "Right at the limit"
+msgstr "Justo en el límite"
+
 msgid "Right away"
 msgstr "Enseguida"
 
 msgid "Right click an icon in the bar for its menu, with the option to hide it"
 msgstr "Clic derecho en un ícono de la barra abre su menú, con la opción de ocultarlo"
+
+msgid "River level"
+msgstr "Altura del río"
 
 msgid "Room for what is left to do"
 msgstr "Con lugar para lo que queda por hacer"
@@ -2983,6 +3094,9 @@ msgstr "Íconos de estado"
 msgid "Stay open"
 msgstr "Que quede abierto"
 
+msgid "Steady"
+msgstr "Sin cambios"
+
 msgid "Stellaria uses 48"
 msgstr "Stellaria usa 48"
 
@@ -3007,6 +3121,12 @@ msgstr "Las historias se actualizan solas cada 5 minutos mientras Ferraria está
 msgid "Stories update by themselves every 5 minutes while Ferraria is open. Nothing changes in Jira."
 msgstr "Las historias se actualizan solas cada 5 minutos mientras Ferraria está abierta. En Jira no cambia nada."
 
+msgid "storms"
+msgstr "tormentas"
+
+msgid "strong wind"
+msgstr "viento fuerte"
+
 msgid "Subject"
 msgstr "Asunto"
 
@@ -3021,6 +3141,9 @@ msgstr "domingo"
 
 msgid "Sunrise"
 msgstr "Amanecer"
+
+msgid "Sunscreen from {} to {}"
+msgstr "Protector de {} a {}"
 
 msgid "Sunset"
 msgstr "Atardecer"
@@ -3238,11 +3361,23 @@ msgstr "La versión publicada no se puede verificar"
 msgid "The published version has no program file"
 msgstr "La versión publicada no trae el programa"
 
+msgid "The river is at alert level"
+msgstr "El río está en nivel de alerta"
+
+msgid "The river is at evacuation level"
+msgstr "El río está en nivel de evacuación"
+
 msgid "The same switch as in Windows: nothing pops up, the history stays complete"
 msgstr "El mismo que tiene Windows: no salta nada, el historial queda completo"
 
 msgid "The screen and the PC stay on"
 msgstr "La pantalla y la PC quedan prendidas"
+
+msgid "The SMN alerts could not be checked"
+msgstr "No se pudieron consultar las alertas del SMN"
+
+msgid "The SMN alerts were last checked at {}"
+msgstr "Alertas del SMN consultadas por última vez a las {}"
 
 msgid "The star or Ctrl+F pins an app and Ctrl+H hides it. Right click or → for its files and actions"
 msgstr "La estrella o Ctrl+F fija una app y Ctrl+H la oculta. Clic derecho o → muestra sus archivos y acciones"
@@ -3397,6 +3532,9 @@ msgstr "mañana"
 msgid "Tomorrow 9:00"
 msgstr "Mañana 9:00"
 
+msgid "tomorrow at {}"
+msgstr "mañana a las {}"
+
 msgid "Tomorrow {}"
 msgstr "Mañana {}"
 
@@ -3541,6 +3679,9 @@ msgstr "prendida hace {} min"
 msgid "Up to ten: wheel to see them all, drag to reorder, right click to unpin"
 msgstr "Hasta diez: con la rueda se ven todas, arrastrá para ordenar, clic derecho para desfijar"
 
+msgid "Up {} cm in {} hours"
+msgstr "Subió {} cm en {} horas"
+
 msgid "Update now"
 msgstr "Actualizar ahora"
 
@@ -3580,8 +3721,14 @@ msgstr "La versión {} está lista: arranca la próxima vez que se abra Ferraria
 msgid "Version {} is the latest"
 msgstr "La versión {} es la última"
 
+msgid "Very high sun"
+msgstr "Sol muy alto"
+
 msgid "Very low battery"
 msgstr "Batería muy baja"
+
+msgid "Very poor air"
+msgstr "Aire muy malo"
 
 msgid "Vibrant"
 msgstr "Vibrante"
@@ -3639,6 +3786,9 @@ msgstr "Avisa al 20, 10 y 5 %"
 
 msgid "Weather"
 msgstr "Clima"
+
+msgid "Weather alerts"
+msgstr "Alertas del tiempo"
 
 msgid "Weather and lyrics"
 msgstr "Clima y letras"
@@ -3880,6 +4030,9 @@ msgstr "Escribile a {}. Le llega cuando prenda la PC"
 msgid "Write your message"
 msgstr "Escribí tu mensaje"
 
+msgid "Yellow alert for {}"
+msgstr "Alerta amarilla por {}"
+
 msgid "Yes"
 msgstr "Sí"
 
@@ -4000,6 +4153,9 @@ msgstr "Tu fondo, tus colores"
 msgid "YouTube without borders"
 msgstr "YouTube sin bordes"
 
+msgid "Zonda wind"
+msgstr "viento Zonda"
+
 msgid "{0}, {1} {2}"
 msgstr "{0} {2} {1}"
 
@@ -4017,6 +4173,12 @@ msgstr "{} y {}"
 
 msgid "{} asks you to sign in again"
 msgstr "{} pide que entres de nuevo"
+
+msgid "{} at {}"
+msgstr "el {0} a las {1}"
+
+msgid "{} cm above the limit"
+msgstr "{} cm por encima del límite"
 
 msgid "{} could be {}. Which one?"
 msgstr "«{}» puede ser {}. ¿Cuál?"
@@ -4078,6 +4240,12 @@ msgstr "quedan {} min"
 msgid "{} minutes"
 msgstr "{} minutos"
 
+msgid "{} mm"
+msgstr "{} mm"
+
+msgid "{} mm in all, heaviest at {}. {}"
+msgstr "{} mm en total, lo peor a las {}. {}"
+
 msgid "{} more"
 msgstr "{} más"
 
@@ -4108,6 +4276,9 @@ msgstr "{} recordatorios"
 msgid "{} results"
 msgstr "{} resultados"
 
+msgid "{} river"
+msgstr "Río {}"
+
 msgid "{} stories were updated"
 msgstr "{} historias se actualizaron"
 
@@ -4128,6 +4299,12 @@ msgstr "{} pendientes, el próximo es {}"
 
 msgid "{} to breathe"
 msgstr "{} para respirar"
+
+msgid "{} to {}"
+msgstr "{} a {}"
+
+msgid "{} today"
+msgstr "las {} de hoy"
 
 msgid "{} unread"
 msgstr "{} sin leer"
@@ -4155,6 +4332,9 @@ msgstr "{} · {} ventanas"
 
 msgid "{}, 1 alias"
 msgstr "{}, 1 alias"
+
+msgid "{}, hour by hour"
+msgstr "{}, hora por hora"
 
 msgid "{}, only yours"
 msgstr "{}, sólo las tuyas"
@@ -4185,3 +4365,6 @@ msgstr "{}: Jira no lo aceptó"
 
 msgid "{}: muted"
 msgstr "{}: silenciado"
+
+msgid "{}:00: {}°, {} ({}% chance), gusts of {} km/h"
+msgstr "{}:00: {}°, {} (probabilidad {} %), ráfagas de {} km/h"

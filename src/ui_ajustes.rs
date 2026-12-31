@@ -1375,6 +1375,18 @@ impl Ventana {
                     ),
                     ciudad,
                     llave(
+                        "clima_alertas",
+                        "\u{e002}",
+                        "Weather alerts",
+                        "From Argentina's weather service (SMN). Orange and red ones show even in a game",
+                    ),
+                    llave(
+                        "clima_rio",
+                        "\u{f084}",
+                        "River level",
+                        "From Prefectura Naval, near ports. Only shows up when the river is high",
+                    ),
+                    llave(
                         "letras",
                         "\u{ec0b}",
                         "Synced lyrics",
@@ -1784,7 +1796,7 @@ impl Ventana {
                 ajustes::poner(o, v);
                 match o {
                     Opcion::Animaciones => ui_utilidades::repasar_animaciones(),
-                    Opcion::Clima => clima::despertar(),
+                    Opcion::Clima | Opcion::ClimaAlertas | Opcion::ClimaRio => clima::despertar(),
                     Opcion::Letras => ui_tablero::con_letra(v),
                     Opcion::Plegar => ui_bandeja::repintar(),
                     Opcion::Reloj => ui_reloj::repasar(),

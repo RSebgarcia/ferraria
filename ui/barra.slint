@@ -4,6 +4,7 @@
 // Con `acostada` va en el borde de arriba o de abajo, de izquierda a derecha (CAE-130): lo mismo, con los ejes cambiados.
 import { Icono } from "icono.slint";
 import { Toque } from "ayuda.slint";
+import { Alarma } from "alarma.slint";
 
 // Un espacio de trabajo en la barra. estado: 0 vacio, 1 con ventanas,
 // 2 el que se ve en este monitor (que tiene el foco), 3 el que se ve aca pero el foco esta en otro monitor.
@@ -27,6 +28,64 @@ export struct Tarea {
 }
 
 // Un punto que dice que ahi hay algo sin ver (CAE-111), recortado contra el fondo del grupo.
+// Un icono y un numero: el clima y el rio
+component PastillaClima inherits Rectangle {
+    in property <bool> acostada;
+    in property <string> icono;
+    in property <string> dato;
+    // El signo de grado no cuenta para centrar el numero
+    in property <length> corrido;
+    in property <int> nivel;
+    in property <color> fondo;
+    in property <color> tinta;
+    in property <color> acento;
+    callback clic();
+    callback encima(bool, length);
+    out property <length> mide: !acostada ? 51px : 42px + numero.preferred-width;
+    property <color> sobre: nivel > 0 ? Alarma.tinta(nivel) : tinta;
+    width: acostada ? mide : 36px;
+    height: acostada ? 36px : mide;
+    border-radius: 18px;
+    background: nivel > 0 ? Alarma.fondo(nivel) : fondo;
+    animate background { duration: 400ms; }
+    Rectangle {
+        border-radius: 18px;
+        background: sobre.transparentize(toca.has-hover ? 0.92 : 1);
+        animate background { duration: 200ms; }
+    }
+    Text {
+        x: acostada ? 10px : 0px;
+        y: acostada ? 0px : 8px;
+        width: acostada ? 19px : parent.width;
+        height: acostada ? parent.height : 19px;
+        text: icono;
+        font-family: "Material Symbols Rounded";
+        font-size: 19px;
+        color: nivel > 0 ? sobre : acento;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    numero := Text {
+        x: acostada ? 34px : corrido;
+        width: acostada ? self.preferred-width : parent.width;
+        y: acostada ? 0px : 29px;
+        height: acostada ? parent.height : 15px;
+        text: dato;
+        font-family: "Rubik";
+        font-size: 12.5px;
+        font-weight: 600;
+        color: sobre;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    toca := TouchArea {
+        property <length> centro: acostada ? self.absolute-position.x + self.width / 2 : self.absolute-position.y + self.height / 2;
+        mouse-cursor: pointer;
+        clicked => { root.clic(); }
+        changed has-hover => { root.encima(self.has-hover, self.centro); }
+    }
+}
+
 component Novedad inherits Rectangle {
     in property <color> tinta;
     in property <color> fondo;
@@ -100,6 +159,11 @@ export component Barra inherits Window {
     in property <string> clima-icono;
     in property <string> clima-grados;
     in property <string> clima-ayuda;
+    // El color de la alerta (0, ninguna) y el rio, solo si esta crecido (CAE-188)
+    in property <int> clima-nivel;
+    in property <string> rio-altura;
+    in property <int> rio-nivel;
+    in property <string> rio-ayuda;
     // El apagado programado (CAE-141): "Shuts down at 23:45"; vacio = no hay
     in property <string> apagado-ayuda;
     in property <[IconoEstado]> estado;
@@ -739,58 +803,41 @@ export component Barra inherits Window {
                     }
                 }
 
-                // El clima (CAE-53): icono y temperatura. En Stellaria el clic abre el dashboard (CAE-57)
+                // El clima (CAE-53): icono y temperatura. En Stellaria el clic abre el dashboard (CAE-57). Con una
+                // alerta toma su color, y el rio aparece si esta crecido (CAE-188)
                 if e == "clima" && clima-grados != "": Rectangle {
-                    property <length> mide: !acostada ? 51px : 42px + grados.preferred-width;
+                    property <bool> con-rio: rio-altura != "";
+                    property <length> antes: con-rio ? del-rio.mide + 6px : 0px;
+                    property <length> mide: antes + del-clima.mide;
                     width: acostada ? self.mide : grosor;
                     height: acostada ? grosor : self.mide;
-                    // El fondo del grupo: 36 px de ancho o, acostada, de alto
-                    Rectangle {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        width: acostada ? parent.width : 36px;
-                        height: acostada ? 36px : parent.height;
-                        border-radius: 18px;
-                        background: contenedor;
-                        animate background { duration: 400ms; }
-                        Rectangle {
-                            border-radius: 18px;
-                            background: texto.transparentize(toque-clima.has-hover ? 0.92 : 1);
-                            animate background { duration: 200ms; }
-                        }
-                        Simbolo {
-                            x: acostada ? 10px : 0px;
-                            y: acostada ? 0px : 8px;
-                            width: acostada ? 19px : parent.width;
-                            height: acostada ? parent.height : 19px;
-                            text: clima-icono;
-                            font-size: 19px;
-                            color: secundario;
-                        }
-                        grados := Text {
-                            // Corrida un poco: el signo de grado no cuenta para centrar el numero
-                            x: acostada ? 34px : 2px;
-                            width: acostada ? self.preferred-width : parent.width;
-                            y: acostada ? 0px : 29px;
-                            height: acostada ? parent.height : 15px;
-                            text: clima-grados;
-                            font-family: "Rubik";
-                            font-size: 12.5px;
-                            font-weight: 600;
-                            color: texto;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        toque-clima := TouchArea {
-                            property <length> centro: acostada ? self.absolute-position.x + self.width / 2 : self.absolute-position.y + self.height / 2;
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.clima-clic();
-                            }
-                            changed has-hover => {
-                                root.ayuda(self.has-hover ? clima-ayuda : "", self.centro);
-                            }
-                        }
+                    del-rio := PastillaClima {
+                        x: acostada ? 0px : (parent.width - self.width) / 2;
+                        y: acostada ? (parent.height - self.height) / 2 : 0px;
+                        visible: con-rio;
+                        acostada: root.acostada;
+                        icono: "\u{f084}";
+                        dato: rio-altura;
+                        nivel: rio-nivel;
+                        fondo: contenedor;
+                        tinta: texto;
+                        acento: secundario;
+                        clic => { root.clima-clic(); }
+                        encima(v, centro) => { root.ayuda(v ? rio-ayuda : "", centro); }
+                    }
+                    del-clima := PastillaClima {
+                        x: acostada ? antes : (parent.width - self.width) / 2;
+                        y: acostada ? (parent.height - self.height) / 2 : antes;
+                        acostada: root.acostada;
+                        icono: clima-icono;
+                        dato: clima-grados;
+                        corrido: 2px;
+                        nivel: clima-nivel;
+                        fondo: contenedor;
+                        tinta: texto;
+                        acento: secundario;
+                        clic => { root.clima-clic(); }
+                        encima(v, centro) => { root.ayuda(v ? clima-ayuda : "", centro); }
                     }
                 }
 

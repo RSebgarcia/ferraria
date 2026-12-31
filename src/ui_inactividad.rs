@@ -70,6 +70,8 @@ impl Drop for Abierta {
 struct Datos {
     /// Icono, "24°, cloudy" y la maxima y la minima
     clima: Option<(String, String, String)>,
+    /// La peor alerta: nivel, icono y titulo (CAE-188)
+    alarma: Option<(i32, &'static str, String)>,
     titulo: String,
     artista: String,
     tapa: Image,
@@ -174,6 +176,7 @@ pub fn cambiar(f: impl FnOnce(&mut Diseno)) {
 /// Llego el tiempo; None = apagado.
 pub fn clima(c: Option<&Clima>) {
     let Some(i) = ella() else { return };
+    i.datos.borrow_mut().alarma = c.and_then(crate::ui_tiempo::lo_peor);
     i.datos.borrow_mut().clima = c.map(|c| {
         let dia = c.dias.first();
         let hasta = dia.map(|d| frase("High {}°, low {}°", &[&d.maxima, &d.minima]));
@@ -432,6 +435,7 @@ impl Inactividad {
         let mut d = self.datos.borrow_mut();
         *d = Datos {
             clima: d.clima.take(),
+            alarma: d.alarma.take(),
             ..Datos::default()
         };
         self.lista.set(false);
@@ -798,6 +802,10 @@ impl Inactividad {
                 } else {
                     e.set_clima(tr("Weather is off").into());
                 }
+                let (nivel, icono, texto) = d.alarma.clone().unwrap_or_default();
+                e.set_alarma_nivel(nivel);
+                e.set_alarma_icono(icono.into());
+                e.set_alarma(texto.into());
                 if d.titulo.is_empty() {
                     e.set_titulo(tr("Nothing playing").into());
                     e.set_artista(tr("Your music shows up here").into());
@@ -1092,6 +1100,7 @@ mod tests {
                             "24°, partly cloudy".into(),
                             "High 29°, low 18°".into(),
                         ));
+                        d.alarma = Some((2, "\u{ebdb}", "Orange alert for storms".into()));
                         d.titulo = "Sample Song".into();
                         d.artista = "Sample Artist".into();
                         d.tiempo = Some((40.0, Instant::now(), 100.0, false));
