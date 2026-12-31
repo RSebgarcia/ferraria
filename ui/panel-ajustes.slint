@@ -822,21 +822,34 @@ component Fila inherits Rectangle {
                 font-size: 13.5px;
                 color: TintaMini.contorno;
             }
-            campo := TextInput {
+            Rectangle {
                 x: 14px;
                 width: parent.width - 28px;
-                height: parent.height;
-                text: f.texto;
-                single-line: true;
-                vertical-alignment: center;
-                font-size: 13.5px;
-                color: TintaMini.texto;
-                selection-background-color: TintaMini.primario;
-                selection-foreground-color: TintaMini.sobre-primario;
-                accessible-role: text-input;
-                accessible-label: f.titulo;
-                accepted => {
-                    root.escrito(f.clave, self.text);
+                clip: true;
+                campo := TextInput {
+                    x: 0px;
+                    width: max(parent.width, self.preferred-width + 4px);
+                    height: parent.height;
+                    text: f.texto;
+                    single-line: true;
+                    vertical-alignment: center;
+                    font-size: 13.5px;
+                    color: TintaMini.texto;
+                    selection-background-color: TintaMini.primario;
+                    selection-foreground-color: TintaMini.sobre-primario;
+                    accessible-role: text-input;
+                    accessible-label: f.titulo;
+                    // Que el cursor quede siempre a la vista
+                    cursor-position-changed(c) => {
+                        if (self.x + c.x < 0px) {
+                            self.x = -c.x;
+                        } else if (self.x + c.x > parent.width - 4px) {
+                            self.x = parent.width - 4px - c.x;
+                        }
+                    }
+                    accepted => {
+                        root.escrito(f.clave, self.text);
+                    }
                 }
             }
         }
@@ -1733,7 +1746,8 @@ export component PanelAjustes inherits Window {
                             color: TintaMini.texto-suave;
                         }
                         campo := TextInput {
-                            width: parent.width;
+                            x: 0px;
+                            width: max(parent.width, self.preferred-width + 4px);
                             height: parent.height;
                             text <=> root.busca;
                             single-line: true;
@@ -1744,6 +1758,14 @@ export component PanelAjustes inherits Window {
                             selection-foreground-color: TintaMini.sobre-primario;
                             accessible-role: text-input;
                             accessible-label: @tr("Search settings");
+                            // Que el cursor quede siempre a la vista
+                            cursor-position-changed(c) => {
+                                if (self.x + c.x < 0px) {
+                                    self.x = -c.x;
+                                } else if (self.x + c.x > parent.width - 4px) {
+                                    self.x = parent.width - 4px - c.x;
+                                }
+                            }
                             edited => {
                                 root.buscar();
                             }

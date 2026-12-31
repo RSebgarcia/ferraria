@@ -1062,7 +1062,8 @@ export component PanelLanzador inherits Window {
                 width: parent.width - 70px;
                 clip: true;
                 entrada := TextInput {
-                    width: parent.width;
+                    x: 0px;
+                    width: max(parent.width, self.preferred-width + 4px);
                     height: parent.height;
                     single-line: true;
                     vertical-alignment: center;
@@ -1073,6 +1074,14 @@ export component PanelLanzador inherits Window {
                     text-cursor-width: 2px;
                     accessible-role: text-input;
                     accessible-label: @tr("Search");
+                    // Que el cursor quede siempre a la vista
+                    cursor-position-changed(c) => {
+                        if (self.x + c.x < 0px) {
+                            self.x = -c.x;
+                        } else if (self.x + c.x > parent.width - 4px) {
+                            self.x = parent.width - 4px - c.x;
+                        }
+                    }
                     edited => {
                         root.escrito();
                     }
