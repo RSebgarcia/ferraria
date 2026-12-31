@@ -737,34 +737,47 @@ component Charla inherits Rectangle {
             font-size: 13.5px;
             color: TintaMini.contorno;
         }
-        entrada := TextInput {
+        Rectangle {
             x: 18px;
             width: parent.width - 36px;
-            height: parent.height;
-            single-line: true;
-            vertical-alignment: center;
-            font-size: 13.5px;
-            color: TintaMini.texto;
-            selection-background-color: TintaMini.primario;
-            selection-foreground-color: TintaMini.sobre-primario;
-            accessible-role: text-input;
-            accessible-label: @tr("Write a note");
-            key-pressed(e) => {
-                if (e.text == Key.Escape) {
-                    root.cerrar();
-                    return accept;
-                }
-                if (e.text == Key.Return) {
-                    if (!e.repeat) {
-                        root.mandar();
+            clip: true;
+            entrada := TextInput {
+                x: 0px;
+                width: max(parent.width, self.preferred-width + 4px);
+                height: parent.height;
+                single-line: true;
+                vertical-alignment: center;
+                font-size: 13.5px;
+                color: TintaMini.texto;
+                selection-background-color: TintaMini.primario;
+                selection-foreground-color: TintaMini.sobre-primario;
+                accessible-role: text-input;
+                accessible-label: @tr("Write a note");
+                // Que el cursor quede siempre a la vista
+                cursor-position-changed(c) => {
+                    if (self.x + c.x < 0px) {
+                        self.x = -c.x;
+                    } else if (self.x + c.x > parent.width - 4px) {
+                        self.x = parent.width - 4px - c.x;
                     }
-                    return accept;
                 }
-                // Que no cambie de pestana
-                if (e.text == Key.Tab || e.text == Key.Backtab) {
-                    return accept;
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) {
+                        root.cerrar();
+                        return accept;
+                    }
+                    if (e.text == Key.Return) {
+                        if (!e.repeat) {
+                            root.mandar();
+                        }
+                        return accept;
+                    }
+                    // Que no cambie de pestana
+                    if (e.text == Key.Tab || e.text == Key.Backtab) {
+                        return accept;
+                    }
+                    return reject;
                 }
-                return reject;
             }
         }
     }

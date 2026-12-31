@@ -1197,6 +1197,113 @@ mod pruebas {
         slint::select_bundled_translation(crate::idioma::actual()).unwrap();
     }
 
+    /// Escribe de mas en cada campo de una linea: se tiene que ver el final y, con Inicio, el principio (CAE-108).
+    /// Quedan en FERRARIA_VOLCAR: `cargo test dibuja_los_campos -- --ignored`
+    #[test]
+    #[ignore]
+    fn dibuja_los_campos() {
+        use slint::platform::{Key, PointerEventButton, WindowEvent};
+        motor_de_dibujo();
+        let carpeta = std::env::var("FERRARIA_VOLCAR").expect("falta FERRARIA_VOLCAR");
+        let lanzador = PanelLanzador::new().unwrap();
+        lanzador.set_animar(false);
+        lanzador.set_abierto(true);
+        let tablero = PanelTablero::new().unwrap();
+        tablero.set_animar(false);
+        tablero.set_abierto(true);
+        tablero.set_nota_otro("Marina".into());
+        let nada = SitioWidget::default();
+        let charla = SitioWidget {
+            ve: true,
+            ancho: 420.0,
+            alto: 300.0,
+            ..nada.clone()
+        };
+        let mut sitios = vec![nada; 12];
+        sitios[6] = charla;
+        tablero.set_sitios(ModelRc::new(VecModel::from(sitios)));
+        tablero.set_ancho_inicio(420.0);
+        tablero.set_alto_inicio(300.0);
+        let ajustes = |x: f32, y: f32| {
+            let p = PanelAjustes::new().unwrap();
+            p.set_animar(false);
+            p.set_abierto(true);
+            let filas = vec![FilaAjuste {
+                tipo: 3,
+                titulo: "Folder".into(),
+                texto: r"C:\Fotos".into(),
+                ..Default::default()
+            }];
+            p.set_secciones(ModelRc::new(VecModel::from(vec![SeccionAjuste {
+                titulo: "Text".into(),
+                filas: ModelRc::new(VecModel::from(filas)),
+                ..Default::default()
+            }])));
+            let w = p.window();
+            let position = slint::LogicalPosition::new(x, y);
+            let button = PointerEventButton::Left;
+            let clic = [
+                WindowEvent::PointerMoved { position },
+                WindowEvent::PointerPressed { position, button },
+                WindowEvent::PointerReleased { position, button },
+            ];
+            w.set_size(slint::LogicalSize::new(960.0, 740.0));
+            (p, clic)
+        };
+        let (busca, clic_busca) = ajustes(120.0, 38.0);
+        let (campo, clic_campo) = ajustes(420.0, 160.0);
+        lanzador
+            .window()
+            .set_size(slint::LogicalSize::new(700.0, 560.0));
+        tablero
+            .window()
+            .set_size(slint::LogicalSize::new(560.0, 420.0));
+        for w in [
+            lanzador.window(),
+            tablero.window(),
+            busca.window(),
+            campo.window(),
+        ] {
+            w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+            w.show().unwrap();
+        }
+        let foto = move |w: &slint::Window, nombre: String| {
+            let f = w.take_snapshot().unwrap();
+            let ruta = format!("{carpeta}/campo-{nombre}.png");
+            let color = image::ColorType::Rgba8;
+            image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+        };
+        slint::Timer::single_shot(Duration::from_millis(900), move || {
+            lanzador.invoke_enfocar();
+            for e in clic_busca {
+                busca.window().dispatch_event(e);
+            }
+            for e in clic_campo {
+                campo.window().dispatch_event(e);
+            }
+            let v = [
+                ("lanzador", lanzador.window()),
+                ("notas", tablero.window()),
+                ("busca", busca.window()),
+                ("ajuste", campo.window()),
+            ];
+            let tecla = |w: &slint::Window, text: slint::SharedString| {
+                w.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                w.dispatch_event(WindowEvent::KeyReleased { text });
+            };
+            for (nombre, w) in v {
+                for c in "Principio y despues una frase larga que sigue y sigue mucho mas alla de lo que entra en cualquiera de los campos hasta el final".chars() {
+                    tecla(w, c.into());
+                }
+                foto(w, format!("{nombre}-fin"));
+                tecla(w, Key::Home.into());
+                foto(w, format!("{nombre}-inicio"));
+            }
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop_until_quit().unwrap();
+    }
+
     /// Dibuja la barra en los cuatro bordes, afuera de la pantalla, y la guarda en la carpeta FERRARIA_VOLCAR
     /// (CAE-130): `cargo test dibuja_la_barra -- --ignored`
     #[test]
