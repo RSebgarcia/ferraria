@@ -194,6 +194,52 @@ mod tests {
             .collect()
     }
 
+    /// Nombres propios, y los datos de muestra que src/ cambia antes de mostrar nada.
+    const DE_MUESTRA: [&str; 20] = [
+        "Google Sans Flex",
+        "Material Symbols Rounded",
+        "Ferraria Symbols Fill",
+        "Thursday, December 10",
+        "Thu, Dec 10",
+        "Consolas",
+        "Rubik",
+        "Ink Free",
+        "Spotify",
+        "Jira",
+        "YouTube",
+        "Google Search",
+        "Microsoft Edge",
+        "Ethernet",
+        "Bluetooth",
+        "Wallpaper Engine",
+        "Change Wallpaper",
+        "Recent Wallpapers",
+        "Mute",
+        "Quit",
+    ];
+
+    /// Los textos de un .slint que se verian siempre en ingles: les falta el @tr (CAE-193).
+    fn sin_marcar(codigo: &str) -> Vec<String> {
+        let mut v = Vec::new();
+        for r in codigo.lines() {
+            let r = r.split("//").next().unwrap();
+            if r.contains("\\\"") || r.trim_start().starts_with("import ") {
+                continue;
+            }
+            let partes: Vec<&str> = r.split('"').collect();
+            for i in (1..partes.len()).step_by(2) {
+                let (antes, t) = (partes[i - 1].trim_end(), partes[i]);
+                let mut letras = t.chars();
+                let palabra = letras.next().is_some_and(|c| c.is_ascii_uppercase())
+                    && letras.take(2).filter(|c| c.is_ascii_lowercase()).count() == 2;
+                if palabra && !antes.ends_with("@tr(") && !DE_MUESTRA.contains(&t) {
+                    v.push(t.to_string());
+                }
+            }
+        }
+        v
+    }
+
     /// Los textos marcados de un archivo: lo que va entre comillas despues de cada `marca`.
     fn marcados(codigo: &str, marca: &str) -> Vec<String> {
         let mut v = Vec::new();
@@ -276,6 +322,26 @@ mod tests {
         }
         assert!(hay > 600, "solo encontro {hay} textos");
         assert!(faltan.is_empty(), "sin traducir:\n{}", faltan.join("\n"));
+    }
+
+    /// Si falla, a ese texto le falta el @tr. Si es un nombre propio o un dato de muestra, va en DE_MUESTRA
+    #[test]
+    fn no_queda_nada_en_ingles_en_las_pantallas() {
+        let mut v = Vec::new();
+        archivos(&Path::new(env!("CARGO_MANIFEST_DIR")).join("ui"), &mut v);
+        let mut faltan = Vec::new();
+        for a in v
+            .iter()
+            .filter(|a| a.extension().is_some_and(|e| e == "slint"))
+        {
+            let codigo = std::fs::read_to_string(a).unwrap();
+            faltan.extend((sin_marcar(&codigo).iter()).map(|t| format!("{}: {t}", a.display())));
+        }
+        assert!(faltan.is_empty(), "sin @tr:\n{}", faltan.join("\n"));
+        assert_eq!(
+            sin_marcar(r#"a: @tr("Uno"); b: c ? "Dos" : "tres"; // "Que""#),
+            ["Dos"]
+        );
     }
 
     /// Cada traduccion usa los mismos datos que el original, y no lleva rayas largas.

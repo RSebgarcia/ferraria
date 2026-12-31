@@ -1801,6 +1801,9 @@ msgstr "Cargando los fondos…"
 msgid "Loading your mail"
 msgstr "Trayendo tus mails"
 
+msgid "Loading…"
+msgstr "Cargando…"
+
 msgid "Lock"
 msgstr "Bloquear"
 
