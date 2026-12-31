@@ -40,12 +40,13 @@ pub enum Opcion {
     Actualizar,
     ClimaAlertas,
     ClimaRio,
+    ClimaRayos,
 }
 
 use Opcion::*;
 
 /// Cada una con el nombre con que se guarda, en el orden del enum.
-const TODAS: [(Opcion, &str); 25] = [
+const TODAS: [(Opcion, &str); 26] = [
     (Animaciones, "animaciones"),
     (Isla, "isla"),
     (Esquina, "esquina"),
@@ -71,6 +72,7 @@ const TODAS: [(Opcion, &str); 25] = [
     (Actualizar, "actualizar"),
     (ClimaAlertas, "clima_alertas"),
     (ClimaRio, "clima_rio"),
+    (ClimaRayos, "clima_rayos"),
 ];
 
 static VALORES: [AtomicBool; TODAS.len()] = [const { AtomicBool::new(true) }; TODAS.len()];
@@ -233,6 +235,7 @@ fn campo(c: &mut Config, o: Opcion) -> &mut bool {
         Clima => &mut c.clima.activo,
         ClimaAlertas => &mut c.clima.alertas,
         ClimaRio => &mut c.clima.rio,
+        ClimaRayos => &mut c.clima.rayos,
         Letras => &mut c.tablero.letras,
         TeclaWin => &mut c.lanzador.tecla_win,
         Plegar => &mut c.barra.plegar,

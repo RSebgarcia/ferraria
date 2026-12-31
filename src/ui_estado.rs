@@ -92,8 +92,9 @@ pub fn armar(
                 .as_ref()
                 .map(crate::ui_tiempo::en_la_barra)
                 .unwrap_or_default();
-            if let Some(c) = &c {
-                crate::ui_tiempo::avisar(c);
+            match &c {
+                Some(c) => crate::ui_tiempo::avisar(c),
+                None => crate::ui_rayos::sacar(),
             }
             // Sin grados, la barra no lo muestra
             let (icono, grados, ayuda) =

@@ -62,6 +62,7 @@ mod pestanas;
 mod pomodoro;
 mod portapapeles;
 mod radios;
+mod rayos;
 mod recientes;
 mod red;
 mod registro;
@@ -100,6 +101,7 @@ mod ui_notas;
 mod ui_osd;
 mod ui_pendientes;
 mod ui_puntitos;
+mod ui_rayos;
 mod ui_reloj;
 mod ui_sesion;
 mod ui_soltar;
@@ -788,6 +790,7 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         calendario::armar();
     }
     let carteles_agenda = ui_agenda_avisos::armar(&mons, &cfg.medidas)?;
+    ui_rayos::armar(&mons, &cfg.medidas)?;
     // Los archivos de los discos, para el lanzador (CAE-81)
     archivos::arrancar(&ajustes::busqueda());
     let (de_atajos, con_glaze) = (glaze.clone(), cfg.glazewm.abrir);
@@ -1123,6 +1126,8 @@ fn correr(pedido: isize) -> Result<(), slint::PlatformError> {
         monitores::mostrar(ui_agenda_completa::TITULO, false);
         monitores::ubicar(ui_agenda_avisos::TITULO, Capa::Arriba);
         monitores::mostrar(ui_agenda_avisos::TITULO, false);
+        monitores::ubicar(ui_rayos::TITULO, Capa::Arriba);
+        monitores::mostrar(ui_rayos::TITULO, false);
         monitores::mostrar(ui_ajustes::TITULO, false);
         ui_ajustes::al_arrancar(pagina);
         monitores::ubicar(ui_avisos::ISLA, Capa::Arriba);

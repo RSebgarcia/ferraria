@@ -79,6 +79,23 @@ pub fn repasar() {
     }
 }
 
+/// Desde el cartel de los rayos (CAE-189): abierto en la hora, con cinco minutos para guardar. Falta confirmarlo.
+pub fn para_apagar() {
+    let Some(s) = LA_SESION.with_borrow(|s| s.clone()) else {
+        return;
+    };
+    if apagado::programado().is_none() {
+        s.minutos.set(5);
+    }
+    let i = monitores::cual(&s.mons, monitores::mouse());
+    if s.panel.get_abierto() {
+        s.pintar();
+    } else {
+        s.abrir(s.mons[i.unwrap_or(0)], true);
+    }
+    s.panel.set_programando(true);
+}
+
 /// Falta un minuto: sale con el boton de cancelar a mano, sin sacarle el teclado a nadie.
 pub fn avisar_apagado() {
     let Some(s) = LA_SESION.with_borrow(|s| s.clone()) else {

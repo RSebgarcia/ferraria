@@ -15,6 +15,8 @@ serde_json = "1.0.157"
 # unstable-winit-030: para crear las ventanas sin que tomen el teclado (CAE-69). Puede cambiar entre
 # versiones menores de Slint, por eso queda fija en la 1.19
 slint = { version = "~1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030"] }
+# Lo comprimido en los archivos del satelite (CAE-189). La imagen ya la trae: no suma nada
+miniz_oxide = "0.9"
 # Los numeros del reloj de tarjetas (CAE-62). Slint ya la trae: no suma nada
 swash = "0.2.10"
 systray-util = "0.2"

@@ -40,6 +40,7 @@ plegar = true        # con mas de 4 iconos en la bandeja, el resto queda detras 
 activo = true
 alertas = true
 rio = true
+rayos = true         # los que ve el satelite GOES-19 de la NOAA: avisa si hay muchos cerca (CAE-189)
 # lugar  = [-34.61, -58.38]   # latitud y longitud
 # ciudad = "Buenos Aires"
 

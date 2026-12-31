@@ -5,6 +5,7 @@
 use crate::ajustes::{self, si, Ciudad, Opcion};
 use crate::alertas::{self, Alerta, Smn};
 use crate::idioma::tr;
+use crate::rayos::{self, Rayos, Satelite};
 use crate::rio::{self, Rio};
 use crate::web::pedir;
 use serde::Deserialize;
@@ -20,6 +21,8 @@ pub struct Ajustes {
     /// Las alertas del SMN y la altura del rio (CAE-188)
     pub alertas: bool,
     pub rio: bool,
+    /// Los rayos cerca (CAE-189)
+    pub rayos: bool,
     /// [latitud, longitud]; vacio = se averigua por la conexion a internet
     pub lugar: Vec<f64>,
     /// El nombre que se muestra si se puso el lugar
@@ -32,6 +35,7 @@ impl Default for Ajustes {
             activo: true,
             alertas: true,
             rio: true,
+            rayos: true,
             lugar: Vec::new(),
             ciudad: String::new(),
         }
@@ -70,6 +74,7 @@ pub struct Clima {
     /// Las alertas no se pudieron mirar hace rato: desde cuando (None, nunca se pudo)
     pub sin_mirar: Option<Option<i64>>,
     pub rio: Option<Rio>,
+    pub rayos: Option<Rayos>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -132,6 +137,8 @@ fn primera(json: &str) -> Option<Ciudad> {
 const PRONOSTICO: Duration = Duration::from_secs(15 * 60);
 const AIRE: Duration = Duration::from_secs(60 * 60);
 const ALERTAS: Duration = Duration::from_secs(5 * 60);
+/// Con tormenta cerca.
+const RAYOS: Duration = Duration::from_secs(60);
 const RIO: Duration = Duration::from_secs(30 * 60);
 /// Desde cuando se avisa que las alertas no se pudieron mirar.
 const SIN_ALERTAS: Duration = Duration::from_secs(30 * 60);
@@ -145,6 +152,8 @@ struct Sabido {
     smn: Smn,
     alertas: Option<(Vec<Alerta>, Instant)>,
     rio: Option<(Option<Rio>, Instant)>,
+    /// None = apagado, o el satelite no ve ese lugar
+    satelite: Option<Satelite>,
 }
 
 fn toca<T>(v: &Option<(T, Instant)>, cada: Duration) -> bool {
@@ -169,7 +178,22 @@ impl Sabido {
             smn: Smn::default(),
             alertas: None,
             rio: None,
+            satelite: None,
         }
+    }
+
+    /// Se anuncia tormenta para estas horas, o hay una alerta del SMN por eso.
+    fn tormenta(&self) -> bool {
+        let pronto = self.clima.as_ref().is_some_and(|(c, _)| {
+            let horas = c.horas.iter().skip(c.ahora.saturating_sub(1)).take(4);
+            horas.into_iter().any(|h| h.codigo >= 95)
+        });
+        let ahora = ahora();
+        pronto
+            || self.alertas.iter().flat_map(|a| &a.0).any(|a| {
+                let pasa = a.desde <= ahora + 3600 && a.hasta > ahora;
+                pasa && a.que.to_lowercase().contains("tormenta")
+            })
     }
 
     /// Pide lo que haga falta. Da si salio todo bien.
@@ -216,11 +240,26 @@ impl Sabido {
         bien
     }
 
+    /// Aparte: con tormenta la primera vez tarda, y lo demas no tiene por que esperar.
+    fn mirar_rayos(&mut self) -> bool {
+        let (lat, lon) = (self.lugar.latitud, self.lugar.longitud);
+        if !si(Opcion::ClimaRayos) || !rayos::hay_en(lat, lon) {
+            self.satelite = None;
+            return true;
+        }
+        let anunciada = self.tormenta();
+        let mut s = self.satelite.take().unwrap_or_default();
+        let bien = s.mirar(lat, lon, anunciada, ahora());
+        self.satelite = Some(s);
+        bien
+    }
+
     fn junto(&self) -> Option<Clima> {
         let mut c = self.clima.as_ref()?.0.clone();
         c.aire = self.aire.as_ref().and_then(|a| a.0);
         c.rio = self.rio.as_ref().and_then(|r| r.0.clone());
         let ahora = ahora();
+        c.rayos = (self.satelite.as_ref()).and_then(|s| s.saber(self.tormenta(), ahora));
         if let Some((v, _)) = &self.alertas {
             c.alertas = (v.iter().filter(|a| a.hasta > ahora).cloned()).collect();
         }
@@ -235,7 +274,7 @@ impl Sabido {
     }
 }
 
-/// Lo mira cada 5 minutos (cada 15 donde no hay alertas para mirar). None = esta apagado.
+/// Lo mira cada 5 minutos (cada 15 donde no hay alertas ni rayos para mirar; cada uno con tormenta cerca). None = esta apagado.
 pub fn arrancar(pintar: impl Fn(Option<Clima>) + Send + 'static) {
     std::thread::spawn(move || {
         let _ = HILO.set(std::thread::current());
@@ -272,14 +311,21 @@ pub fn arrancar(pintar: impl Fn(Option<Clima>) + Send + 'static) {
                     }
                 }
             }
-            let bien = sabido.as_mut().is_some_and(Sabido::mirar);
-            let clima = sabido.as_ref().and_then(Sabido::junto);
-            // Se pudo apagar mientras llegaba
-            if clima.is_some() && si(Opcion::Clima) {
-                pintar(clima);
+            let mut bien = sabido.is_some();
+            for mirar in [Sabido::mirar, Sabido::mirar_rayos] {
+                bien &= sabido.as_mut().is_none_or(mirar);
+                let clima = sabido.as_ref().and_then(Sabido::junto);
+                // Se pudo apagar mientras llegaba
+                if clima.is_some() && si(Opcion::Clima) {
+                    pintar(clima);
+                }
             }
-            let con_alertas = sabido.as_ref().is_some_and(|s| s.alertas.is_some());
-            std::thread::park_timeout(match (bien, con_alertas) {
+            let seguido = (sabido.as_ref())
+                .is_some_and(|s| (s.satelite.as_ref()).is_some_and(|r| r.atento(s.tormenta())));
+            let cada_tanto =
+                (sabido.as_ref()).is_some_and(|s| s.alertas.is_some() || s.satelite.is_some());
+            std::thread::park_timeout(match (bien, cada_tanto) {
+                _ if seguido => RAYOS,
                 (false, _) => Duration::from_secs(2 * 60),
                 (_, true) => ALERTAS,
                 _ => PRONOSTICO,
@@ -368,6 +414,7 @@ fn leer(json: &str, ciudad: &str) -> Option<Clima> {
         alertas: Vec::new(),
         sin_mirar: None,
         rio: None,
+        rayos: None,
     })
 }
 

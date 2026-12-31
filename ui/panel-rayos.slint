@@ -1,0 +1,128 @@
+// El cartel de los rayos (CAE-189): queda hasta que se lo cierra o hasta que pasan. Las medidas estan tambien en
+// src/ui_rayos.rs.
+import { Alarma } from "alarma.slint";
+
+component Boton inherits Rectangle {
+    in property <string> texto;
+    in property <string> icono;
+    in property <color> tinta;
+    in property <color> fondo;
+    // Lleno, o solo el texto
+    in property <bool> lleno;
+    callback clic();
+    height: 32px;
+    width: fila.preferred-width;
+    border-radius: 16px;
+    background: lleno ? tinta : tinta.transparentize(0.88);
+    accessible-role: button;
+    accessible-label: texto;
+    accessible-action-default => { root.clic(); }
+    Rectangle {
+        border-radius: 16px;
+        background: (lleno ? fondo : tinta).transparentize(toque.pressed ? 0.76 : toque.has-hover ? 0.86 : 1);
+        animate background { duration: 150ms; }
+    }
+    fila := HorizontalLayout {
+        padding-left: icono != "" ? 12px : 15px;
+        padding-right: 15px;
+        spacing: 6px;
+        if icono != "": Text {
+            text: icono;
+            font-family: "Material Symbols Rounded";
+            font-size: 18px;
+            color: lleno ? fondo : tinta;
+            vertical-alignment: center;
+        }
+        Text {
+            text: texto;
+            font-size: 13px;
+            font-weight: 600;
+            color: lleno ? fondo : tinta;
+            vertical-alignment: center;
+        }
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clic(); }
+    }
+}
+
+export component PanelRayos inherits Window {
+    in property <int> nivel: 2;
+    in property <string> titulo;
+    in property <string> detalle;
+    callback apagar();
+    callback cerrar();
+
+    title: "ferraria-rayos";
+    no-frame: true;
+    background: transparent;
+    default-font-family: "Google Sans Flex";
+
+    property <color> tinta: Alarma.tinta(nivel);
+    Rectangle {
+        border-radius: 28px;
+        background: Alarma.fondo(nivel);
+        accessible-role: groupbox;
+        accessible-label: titulo + ". " + detalle;
+        Rectangle {
+            x: 16px;
+            y: 16px;
+            width: 44px;
+            height: 44px;
+            border-radius: 22px;
+            background: tinta.transparentize(0.86);
+            Text {
+                text: "\u{ea0b}";
+                font-family: "Material Symbols Rounded";
+                font-size: 26px;
+                color: tinta;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            x: 74px;
+            y: 16px;
+            width: parent.width - 94px;
+            height: 22px;
+            text: titulo;
+            font-size: 16px;
+            font-weight: 600;
+            color: tinta;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 74px;
+            y: 39px;
+            width: parent.width - 94px;
+            height: 20px;
+            text: detalle;
+            font-size: 13.5px;
+            color: tinta;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            x: 74px;
+            y: 78px;
+            height: 32px;
+            alignment: start;
+            spacing: 8px;
+            Boton {
+                texto: @tr("Shut down");
+                icono: "\u{e8ac}";
+                tinta: root.tinta;
+                fondo: Alarma.fondo(nivel);
+                lleno: true;
+                clic => { root.apagar(); }
+            }
+            Boton {
+                texto: @tr("Close");
+                tinta: root.tinta;
+                clic => { root.cerrar(); }
+            }
+        }
+    }
+}

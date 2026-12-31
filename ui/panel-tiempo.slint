@@ -63,6 +63,8 @@ export global Tiempo {
     // Las alertas, la peor primero
     in property <[AlertaTiempo]> alertas;
     in property <string> alertas-pie;
+    // Los rayos cerca, si los hay (CAE-189)
+    in property <string> rayos;
     // Algo que no se pudo mirar
     in property <string> falla;
     in-out property <bool> leyendo;
@@ -591,8 +593,8 @@ export component PestanaTiempo inherits Rectangle {
         x: 16px;
         y: 44px;
         width: alerta ? 312px : 540px;
-        text: Tiempo.falla != "" ? Tiempo.falla : fecha;
-        color: Tiempo.falla != "" ? TintaMini.error : TintaMini.texto-suave;
+        text: Tiempo.falla != "" ? Tiempo.falla : Tiempo.rayos != "" ? Tiempo.rayos : fecha;
+        color: Tiempo.falla != "" ? TintaMini.error : Tiempo.rayos != "" ? TintaMini.texto : TintaMini.texto-suave;
     }
 
     // Con el rio a la vista no hay donde mas ver el amanecer
