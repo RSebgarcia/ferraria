@@ -19,7 +19,7 @@ pub const TITULO: &str = "ferraria-sesion";
 /// Medidas del panel en px logicos (como en ui/panel-sesion.slint).
 /// El ancho es con lo de programar el apagado abierto.
 const ANCHO: f32 = 364.0;
-const ALTO: f32 = 642.0;
+const ALTO: f32 = 554.0;
 /// Lo que ocupan los botones solos.
 const BOTONES: f32 = 114.0;
 
@@ -258,7 +258,7 @@ mod tests {
                 p.set_hora("23:45".into());
                 p.set_falta(if i == 3 { "in 52 s" } else { "in 1 h 30 min" }.into());
                 p.set_minutos(120);
-                p.set_elegido(if i == 0 { 1 } else { 6 });
+                p.set_elegido(if i == 0 { 1 } else { 5 });
                 p.set_animar(false);
                 p.set_abierto(true);
                 let w = p.window();
@@ -279,6 +279,106 @@ mod tests {
             }
             slint::quit_event_loop().unwrap();
         });
+        slint::run_event_loop().unwrap();
+    }
+
+    /// Mantener apretado Apagar (CAE-192), con el mouse y con el teclado. No apaga nada: solo anota lo que pediria.
+    /// `cargo test mantener_apagar -- --ignored`
+    #[test]
+    #[ignore]
+    fn mantener_apagar() {
+        use slint::platform::{Key, PointerEventButton, WindowEvent};
+        crate::pruebas::motor_de_dibujo();
+        let p = PanelSesion::new().unwrap();
+        p.set_abierto(true);
+        let pidio = Rc::new(RefCell::new(Vec::new()));
+        let anota = pidio.clone();
+        p.on_accion(move |i| anota.borrow_mut().push(i));
+        let w = p.window();
+        w.set_position(slint::PhysicalPosition::new(-30000, -30000));
+        w.set_size(slint::LogicalSize::new(ANCHO, ALTO + 50.0));
+        p.show().unwrap();
+        let foto = |p: &PanelSesion, nombre: &str| {
+            let f = p.window().take_snapshot().unwrap();
+            if let Ok(c) = std::env::var("FERRARIA_VOLCAR") {
+                let color = image::ColorType::Rgba8;
+                let ruta = format!("{c}/mantener-{nombre}.png");
+                image::save_buffer(ruta, f.as_bytes(), f.width(), f.height(), color).unwrap();
+            }
+        };
+        let button = PointerEventButton::Left;
+        let en = |y: f32| slint::LogicalPosition::new(ANCHO - 57.0, y);
+        let (boton, otro) = (en(ALTO + 25.0 - 57.0), en(150.0));
+        let baja = WindowEvent::PointerPressed {
+            position: boton,
+            button,
+        };
+        let suelta = WindowEvent::PointerReleased {
+            position: boton,
+            button,
+        };
+        let suelta_otro = WindowEvent::PointerReleased {
+            position: otro,
+            button,
+        };
+        let va = |position| WindowEvent::PointerMoved { position };
+        let (abajo, enter): (slint::SharedString, slint::SharedString) =
+            (Key::DownArrow.into(), Key::Return.into());
+        let aprieta = |text: &slint::SharedString| WindowEvent::KeyPressed { text: text.clone() };
+        let deja = |text: &slint::SharedString| WindowEvent::KeyReleased { text: text.clone() };
+        // Lo que se hace, cuanto se espera despues, cuantas veces se pidio apagar hasta ahi y si se abrio lo otro
+        let pasos = [
+            ("nada", vec![], 700, 0, false),
+            ("mouse", vec![va(boton)], 300, 0, false),
+            ("a-medias", vec![baja.clone()], 300, 0, false),
+            ("corto", vec![suelta.clone()], 300, 1, false),
+            ("se-va", vec![baja.clone()], 200, 1, false),
+            ("se-fue", vec![va(otro)], 600, 1, false),
+            ("afuera", vec![suelta_otro, va(boton)], 200, 1, false),
+        ];
+        let mut pasos: std::collections::VecDeque<_> = pasos.into();
+        pasos.extend([
+            ("lleno", vec![baja], 700, 1, true),
+            ("suelto", vec![suelta], 300, 1, true),
+            ("cierra", vec![], 50, 1, false),
+            ("tecla", vec![aprieta(&enter)], 200, 1, false),
+            ("tecla-corta", vec![deja(&enter)], 100, 2, false),
+            ("tecla-larga", vec![aprieta(&enter)], 700, 2, true),
+            ("tecla-suelta", vec![deja(&enter)], 100, 2, true),
+            ("otra-vez", vec![], 50, 2, false),
+            (
+                "cambia",
+                vec![aprieta(&enter), aprieta(&abajo)],
+                700,
+                2,
+                false,
+            ),
+            ("cambio", vec![deja(&enter)], 100, 2, false),
+        ]);
+        p.invoke_enfocar();
+        type Paso = (&'static str, Vec<WindowEvent>, u64, usize, bool);
+        type Mira = Rc<dyn Fn(&PanelSesion, &str, usize, bool)>;
+        fn seguir(p: PanelSesion, mut pasos: std::collections::VecDeque<Paso>, mira: Mira) {
+            let Some((nombre, eventos, ms, veces, abre)) = pasos.pop_front() else {
+                return slint::quit_event_loop().unwrap();
+            };
+            if nombre == "cierra" || nombre == "otra-vez" {
+                p.set_programando(false);
+            }
+            for e in eventos {
+                p.window().dispatch_event(e);
+            }
+            slint::Timer::single_shot(Duration::from_millis(ms), move || {
+                mira(&p, nombre, veces, abre);
+                seguir(p, pasos, mira);
+            });
+        }
+        let mira = move |p: &PanelSesion, nombre: &str, veces: usize, abre: bool| {
+            foto(p, nombre);
+            assert_eq!(*pidio.borrow(), vec![5; veces], "{nombre}");
+            assert_eq!(p.get_programando(), abre, "{nombre}");
+        };
+        seguir(p, pasos, Rc::new(mira));
         slint::run_event_loop().unwrap();
     }
 }
