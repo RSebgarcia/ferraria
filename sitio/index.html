@@ -57,7 +57,7 @@
         <div><dt>from opening it to a finished desktop</dt><dd>2 seconds</dd></div>
         <div><dt>of one processor core while you use the PC</dt><dd>About 3%</dd></div>
         <div><dt>browsers inside. It is all native, written in Rust</dt><dd>Zero</dd></div>
-        <div><dt>automatic tests, plus 58 run by hand to draw and check the panels</dt><dd>205</dd></div>
+        <div><dt>automatic tests, plus 70 run by hand to draw and check the panels</dt><dd>228</dd></div>
         <div><dt>changes in the first 14 days, all public</dt><dd>276</dd></div>
       </dl>
       <p class="medido">Measured in December 2026 on one PC, with a Ryzen 5 5600, two monitors and Ferraria in daily use. Memory is what the program keeps for itself (private memory), and it moves with what you turn on. Yours may differ.</p>
@@ -90,7 +90,7 @@
     <div class="pasa" tabindex="0" role="region" aria-label="Pages of the dashboard">
       <figure><div class="pantalla"><img src="img/media.webp" width="2156" height="988" loading="lazy" alt="Media page with an album cover, controls and lyrics"></div><figcaption><b>Media.</b> Whatever is playing, from any app, with its lyrics in time with the song.</figcaption></figure>
       <figure><div class="pantalla"><img src="img/rendimiento.webp" width="2036" height="952" loading="lazy" alt="Performance page with processor, graphics card, storage, network and memory"></div><figcaption><b>Performance.</b> Processor, graphics card, memory, drives and network. The processor's temperature needs MSI Afterburner open.</figcaption></figure>
-      <figure><div class="pantalla"><img src="img/clima.webp" width="1836" height="1112" loading="lazy" alt="Weather page with the current temperature and a seven day forecast"></div><figcaption><b>Weather.</b> Now and the next seven days, for the city you choose.</figcaption></figure>
+      <figure><div class="pantalla"><img src="img/clima.webp" width="1654" height="1001" loading="lazy" alt="Weather page with an orange alert for storms, the sun, the rain hour by hour and the next seven days"></div><figcaption><b>Weather.</b> Now, hour by hour and the next seven days, for the city you choose. It warns you of heavy lightning in the Americas, and of official alerts and high rivers in Argentina.</figcaption></figure>
     </div>
   </section>
 
@@ -133,7 +133,7 @@
       <div><dt>Mail</dt><dd>Several Gmail accounts in one list, with search, replies, attachments, aliases and signatures. Unread messages in the bar and a notice when one arrives, if you want them.</dd></div>
       <div><dt>Notices</dt><dd>One card for each message in place of the Windows one, grouped by app. Volume and brightness have their own panel, with a night light button.</dd></div>
       <div><dt>Agenda</dt><dd>Projects, tasks, reminders and notes in a file on your PC. It can also show your Google Calendar and your Jira issues. <a href="claude.html">A connector for Claude</a> can read it and write in it when you ask.</dd></div>
-      <div><dt>Session</dt><dd>Lock, sleep, sign out, restart and shut down, or schedule the shutdown for later.</dd></div>
+      <div><dt>Session</dt><dd>Lock, sleep, sign out, restart and shut down, or hold Shut down to schedule it for later.</dd></div>
       <div><dt>Languages</dt><dd>English and Spanish, in every panel and in the installer.</dd></div>
       <div><dt>Look</dt><dd>Dark, light or automatic. 24 fixed schemes, colors from the wallpaper (Wallpaper Engine too), glass with the transparency you like, and sizes for the interface and the panels.</dd></div>
       <div><dt>Extras</dt><dd>Optional programs by other people that get along with Ferraria: GlazeWM, ShareX, Aeri, Spotifast and ZapFast. Each one is downloaded from its own authors, only if you ask for it.</dd></div>
@@ -162,7 +162,7 @@
   <section class="gracias ancho" id="thanks">
     <h2>Built on the work of others</h2>
     <p>Ferraria follows the design of <a href="https://github.com/SMIDR76/stellaria-windows">Stellaria</a>, by SMIDR76, which brought <a href="https://github.com/caelestia-dots/shell">Caelestia</a> from Linux to Windows. The ideas and the look come from them, both free software, and that is why Ferraria is too. It is a separate project: they do not make it or answer for it.</p>
-    <p>It also uses <a href="https://slint.dev">Slint</a> to draw, <a href="https://github.com/glzr-io/systray-util">systray-util</a> by glzr for the tray, the fonts Google Sans Flex and Rubik, Google's Material Symbols, lyrics from <a href="https://lrclib.net">LRCLIB</a> and weather from <a href="https://open-meteo.com">Open-Meteo</a>. Thank you all.</p>
+    <p>It also uses <a href="https://slint.dev">Slint</a> to draw, <a href="https://github.com/glzr-io/systray-util">systray-util</a> by glzr for the tray, the fonts Google Sans Flex and Rubik, Google's Material Symbols, lyrics from <a href="https://lrclib.net">LRCLIB</a> and weather from <a href="https://open-meteo.com">Open-Meteo</a>, lightning from NOAA's GOES-19 satellite, and alerts and river levels from Argentina's SMN and Prefectura Naval. Thank you all.</p>
     <a class="boton" href="https://github.com/RSebgarcia/ferraria/releases/latest/download/Ferraria-Setup.exe">Download for Windows</a>
   </section>
 </main>
